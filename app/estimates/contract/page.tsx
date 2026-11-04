@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { money } from "@/lib/money";
 import { DEFAULT_WORKSPACE_ID, fetchDraft, resolveWorkspaceId } from "@/lib/draftsStore";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
-import { computeMaterialsAndExpensesTotal } from "@/lib/totals";
+import { computeGateAwareMaterialsBreakdown, computeMaterialsAndExpensesTotal } from "@/lib/totals";
 import type { QuoteItem } from "@/lib/types";
 
 function readDraftStore(): Record<string, any> {
@@ -200,20 +200,82 @@ function buildContractFromDraft(draftId: string, draft: any): ContractData {
           ? round2(persistedTotal)
           : round2(materialsAndExpensesDiscounted + additionalFeesTotal + removalTotalRounded + laborBaseTotalRounded);
 
+        const materialItemsForBreakdown =
+          (takeoffMaterials?.length || 0) > 0
+            ? ([...takeoffMaterials, ...takeoffManualItems] as QuoteItem[])
+            : ([...items.filter((i) => i && (i as any).section === "materials"), ...takeoffManualItems] as QuoteItem[]);
+
         return {
           jobTotal,
           depositTotalWithManual,
           laborBaseTotalRounded,
           additionalFeesTotal,
-          removalTotalRounded
+          removalTotalRounded,
+          materialItemsForBreakdown
         };
       })();
 
       const sharedTotal = (() => {
         const lf = Number(totalLf) || 0;
-        if (lf <= 0) return 0;
-        const perLf = (Number(totalsForBreakdown.jobTotal) || 0) / lf;
-        return Math.round(perLf * (Number(sharedLf) || 0) * 100) / 100;
+        const sLf = Number(sharedLf) || 0;
+        if (lf <= 0 || sLf <= 0) return 0;
+
+        const { baseDepositWithoutGates, sharedSegmentGateDepositTotal } = computeGateAwareMaterialsBreakdown({
+          materialsDepositTotal: totalsForBreakdown.depositTotalWithManual,
+          tenPercentDiscountEnabled,
+          materialItems: totalsForBreakdown.materialItemsForBreakdown,
+          segments,
+          parties: splitEnabled ? parties : [],
+          comboCards,
+          selectedFenceType: (draft as any)?.selectedFenceType,
+          selectedStyle: (draft as any)?.selectedStyle,
+          materialsDetails: (draft as any)?.materialsDetails
+        });
+
+        const ratio = sLf / lf;
+        const sharedMaterials = baseDepositWithoutGates * ratio + sharedSegmentGateDepositTotal;
+        const sharedLabor = (Number(totalsForBreakdown.laborBaseTotalRounded) || 0) * ratio;
+
+        const sharedAdditional = (() => {
+          if (splitEnabled) {
+            const validIds = new Set(parties.map((p) => String(p.id || "").trim()).filter(Boolean));
+            return (Array.isArray(items) ? items : [])
+              .filter((i) => i && typeof i === "object")
+              .filter((i: any) => {
+                const section = String(i.section || "").trim();
+                return section === "additional" || (section === "labor" && String(i.name || "") !== "Days labor");
+              })
+              .filter((i: any) => {
+                if (String(i.payerType || "").trim() !== "shared") return false;
+                const ids = Array.isArray(i.payerPartyIds)
+                  ? i.payerPartyIds.map((x: any) => String(x || "").trim()).filter((id: string) => validIds.has(id))
+                  : [];
+                return ids.length >= 2;
+              })
+              .reduce((sum, i: any) => sum + (Number(i.lineTotal) || 0), 0);
+          }
+          return (Number(totalsForBreakdown.additionalFeesTotal) || 0) * ratio;
+        })();
+
+        const sharedRemoval = (() => {
+          if (splitEnabled) {
+            const validIds = new Set(parties.map((p) => String(p.id || "").trim()).filter(Boolean));
+            const sharedRemLf = segments
+              .filter((s: any) => s && !Boolean(s.removed) && (Boolean(s.removal) || Boolean(s.removed)))
+              .filter((s: any) => {
+                if (String(s.payerType || "").trim() !== "shared") return false;
+                const ids = Array.isArray(s.payerPartyIds)
+                  ? s.payerPartyIds.map((x: any) => String(x || "").trim()).filter((id: string) => validIds.has(id))
+                  : [];
+                return ids.length >= 2;
+              })
+              .reduce((sum: number, s: any) => sum + (Number(s.length) || 0), 0);
+            return sharedRemLf * 5;
+          }
+          return (Number(totalsForBreakdown.removalTotalRounded) || 0) * ratio;
+        })();
+
+        return Math.round((sharedMaterials + sharedLabor + sharedAdditional + sharedRemoval) * 100) / 100;
       })();
 
       const computeSplitBreakdown = () => {
@@ -386,7 +448,18 @@ function buildContractFromDraft(draftId: string, draft: any): ContractData {
           return base;
         })();
 
-        const materialsCents = allocateCents(totalsForBreakdown.depositTotalWithManual, lfShare);
+        const { materialsCents } = computeGateAwareMaterialsBreakdown({
+          materialsDepositTotal: totalsForBreakdown.depositTotalWithManual,
+          tenPercentDiscountEnabled,
+          materialItems: totalsForBreakdown.materialItemsForBreakdown,
+          segments: eligibleSegments,
+          parties: safeParties,
+          lfShare,
+          comboCards,
+          selectedFenceType: (draft as any)?.selectedFenceType,
+          selectedStyle: (draft as any)?.selectedStyle,
+          materialsDetails: (draft as any)?.materialsDetails
+        });
         const laborCents = allocateCents(totalsForBreakdown.laborBaseTotalRounded, lfShare);
         const removalCents = allocateCents(
           totalsForBreakdown.removalTotalRounded,

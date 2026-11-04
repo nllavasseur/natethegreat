@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select } from "@/components/ui";
 import { IconRefresh } from "@/components/icons";
 import { money } from "@/lib/money";
-import { computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
+import { computeGateAwareMaterialsBreakdown, computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
 import { fetchDraft, upsertDraft, uploadDraftPhoto } from "@/lib/draftsStore";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
 import type { QuoteItem, SectionKey } from "@/lib/types";
@@ -5125,7 +5125,18 @@ function EstimatesPageInner() {
           return base;
         })();
 
-        const materialsCents = allocateCents(materialsDepositTotal, lfShare);
+        const { materialsCents } = computeGateAwareMaterialsBreakdown({
+          materialsDepositTotal,
+          tenPercentDiscountEnabled,
+          materialItems: takeoffMaterialsWithAdditional,
+          segments: eligibleSegments,
+          parties: safeParties,
+          lfShare,
+          comboCards: combo,
+          selectedFenceType,
+          selectedStyle,
+          materialsDetails
+        });
         const laborCents = allocateCents(laborBaseTotal, lfShare);
         const removalCents = allocateCents(removalTotal, totalRemovalLfRaw > 0 ? removalLfShare : Object.fromEntries(safeParties.map((p) => [p.id, 0])));
 
@@ -6068,12 +6079,83 @@ function EstimatesPageInner() {
 
   const sharedTotal = useMemo(() => {
     const lf = Number(totalLf) || 0;
-    if (lf <= 0) return 0;
-    const jobTotal = Number(grandTotal) || 0;
-    const perLf = jobTotal / lf;
-    const v = perLf * (Number(sharedLf) || 0);
-    return Math.round(v * 100) / 100;
-  }, [grandTotal, sharedLf, totalLf]);
+    const sLf = Number(sharedLf) || 0;
+    if (lf <= 0 || sLf <= 0) return 0;
+
+    const { baseDepositWithoutGates, sharedSegmentGateDepositTotal } = computeGateAwareMaterialsBreakdown({
+      materialsDepositTotal,
+      tenPercentDiscountEnabled,
+      materialItems: takeoffMaterialsWithAdditional,
+      segments,
+      parties: splitWithNeighborsEnabled && parties.length >= 2 ? parties : [],
+      comboCards,
+      selectedFenceType,
+      selectedStyle,
+      materialsDetails
+    });
+
+    const ratio = sLf / lf;
+    const sharedMaterials = baseDepositWithoutGates * ratio + sharedSegmentGateDepositTotal;
+    const sharedLabor = (Number(laborBaseTotal) || 0) * ratio;
+
+    const sharedAdditional = (() => {
+      if (splitWithNeighborsEnabled && parties.length >= 2) {
+        const validIds = new Set(parties.map((p) => String(p.id || "").trim()).filter(Boolean));
+        return (Array.isArray(items) ? items : [])
+          .filter((i) => i && typeof i === "object")
+          .filter((i: any) => {
+            const section = String(i.section || "").trim();
+            return section === "additional" || (section === "labor" && String(i.name || "") !== "Days labor");
+          })
+          .filter((i: any) => {
+            if (String(i.payerType || "").trim() !== "shared") return false;
+            const ids = Array.isArray(i.payerPartyIds)
+              ? i.payerPartyIds.map((x: any) => String(x || "").trim()).filter((id: string) => validIds.has(id))
+              : [];
+            return ids.length >= 2;
+          })
+          .reduce((sum, i: any) => sum + (Number(i.lineTotal) || 0), 0);
+      }
+      return (Number(additionalFeesTotal) || 0) * ratio;
+    })();
+
+    const sharedRemoval = (() => {
+      if (splitWithNeighborsEnabled && parties.length >= 2) {
+        const validIds = new Set(parties.map((p) => String(p.id || "").trim()).filter(Boolean));
+        const sharedRemLf = (Array.isArray(segments) ? segments : [])
+          .filter((s: any) => s && !Boolean(s.removed) && (Boolean(s.removal) || Boolean(s.removed)))
+          .filter((s: any) => {
+            if (String(s.payerType || "").trim() !== "shared") return false;
+            const ids = Array.isArray(s.payerPartyIds)
+              ? s.payerPartyIds.map((x: any) => String(x || "").trim()).filter((id: string) => validIds.has(id))
+              : [];
+            return ids.length >= 2;
+          })
+          .reduce((sum: number, s: any) => sum + (Number(s.length) || 0), 0);
+        return sharedRemLf * 5;
+      }
+      return (Number(removalTotal) || 0) * ratio;
+    })();
+
+    return Math.round((sharedMaterials + sharedLabor + sharedAdditional + sharedRemoval) * 100) / 100;
+  }, [
+    additionalFeesTotal,
+    comboCards,
+    items,
+    laborBaseTotal,
+    materialsDepositTotal,
+    materialsDetails,
+    parties,
+    removalTotal,
+    segments,
+    selectedFenceType,
+    selectedStyle,
+    sharedLf,
+    splitWithNeighborsEnabled,
+    takeoffMaterialsWithAdditional,
+    tenPercentDiscountEnabled,
+    totalLf
+  ]);
 
   const depositTotal = useMemo(() => {
     return Math.round((Number(materialsDepositTotal) || 0) * 100) / 100;
