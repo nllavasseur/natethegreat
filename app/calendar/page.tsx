@@ -1879,6 +1879,7 @@ export default function CalendarPage() {
 
   const [dragJob, setDragJob] = React.useState<{ id: string; title: string; color: string } | null>(null);
   const [dragPos, setDragPos] = React.useState<{ x: number; y: number } | null>(null);
+  const [dragOver, setDragOver] = React.useState<{ key: string; kind: "move" | "hold" | "invalid" } | null>(null);
   const dragSuppressClickUntilRef = React.useRef(0);
 
   const handleComplete = React.useCallback((id: string) => {
@@ -1991,13 +1992,15 @@ export default function CalendarPage() {
 
       // For SOLD jobs, queue is the control center. Only an explicit hold date
       // is allowed to constrain scheduling; prior estimate scheduling should not.
-      const holdRequested = String((d as any).holdDate || "");
+      const holdRequestedRaw = String((d as any).holdDate || "");
+      const holdRequested = /^\d{4}-\d{2}-\d{2}$/.test(holdRequestedRaw) ? holdRequestedRaw : "";
 
       const lockTs = Number((d as any).queueLockedAt);
       const hasLockTs = Number.isFinite(lockTs) && lockTs > 0;
       const isLocked = (d as any).queueLocked === false ? false : (d as any).queueLocked === true || hasLockTs;
 
-      const anchorIso = isLocked ? (lockAnchorIso(d) || legacyAnchorIso(d)) : "";
+      const anchorIsoRaw = isLocked ? (lockAnchorIso(d) || legacyAnchorIso(d)) : "";
+      const anchorIso = /^\d{4}-\d{2}-\d{2}$/.test(anchorIsoRaw) ? anchorIsoRaw : "";
       const anchorStart = anchorIso ? new Date(anchorIso + "T12:00:00") : null;
       const anchorStarted = Boolean(anchorStart) && startOfDay(anchorStart as Date).getTime() <= today0.getTime();
       const requested = holdRequested || (isLocked ? anchorIso : "");
@@ -2007,8 +2010,12 @@ export default function CalendarPage() {
       if (isLocked && anchorStarted && anchorIso && anchorStart && !holdRequested) {
         const seq = workdaySequenceForJob(anchorStart as Date, span, allowSat, allowSun);
         const end = seq[seq.length - 1];
-        // If the full anchored job is already fully in the past, do not occupy future capacity.
+        // If the full anchored job is already fully in the past, keep it rendered
+        // on its real days but do not occupy future capacity or advance the queue.
         if (end.getTime() < today0.getTime()) {
+          const iso = toKey(seq[0]);
+          scheduledStartById.set(String((d as any).id), iso);
+          effectiveSpanById.set(String((d as any).id), span);
           lastQueuedEnd = null;
           return;
         }
@@ -2062,6 +2069,24 @@ export default function CalendarPage() {
         }
         const conflictEnd = occupiedEndByDay.get(toKey(firstConflict)) || firstConflict;
         candidate = nextWorkdayForJob(addDays(conflictEnd, 1), allowSat, allowSun);
+      }
+
+      if (!scheduledStartById.has(String((d as any).id))) {
+        // Never silently drop a sold job: if no conflict-free slot was found
+        // within the guard window, place it at the last candidate anyway so it
+        // stays visible on the calendar (overlap beats missing).
+        const seq = workdaySequenceForJob(candidate, span, allowSat, allowSun);
+        const iso = toKey(seq[0]);
+        scheduledStartById.set(String((d as any).id), iso);
+        effectiveSpanById.set(String((d as any).id), span);
+        const end = seq[seq.length - 1];
+        seq.forEach((day) => {
+          const k = toKey(day);
+          occupied.add(k);
+          const prev = occupiedEndByDay.get(k);
+          if (!prev || end.getTime() > prev.getTime()) occupiedEndByDay.set(k, end);
+        });
+        lastQueuedEnd = end;
       }
     });
 
@@ -2840,17 +2865,29 @@ export default function CalendarPage() {
     return (tasksByDay.get(key) ?? []).slice();
   }, [selected, tasksByDay]);
 
+  const dragTargetKind = (dragId: string, dayKey: string): "move" | "hold" | "invalid" => {
+    if (!dragId || !dayKey) return "invalid";
+    const targetJobs = (jobsByDay.get(dayKey) ?? []) as any[];
+    // The job's own day(s) are invalid drop targets.
+    if (targetJobs.some((j) => String((j as any).id) === dragId)) return "invalid";
+    const targetSold = targetJobs.find((j) => String((j as any).status) === "sold" && !(j as any).canonicalJob);
+    if (targetSold) return "move";
+    const dt = new Date(dayKey + "T12:00:00");
+    if (Number.isFinite(dt.getTime()) && dt.getTime() >= today0.getTime()) return "hold";
+    return "invalid";
+  };
+
   const dropDraggedJob = (dragId: string, dayKey: string) => {
     if (!dragId || !dayKey) return;
+    const kind = dragTargetKind(dragId, dayKey);
+    if (kind === "invalid") return;
     const dragDraft = (drafts || []).find((d) => String((d as any).id) === dragId);
     if (!dragDraft) return;
-    const targetJobs = (jobsByDay.get(dayKey) ?? []) as any[];
-    // Dropping on the job's own day(s) is a no-op.
-    if (targetJobs.some((j) => String((j as any).id) === dragId)) return;
 
-    const targetSold = targetJobs.find((j) => String((j as any).status) === "sold" && !(j as any).canonicalJob);
-    if (targetSold) {
-      const tIdx = soldQueue.findIndex((j) => String((j as any).id) === String((targetSold as any).id));
+    if (kind === "move") {
+      const targetJobs = (jobsByDay.get(dayKey) ?? []) as any[];
+      const targetSold = targetJobs.find((j) => String((j as any).status) === "sold" && !(j as any).canonicalJob);
+      const tIdx = soldQueue.findIndex((j) => String((j as any).id) === String((targetSold as any)?.id));
       if (tIdx < 0) return;
       // Clear any hold so the queue move can take effect.
       if (String((dragDraft as any).holdDate || "")) setHoldDate(dragId, undefined);
@@ -2860,11 +2897,8 @@ export default function CalendarPage() {
     }
 
     // Empty future day → hold the job until that date.
-    const dt = new Date(dayKey + "T12:00:00");
-    if (Number.isFinite(dt.getTime()) && dt.getTime() >= today0.getTime()) {
-      setHoldDate(dragId, dayKey);
-      setHighlightQueueId(dragId);
-    }
+    setHoldDate(dragId, dayKey);
+    setHighlightQueueId(dragId);
   };
 
   const beginCellPress = (e: React.PointerEvent, dayJobsList: any[]) => {
@@ -2878,14 +2912,34 @@ export default function CalendarPage() {
     let started = false;
     const title = String(job.customerName || job.title || job.projectAddress || "Job");
     const color = String((job as any).color || "rgba(255,255,255,.4)");
+    let prevBodyOverflow = "";
 
+    const listenerOpts: AddEventListenerOptions = { capture: true, passive: false };
     const cleanup = () => {
-      window.removeEventListener("pointermove", onMove, true);
-      window.removeEventListener("pointerup", onUp, true);
-      window.removeEventListener("pointercancel", onCancel, true);
+      window.removeEventListener("pointermove", onMove, listenerOpts as any);
+      window.removeEventListener("pointerup", onUp, listenerOpts as any);
+      window.removeEventListener("pointercancel", onCancel, listenerOpts as any);
+    };
+    const hitTestDayKey = (x: number, y: number) => {
+      try {
+        const el = document.elementFromPoint(x, y) as HTMLElement | null;
+        return String(el?.closest?.("[data-day-key]")?.getAttribute("data-day-key") || "");
+      } catch {
+        return "";
+      }
     };
     const timer = window.setTimeout(() => {
       started = true;
+      try {
+        (navigator as any)?.vibrate?.(15);
+      } catch {
+      }
+      // Lock background scrolling while the drag is active.
+      try {
+        prevBodyOverflow = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+      } catch {
+      }
       setDragJob({ id: String(job.id), title, color });
       setDragPos({ x: startX, y: startY });
     }, 450);
@@ -2899,7 +2953,19 @@ export default function CalendarPage() {
         }
         return;
       }
+      // Stop the page/grid from scrolling under the finger mid-drag.
+      try {
+        ev.preventDefault();
+      } catch {
+      }
       setDragPos({ x: ev.clientX, y: ev.clientY });
+      const key = hitTestDayKey(ev.clientX, ev.clientY);
+      const kind = key ? dragTargetKind(String(job.id), key) : null;
+      setDragOver((prev) => {
+        if (!key || !kind) return prev ? null : prev;
+        if (prev && prev.key === key && prev.kind === kind) return prev;
+        return { key, kind };
+      });
     };
     const finish = (ev?: PointerEvent) => {
       window.clearTimeout(timer);
@@ -2908,21 +2974,21 @@ export default function CalendarPage() {
       dragSuppressClickUntilRef.current = Date.now() + 400;
       const x = ev ? ev.clientX : 0;
       const y = ev ? ev.clientY : 0;
-      setDragJob(null);
-      setDragPos(null);
-      let key = "";
       try {
-        const el = document.elementFromPoint(x, y) as HTMLElement | null;
-        key = String(el?.closest?.("[data-day-key]")?.getAttribute("data-day-key") || "");
+        document.body.style.overflow = prevBodyOverflow;
       } catch {
       }
+      setDragJob(null);
+      setDragPos(null);
+      setDragOver(null);
+      const key = hitTestDayKey(x, y);
       if (key) dropDraggedJob(String(job.id), key);
     };
     const onUp = (ev: PointerEvent) => finish(ev);
     const onCancel = () => finish(undefined);
-    window.addEventListener("pointermove", onMove, true);
-    window.addEventListener("pointerup", onUp, true);
-    window.addEventListener("pointercancel", onCancel, true);
+    window.addEventListener("pointermove", onMove, listenerOpts);
+    window.addEventListener("pointerup", onUp, listenerOpts);
+    window.addEventListener("pointercancel", onCancel, listenerOpts);
   };
 
   const monthSwipeRef = React.useRef<{ x: number; y: number } | null>(null);
@@ -4288,6 +4354,11 @@ export default function CalendarPage() {
                     : "") +
                   (isToday && !isSelected
                     ? " ring-4 ring-[rgba(31,200,120,.70)] shadow-[0_0_0_2px_rgba(31,200,120,.18)]"
+                    : "") +
+                  (dragOver?.key === dayKey
+                    ? dragOver.kind === "invalid"
+                      ? " ring-4 ring-[rgba(255,80,80,.60)]"
+                      : " ring-4 ring-[rgba(31,200,120,.85)] shadow-[0_0_0_2px_rgba(31,200,120,.25)]"
                     : "")
                 }
               >
@@ -4680,11 +4751,14 @@ export default function CalendarPage() {
             className="fixed z-[95] pointer-events-none select-none"
             style={{ left: dragPos.x, top: dragPos.y, transform: "translate(-50%,-115%)" }}
           >
-            <div
-              className="rounded-full border px-3 py-1.5 text-[11px] font-black text-white shadow-glass"
-              style={{ background: "rgba(20,30,24,.85)", borderColor: dragJob.color }}
-            >
-              {dragJob.title}
+            <div className="w-40 rounded-2xl border border-[rgba(255,255,255,.25)] bg-[rgba(20,30,24,.92)] shadow-glass px-2.5 py-2">
+              <div className="w-full h-2 rounded-xl overflow-hidden bg-[rgba(255,255,255,.06)]">
+                <div
+                  className="h-full w-full"
+                  style={{ background: dragJob.color, filter: "saturate(1.8) contrast(1.2)" }}
+                />
+              </div>
+              <div className="mt-1.5 text-[11px] font-black text-white truncate">{dragJob.title}</div>
             </div>
           </div>
         </>
