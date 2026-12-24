@@ -3030,16 +3030,25 @@ export default function CalendarPage() {
   };
 
   const openEstimateFormForEdit = (j: any) => {
-    const sched = new Date(String((j as any).scheduledAt || ""));
+    const id = String((j as any).id);
+    // Prefer the full local draft — the day-sheet row may be a skeletal merged
+    // entry missing fields like email.
+    let full: any = j;
+    try {
+      const local = (readDraftStore() as any)[id];
+      if (local) full = local;
+    } catch {
+    }
+    const sched = new Date(String((full as any).scheduledAt || ""));
     const hh = Number.isFinite(sched.getTime()) ? sched.getHours() : 9;
     const mm = Number.isFinite(sched.getTime()) ? sched.getMinutes() : 0;
-    setEfEditId(String((j as any).id));
-    setEfName(String((j as any).customerName || ""));
-    setEfAddress(String((j as any).projectAddress || ""));
-    setEfPhone(String((j as any).phoneNumber || (j as any).customerPhone || (j as any).phone || ""));
-    setEfEmail(String((j as any).email || (j as any).customerEmail || ""));
+    setEfEditId(id);
+    setEfName(String((full as any).customerName || ""));
+    setEfAddress(String((full as any).projectAddress || ""));
+    setEfPhone(String((full as any).phoneNumber || (full as any).customerPhone || (full as any).phone || ""));
+    setEfEmail(String((full as any).email || (full as any).customerEmail || ""));
     setEfTime(`${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`);
-    setEfAssignee(String((j as any).estimateAssignee || ""));
+    setEfAssignee(String((full as any).estimateAssignee || ""));
     setEstimateFormOpen(true);
   };
 
@@ -3681,11 +3690,7 @@ export default function CalendarPage() {
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          if (String((j as any).status) === "estimate") {
-                            openEstimateFormForEdit(j);
-                          } else {
-                            openContractPreview(j);
-                          }
+                          openContractPreview(j);
                         }}
                       >
                         <div className="flex items-center justify-between gap-3">
@@ -3701,6 +3706,20 @@ export default function CalendarPage() {
                             </div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
+                            {String((j as any).status) === "estimate" ? (
+                              <button
+                                type="button"
+                                data-no-swipe="true"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  openEstimateFormForEdit(j);
+                                }}
+                                className="rounded-xl border border-[rgba(90,160,255,.55)] bg-[rgba(90,160,255,.14)] hover:bg-[rgba(90,160,255,.22)] px-2.5 py-1.5 text-[11px] font-black"
+                              >
+                                Edit
+                              </button>
+                            ) : null}
                             {pos >= 0 ? <div className="text-[14px] font-black text-white">#{pos + 1}</div> : null}
                             <div
                               className={"h-3 w-3 " + ((j as any).status === "estimate" ? "rounded-none" : "rounded-full")}
