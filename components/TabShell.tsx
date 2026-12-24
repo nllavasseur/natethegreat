@@ -169,6 +169,7 @@ export default function TabShell({ children }: { children: React.ReactNode }) {
 
   const headerRef = React.useRef<HTMLDivElement | null>(null);
   const mainRef = React.useRef<HTMLElement | null>(null);
+  const navFallbackTimerRef = React.useRef<number>(0);
 
   const prevPathRef = React.useRef<string>("");
   const restorePathRef = React.useRef<string>("");
@@ -280,6 +281,13 @@ export default function TabShell({ children }: { children: React.ReactNode }) {
   }, [pathname, isRestorablePath, restoreScrollForPath, saveScrollForPath]);
 
   React.useEffect(() => {
+    if (navFallbackTimerRef.current) {
+      window.clearTimeout(navFallbackTimerRef.current);
+      navFallbackTimerRef.current = 0;
+    }
+  }, [pathname]);
+
+  React.useEffect(() => {
     if (typeof window === "undefined") return;
 
     const onPageHide = () => {
@@ -352,7 +360,7 @@ export default function TabShell({ children }: { children: React.ReactNode }) {
                       aria-current={isActive ? "page" : undefined}
                       onClick={(e) => {
                         try {
-                          const currentPath = pathname || "";
+                          const currentPath = window.location.pathname || pathname || "";
                           const isExactTabRoot = currentPath === t.href;
                           if (isExactTabRoot) {
                             e.preventDefault();
@@ -360,6 +368,24 @@ export default function TabShell({ children }: { children: React.ReactNode }) {
                           }
                           saveScrollForPath(currentPath);
                           restorePathRef.current = t.href;
+
+                          // If SPA navigation stalls (flaky iOS PWA fetch), force a hard nav.
+                          try {
+                            if (navFallbackTimerRef.current) {
+                              window.clearTimeout(navFallbackTimerRef.current);
+                            }
+                            navFallbackTimerRef.current = window.setTimeout(() => {
+                              try {
+                                if (window.location.pathname !== t.href) {
+                                  window.location.assign(t.href);
+                                }
+                              } catch {
+                                // ignore
+                              }
+                            }, 1600);
+                          } catch {
+                            // ignore
+                          }
                         } catch {
                           try {
                             window.location.href = t.href;
