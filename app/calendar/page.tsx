@@ -3724,16 +3724,23 @@ export default function CalendarPage() {
                 e.stopPropagation();
               }
             }}
+            // Capture phase: arm the swipe BEFORE any child can stopPropagation
+            // (action rows and editors inside do exactly that on pointerdown).
+            onPointerDownCapture={onDayPointerDown}
             onPointerDown={(e) => {
               // Allow scroll/zoom inside card; still block bubbling to overlay close.
               e.stopPropagation();
-              onDayPointerDown(e);
             }}
             onPointerMove={onDayPointerMove}
             onPointerUp={onDayPointerEnd}
             onPointerCancel={onDayPointerEnd}
             style={{
-              touchAction: daySwipeDx ? "none" : "pan-x pan-y pinch-zoom",
+              // pan-y only: horizontal drags are ours — letting the browser
+              // claim them as native pans cancels the pointer stream mid-swipe.
+              touchAction: daySwipeDx ? "none" : "pan-y pinch-zoom",
+              WebkitTouchCallout: "none",
+              WebkitUserSelect: "none",
+              userSelect: "none",
               transform: `translateX(${daySwipeDx}px)`,
               transition: daySwipeAnimating ? "transform 220ms ease-out" : "none",
               willChange: "transform"
