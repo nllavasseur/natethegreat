@@ -1877,6 +1877,10 @@ export default function CalendarPage() {
     })();
   }, [drafts]);
 
+  const [dragJob, setDragJob] = React.useState<{ id: string; title: string; color: string } | null>(null);
+  const [dragPos, setDragPos] = React.useState<{ x: number; y: number } | null>(null);
+  const dragSuppressClickUntilRef = React.useRef(0);
+
   const handleComplete = React.useCallback((id: string) => {
     const sid = String(id);
     localMutationEpochRef.current = Date.now();
@@ -1960,7 +1964,13 @@ export default function CalendarPage() {
       });
 
     const soldJobs = drafts
-      .filter((d) => (d as any).status === "sold" && !(d as any).calendarHidden && !(d as any).canonicalJob)
+      .filter((d) => {
+        if ((d as any).status !== "sold" || (d as any).calendarHidden) return false;
+        // A canonicalJob only counts as fixed work when it actually has a date;
+        // otherwise it must flow through the queue or it renders nowhere.
+        if ((d as any).canonicalJob && String((d as any).startDate || (d as any).installDate || "").trim()) return false;
+        return true;
+      })
       .slice()
       .sort((a, b) =>
         Number((a as any).queueRank ?? Number.POSITIVE_INFINITY) -
@@ -2829,6 +2839,91 @@ export default function CalendarPage() {
     const key = toKey(selected);
     return (tasksByDay.get(key) ?? []).slice();
   }, [selected, tasksByDay]);
+
+  const dropDraggedJob = (dragId: string, dayKey: string) => {
+    if (!dragId || !dayKey) return;
+    const dragDraft = (drafts || []).find((d) => String((d as any).id) === dragId);
+    if (!dragDraft) return;
+    const targetJobs = (jobsByDay.get(dayKey) ?? []) as any[];
+    // Dropping on the job's own day(s) is a no-op.
+    if (targetJobs.some((j) => String((j as any).id) === dragId)) return;
+
+    const targetSold = targetJobs.find((j) => String((j as any).status) === "sold" && !(j as any).canonicalJob);
+    if (targetSold) {
+      const tIdx = soldQueue.findIndex((j) => String((j as any).id) === String((targetSold as any).id));
+      if (tIdx < 0) return;
+      // Clear any hold so the queue move can take effect.
+      if (String((dragDraft as any).holdDate || "")) setHoldDate(dragId, undefined);
+      void applyMoveToPosition(dragId, tIdx + 1);
+      setHighlightQueueId(dragId);
+      return;
+    }
+
+    // Empty future day → hold the job until that date.
+    const dt = new Date(dayKey + "T12:00:00");
+    if (Number.isFinite(dt.getTime()) && dt.getTime() >= today0.getTime()) {
+      setHoldDate(dragId, dayKey);
+      setHighlightQueueId(dragId);
+    }
+  };
+
+  const beginCellPress = (e: React.PointerEvent, dayJobsList: any[]) => {
+    // Long-press (~450ms) a day containing a sold job to drag it to another day.
+    const job = (dayJobsList || []).find(
+      (j: any) => String((j as any).status) === "sold" && !(j as any).canonicalJob
+    );
+    if (!job) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let started = false;
+    const title = String(job.customerName || job.title || job.projectAddress || "Job");
+    const color = String((job as any).color || "rgba(255,255,255,.4)");
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onCancel, true);
+    };
+    const timer = window.setTimeout(() => {
+      started = true;
+      setDragJob({ id: String(job.id), title, color });
+      setDragPos({ x: startX, y: startY });
+    }, 450);
+
+    const onMove = (ev: PointerEvent) => {
+      if (!started) {
+        // Any movement before the long-press fires cancels it (scrolling stays free).
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 12) {
+          window.clearTimeout(timer);
+          cleanup();
+        }
+        return;
+      }
+      setDragPos({ x: ev.clientX, y: ev.clientY });
+    };
+    const finish = (ev?: PointerEvent) => {
+      window.clearTimeout(timer);
+      cleanup();
+      if (!started) return;
+      dragSuppressClickUntilRef.current = Date.now() + 400;
+      const x = ev ? ev.clientX : 0;
+      const y = ev ? ev.clientY : 0;
+      setDragJob(null);
+      setDragPos(null);
+      let key = "";
+      try {
+        const el = document.elementFromPoint(x, y) as HTMLElement | null;
+        key = String(el?.closest?.("[data-day-key]")?.getAttribute("data-day-key") || "");
+      } catch {
+      }
+      if (key) dropDraggedJob(String(job.id), key);
+    };
+    const onUp = (ev: PointerEvent) => finish(ev);
+    const onCancel = () => finish(undefined);
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onCancel, true);
+  };
 
   return (
     <div className="space-y-4" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 136px)" }}>
@@ -4148,12 +4243,16 @@ export default function CalendarPage() {
                 key={c.date.toISOString()}
                 type="button"
                 data-no-swipe="true"
+                data-day-key={dayKey}
+                onPointerDown={(e) => beginCellPress(e, jobs)}
+                onContextMenu={(e) => e.preventDefault()}
                 onClick={() => {
+                  if (Date.now() < dragSuppressClickUntilRef.current) return;
                   setSelected(c.date);
                   requestOpenDayPreview();
                 }}
                 className={
-                  "rounded-2xl border p-1 text-left h-[clamp(44px,calc((100dvh-320px)/5),96px)] transition " +
+                  "select-none rounded-2xl border p-1 text-left h-[clamp(44px,calc((100dvh-320px)/5),96px)] transition " +
                   (isBlocked
                     ? "border-[rgba(255,80,80,.55)] bg-[rgba(180,20,20,.36)]"
                     : "border-[rgba(255,255,255,.22)] bg-[rgba(0,0,0,.22)]") +
@@ -4542,6 +4641,27 @@ export default function CalendarPage() {
           )}
         </GlassCard>
       </div>
+
+      {dragJob && dragPos ? (
+        <>
+          <div className="fixed left-0 right-0 z-[90] flex justify-center pointer-events-none px-4" style={{ top: "calc(var(--vf-header-h,0px) + 8px)" }}>
+            <div className="rounded-full border border-[rgba(31,200,120,.55)] bg-[rgba(20,30,24,.85)] px-4 py-2 text-[11px] font-black shadow-glass">
+              Moving {dragJob.title} — drop on a day (empty day = hold until then)
+            </div>
+          </div>
+          <div
+            className="fixed z-[95] pointer-events-none select-none"
+            style={{ left: dragPos.x, top: dragPos.y, transform: "translate(-50%,-115%)" }}
+          >
+            <div
+              className="rounded-full border px-3 py-1.5 text-[11px] font-black text-white shadow-glass"
+              style={{ background: "rgba(20,30,24,.85)", borderColor: dragJob.color }}
+            >
+              {dragJob.title}
+            </div>
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

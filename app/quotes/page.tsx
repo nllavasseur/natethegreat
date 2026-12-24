@@ -708,7 +708,13 @@ export default function QuotesPage() {
           const cached = statusCache[id];
           if (!cached || !cached.status) return d;
           const ts = getTs(d);
-          if (Number(cached.ts) > ts) return { ...(d as any), status: cached.status, updatedAt: Math.max(ts, Number(cached.ts) || 0) } as any;
+          if (Number(cached.ts) > ts)
+            return {
+              ...(d as any),
+              status: cached.status,
+              calendarHidden: cached.status === "sold" ? false : (d as any).calendarHidden,
+              updatedAt: Math.max(ts, Number(cached.ts) || 0)
+            } as any;
           return d;
         });
       };
