@@ -235,7 +235,7 @@ export default function QuotesPage() {
   const [tapReady, setTapReady] = useState(false);
   const [statusFilter, setStatusFilter] = useState<DraftEntry["status"] | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [completedSearchQuery, setCompletedSearchQuery] = useState("");
+  const [quotesLoading, setQuotesLoading] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [openStatusId, setOpenStatusId] = useState<string | null>(null);
@@ -678,6 +678,7 @@ export default function QuotesPage() {
         return;
       }
       loadInFlightRef.current = true;
+      setQuotesLoading(true);
 
       try {
         const session = getQuotesDraftsSession<DraftEntry[]>();
@@ -761,134 +762,72 @@ export default function QuotesPage() {
       let snapshotList: DraftEntry[] = [];
       let draftsList: DraftEntry[] = [];
 
-      let canonicalOk = false;
-
-      {
-
+      // Kick off the scheduled-jobs lookup early with locally known ids so it
+      // runs in parallel with the remote quote fetches.
+      const localQuoteIds = (Array.isArray(localList) ? localList : [])
+        .map((d) => String((d as any)?.id || "").trim())
+        .filter(Boolean);
+      const localQuoteIdSet = new Set(localQuoteIds);
+      const jobsByQuoteEarlyPromise: Promise<any> = (async () => {
         try {
-          const canon = await withTimeout(fetchCanonicalQuoteSummaries({ limit: remoteLimit }) as any, 3500);
-          if ((canon as any)?.ok && Array.isArray((canon as any)?.quotes) && (canon as any).quotes.length > 0) {
-            snapshotList = ((canon as any).quotes as DraftEntry[]) || [];
-            canonicalOk = true;
-            if (diagEnabled) {
-              setRemoteDiag((prev) => ({
-                ...(prev || { at: Date.now(), supabaseConfigured, workspaceId: resolveWorkspaceId() }),
-                at: Date.now(),
-                supabaseConfigured,
-                workspaceId: resolveWorkspaceId(),
-                canonicalQuotes: { ok: true, count: snapshotList.length }
-              }));
-            }
-          } else if (diagEnabled) {
-            setRemoteDiag((prev) => ({
-              ...(prev || { at: Date.now(), supabaseConfigured, workspaceId: resolveWorkspaceId() }),
-              at: Date.now(),
-              supabaseConfigured,
-              workspaceId: resolveWorkspaceId(),
-              canonicalQuotes: {
-                ok: false,
-                reason: String((canon as any)?.reason || ""),
-                count: 0,
-                error: (canon as any)?.error ? String(((canon as any).error as any)?.message || (canon as any).error || "") : undefined
-              }
-            }));
-          }
-        } catch (e: any) {
-          if (diagEnabled) {
-            setRemoteDiag((prev) => ({
-              ...(prev || { at: Date.now(), supabaseConfigured, workspaceId: resolveWorkspaceId() }),
-              at: Date.now(),
-              supabaseConfigured,
-              workspaceId: resolveWorkspaceId(),
-              canonicalQuotes: { ok: false, reason: "error", count: 0, error: String(e?.message || e || "") }
-            }));
-          }
+          return await withTimeout(fetchCanonicalJobsByQuoteIds({ quoteIds: localQuoteIds }) as any, 2500);
+        } catch {
+          return null;
         }
+      })();
 
-        if (!canonicalOk) {
-          try {
-            const snap = await withTimeout(fetchQuotesEntries({ limit: remoteLimit }) as any, 3500);
-            if ((snap as any)?.ok && Array.isArray((snap as any)?.drafts)) {
-              snapshotList = ((snap as any).drafts as DraftEntry[]) || [];
-              if (diagEnabled) {
-                setRemoteDiag((prev) => ({
-                  ...(prev || { at: Date.now(), supabaseConfigured, workspaceId: resolveWorkspaceId() }),
-                  at: Date.now(),
-                  supabaseConfigured,
-                  workspaceId: resolveWorkspaceId(),
-                  quotesEntries: { ok: true, count: snapshotList.length }
-                }));
-              }
-            } else if (diagEnabled) {
-              setRemoteDiag((prev) => ({
-                ...(prev || { at: Date.now(), supabaseConfigured, workspaceId: resolveWorkspaceId() }),
-                at: Date.now(),
-                supabaseConfigured,
-                workspaceId: resolveWorkspaceId(),
-                quotesEntries: {
-                  ok: false,
-                  reason: String((snap as any)?.reason || ""),
-                  count: 0,
-                  error: (snap as any)?.error
-                    ? String(((snap as any).error as any)?.message || (snap as any).error || "")
-                    : undefined
-                }
-              }));
-            }
-          } catch (e: any) {
-            if (diagEnabled) {
-              setRemoteDiag((prev) => ({
-                ...(prev || { at: Date.now(), supabaseConfigured, workspaceId: resolveWorkspaceId() }),
-                at: Date.now(),
-                supabaseConfigured,
-                workspaceId: resolveWorkspaceId(),
-                quotesEntries: { ok: false, reason: "error", count: 0, error: String(e?.message || e || "") }
-              }));
-            }
+      // Fetch all remote quote sources in parallel; merge dedupes by id + newest ts.
+      const [canonRes, snapRes, draftsRes] = await Promise.allSettled([
+        withTimeout(fetchCanonicalQuoteSummaries({ limit: remoteLimit }) as any, 3500),
+        withTimeout(fetchQuotesEntries({ limit: remoteLimit }) as any, 3500),
+        withTimeout(fetchDrafts({ limit: remoteLimit }) as any, 3500)
+      ]);
+
+      const canon = canonRes.status === "fulfilled" ? (canonRes.value as any) : null;
+      const snap = snapRes.status === "fulfilled" ? (snapRes.value as any) : null;
+      const remote = draftsRes.status === "fulfilled" ? (draftsRes.value as any) : null;
+
+      const canonicalOk = Boolean(canon?.ok && Array.isArray(canon?.quotes) && canon.quotes.length > 0);
+      if (canonicalOk) {
+        snapshotList = (canon.quotes as DraftEntry[]) || [];
+      }
+      const entriesList: DraftEntry[] = snap?.ok && Array.isArray(snap?.drafts) ? ((snap.drafts as DraftEntry[]) || []) : [];
+      draftsList = remote?.ok ? ((((remote as any).drafts as DraftEntry[]) || [])) : [];
+
+      if (diagEnabled) {
+        const errOf = (res: PromiseSettledResult<any>, val: any) =>
+          val?.error
+            ? String((val.error as any)?.message || val.error || "")
+            : res.status === "rejected"
+              ? String((res as any).reason?.message || (res as any).reason || "")
+              : undefined;
+        setRemoteDiag((prev) => ({
+          ...(prev || { at: Date.now(), supabaseConfigured, workspaceId: resolveWorkspaceId() }),
+          at: Date.now(),
+          supabaseConfigured,
+          workspaceId: resolveWorkspaceId(),
+          canonicalQuotes: {
+            ok: canonicalOk,
+            reason: canonicalOk ? "" : String(canon?.reason || (canonRes.status === "rejected" ? "error" : "")),
+            count: snapshotList.length,
+            error: errOf(canonRes, canon)
+          },
+          quotesEntries: {
+            ok: Boolean(snap?.ok && Array.isArray(snap?.drafts)),
+            reason: String(snap?.reason || (snapRes.status === "rejected" ? "error" : "")),
+            count: entriesList.length,
+            error: errOf(snapRes, snap)
+          },
+          draftsFallback: {
+            ok: Boolean(remote?.ok),
+            reason: String(remote?.reason || (draftsRes.status === "rejected" ? "error" : "")),
+            count: draftsList.length,
+            error: errOf(draftsRes, remote)
           }
-        }
+        }));
       }
 
-      try {
-        if (!canonicalOk) {
-          const remote = await withTimeout(fetchDrafts({ limit: remoteLimit }) as any, 3500);
-          draftsList = (remote as any)?.ok ? (((remote as any).drafts as DraftEntry[]) || []) : [];
-          if (diagEnabled) {
-            setRemoteDiag((prev) => ({
-              ...(prev || { at: Date.now(), supabaseConfigured, workspaceId: resolveWorkspaceId() }),
-              at: Date.now(),
-              supabaseConfigured,
-              workspaceId: resolveWorkspaceId(),
-              draftsFallback: {
-                ok: Boolean((remote as any)?.ok),
-                reason: String((remote as any)?.reason || ""),
-                count: draftsList.length,
-                error: (remote as any)?.error ? String(((remote as any).error as any)?.message || (remote as any).error || "") : undefined
-              }
-            }));
-          }
-        } else if (diagEnabled) {
-          setRemoteDiag((prev) => ({
-            ...(prev || { at: Date.now(), supabaseConfigured, workspaceId: resolveWorkspaceId() }),
-            at: Date.now(),
-            supabaseConfigured,
-            workspaceId: resolveWorkspaceId(),
-            draftsFallback: { ok: true, reason: "skipped", count: 0 }
-          }));
-        }
-      } catch (e: any) {
-        if (diagEnabled) {
-          setRemoteDiag((prev) => ({
-            ...(prev || { at: Date.now(), supabaseConfigured, workspaceId: resolveWorkspaceId() }),
-            at: Date.now(),
-            supabaseConfigured,
-            workspaceId: resolveWorkspaceId(),
-            draftsFallback: { ok: false, reason: "error", count: 0, error: String(e?.message || e || "") }
-          }));
-        }
-      }
-
-      remoteListRaw = mergeRemote(snapshotList, draftsList);
+      remoteListRaw = mergeRemote(mergeRemote(snapshotList, entriesList), draftsList);
 
       const remoteList = remoteListRaw.filter((d) => !tombstones[String((d as any)?.id || "")]);
 
@@ -933,16 +872,26 @@ export default function QuotesPage() {
       let scheduledPatched = mergedLitePatched;
       try {
         const ids = mergedLitePatched.map((d: any) => String((d as any)?.id || "").trim()).filter(Boolean);
-        const jobsRes = await withTimeout(fetchCanonicalJobsByQuoteIds({ quoteIds: ids }) as any, 2500);
-        if ((jobsRes as any)?.ok && Array.isArray((jobsRes as any)?.jobs) && (jobsRes as any).jobs.length > 0) {
-          const byIdJob = new Map<string, any>();
+        // The early jobs fetch covered locally known ids; fetch any remote-only
+        // ids that were not in the local store.
+        const missingIds = ids.filter((id) => !localQuoteIdSet.has(id));
+        const [earlyJobsRes, extraJobsRes] = await Promise.all([
+          jobsByQuoteEarlyPromise,
+          missingIds.length
+            ? withTimeout(fetchCanonicalJobsByQuoteIds({ quoteIds: missingIds }) as any, 2500).catch(() => null)
+            : Promise.resolve(null)
+        ]);
+        const byIdJob = new Map<string, any>();
+        for (const jobsRes of [earlyJobsRes, extraJobsRes]) {
+          if (!(jobsRes as any)?.ok || !Array.isArray((jobsRes as any)?.jobs)) continue;
           for (const j of (jobsRes as any).jobs as any[]) {
             const qid = String((j as any)?.quote_id || "").trim();
             const sd = String((j as any)?.start_date || "").slice(0, 10);
             if (!qid || !sd) continue;
             byIdJob.set(qid, j);
           }
-          if (byIdJob.size > 0) {
+        }
+        if (byIdJob.size > 0) {
             scheduledPatched = mergedLitePatched.map((d: any) => {
               const j = byIdJob.get(String((d as any)?.id || ""));
               if (!j) return d;
@@ -954,7 +903,6 @@ export default function QuotesPage() {
                 calendarHidden: false
               };
             }) as any;
-          }
         }
       } catch {
       }
@@ -1035,18 +983,15 @@ export default function QuotesPage() {
         for (let i = 0; i < idsNeedingTasks.length; i += chunkSize) chunks.push(idsNeedingTasks.slice(i, i + chunkSize));
 
         const byIdTasks = new Map<string, any>();
-        for (const chunk of chunks) {
-          if (cancelled) break;
-          try {
-            const tasksRes = await withTimeout(fetchJobTasks({ draftIds: chunk }) as any, 3500);
-            if ((tasksRes as any)?.ok && Array.isArray((tasksRes as any)?.rows)) {
-              for (const r of (tasksRes as any).rows as any[]) {
-                const rid = String((r as any)?.draft_id || "");
-                if (!rid) continue;
-                byIdTasks.set(rid, r);
-              }
-            }
-          } catch {
+        const taskResults = await Promise.all(
+          chunks.map((chunk) => withTimeout(fetchJobTasks({ draftIds: chunk }) as any, 3500).catch(() => null))
+        );
+        for (const tasksRes of taskResults) {
+          if (!(tasksRes as any)?.ok || !Array.isArray((tasksRes as any)?.rows)) continue;
+          for (const r of (tasksRes as any).rows as any[]) {
+            const rid = String((r as any)?.draft_id || "");
+            if (!rid) continue;
+            byIdTasks.set(rid, r);
           }
         }
 
@@ -1101,6 +1046,7 @@ export default function QuotesPage() {
       }
 
       loadInFlightRef.current = false;
+      if (!cancelled) setQuotesLoading(false);
       if (loadQueuedRef.current && !cancelled) {
         loadQueuedRef.current = false;
         window.setTimeout(() => {
@@ -1645,6 +1591,8 @@ export default function QuotesPage() {
           if (!s || s === "null" || s === "undefined") return "";
           return s;
         })(),
+        installDate: String((d as any).installDate || ""),
+        projectAddress: String((d as any).projectAddress || ""),
         phoneNumber,
         preInstallPhotoCount,
         layoutSrc,
@@ -1656,8 +1604,18 @@ export default function QuotesPage() {
     });
   }, [drafts]);
 
+  const statusCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: 0, estimate: 0, pending: 0, sold: 0, complete: 0, void: 0 };
+    for (const c of cards as any[]) {
+      const s = String((c as any).status ?? "estimate").trim().toLowerCase();
+      if (s !== "complete" && s !== "void") counts.all += 1;
+      if (Object.prototype.hasOwnProperty.call(counts, s)) counts[s] += 1;
+    }
+    return counts;
+  }, [cards]);
+
   const filteredCards = useMemo(() => {
-    const q = String((statusFilter === "complete" ? completedSearchQuery : searchQuery) || "").trim().toLowerCase();
+    const q = String(searchQuery || "").trim().toLowerCase();
     const recency = (c: any) => {
       const u = Number((c as any).updatedAt ?? 0);
       const cr = Number((c as any).createdAt ?? 0);
@@ -1687,22 +1645,33 @@ export default function QuotesPage() {
 
     const withSearch = (() => {
       if (!q) return byStatus;
+      const tokens = q.split(/\s+/).filter(Boolean);
+      const qDigits = q.replace(/\D/g, "");
       return byStatus.filter((c) => {
         const hay = [
           c.id,
           c.title,
+          c.estimateTitle,
+          c.customerName,
+          c.projectAddress,
           c.style,
+          c.styleLabel,
           String((c as any).material || ""),
           String((c as any).phoneNumber || ""),
           c.status,
           String((c as any).scheduledAt || ""),
           String((c as any).startDate || ""),
-          String((c as any).endDate || "")
+          String((c as any).endDate || ""),
+          String((c as any).installDate || "")
         ]
           .filter(Boolean)
           .join(" ")
           .toLowerCase();
-        return hay.includes(q);
+        // Every whitespace-separated token must match somewhere.
+        if (tokens.every((t) => hay.includes(t))) return true;
+        // Digits-only fallback so phone formats like (555) 123-4567 match 5551234567.
+        if (qDigits.length >= 3 && hay.replace(/\D/g, "").includes(qDigits)) return true;
+        return false;
       });
     })();
 
@@ -1787,7 +1756,7 @@ export default function QuotesPage() {
     }
 
     return withSearch;
-  }, [cards, completedSearchQuery, searchQuery, statusFilter]);
+  }, [cards, searchQuery, statusFilter]);
 
   const customerStacks = useMemo(() => {
     const normalizeKey = (raw: unknown) => String(raw || "").trim().replace(/\s+/g, " ");
@@ -2008,20 +1977,47 @@ export default function QuotesPage() {
 
       <SectionTitle title="Recent quotes" />
       <GlassCard className="p-4">
-        <div className="mb-3">
-          <input
-            value={statusFilter === "complete" ? completedSearchQuery : searchQuery}
-            onChange={(e) => (statusFilter === "complete" ? setCompletedSearchQuery(e.target.value) : setSearchQuery(e.target.value))}
-            placeholder={statusFilter === "complete" ? "Search completed…" : "Search quotes…"}
-            className="block box-border w-full max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
-            style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
-          />
+        <div className="mb-3 grid gap-2">
+          <div className="flex items-center gap-2">
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search name, address, phone, style…"
+              className="block box-border flex-1 max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
+              style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
+            />
+            {quotesLoading ? (
+              <div className="shrink-0 text-[10px] font-black text-[var(--muted)] animate-pulse whitespace-nowrap">Syncing…</div>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-2 overflow-x-auto pb-1" style={{ WebkitOverflowScrolling: "touch" }}>
+            {(["all", "estimate", "pending", "sold", "complete", "void"] as Array<DraftEntry["status"] | "all">).map((s) => (
+              <button
+                key={s}
+                type="button"
+                data-no-swipe="true"
+                onClick={() => setStatusFilter(s)}
+                className={
+                  "shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-extrabold whitespace-nowrap transition " +
+                  (statusFilter === s
+                    ? filterPillClass(s)
+                    : "border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] text-[rgba(255,255,255,.75)] hover:bg-[rgba(255,255,255,.10)]")
+                }
+              >
+                {filterLabel(s)} · {statusCounts[String(s)] ?? 0}
+              </button>
+            ))}
+          </div>
         </div>
         <div className={"mt-1 grid gap-2 " + (!tapReady ? "pointer-events-none" : "")}
           aria-busy={!tapReady}
         >
           {filteredCards.length === 0 ? (
-            <div className="text-sm text-[var(--muted)]">No saved quotes yet. Save an estimate to see it here.</div>
+            <div className="text-sm text-[var(--muted)]">
+              {cards.length === 0
+                ? "No saved quotes yet. Save an estimate to see it here."
+                : "No quotes match your search or filter."}
+            </div>
           ) : null}
           {customerStacks.map((stack) => {
             const expanded = Boolean(expandedCustomerStacks[stack.key]);
@@ -2536,22 +2532,6 @@ export default function QuotesPage() {
                       </div>
                     </Link>
 
-                    <button
-                      type="button"
-                      data-no-swipe="true"
-                      onClick={() => {
-                        const order: Array<DraftEntry["status"] | "all"> = ["all", "estimate", "pending", "sold", "complete", "void"];
-                        const idx = order.indexOf(statusFilter);
-                        const next = order[(idx + 1) % order.length];
-                        setStatusFilter(next);
-                      }}
-                      className={
-                        "rounded-full border px-3 py-2 text-[12px] font-extrabold text-white min-w-[108px] " +
-                        filterPillClass(statusFilter)
-                      }
-                    >
-                      {filterLabel(statusFilter)}
-                    </button>
                   </div>
                 </div>
               </div>
