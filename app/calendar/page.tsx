@@ -2991,23 +2991,65 @@ export default function CalendarPage() {
     window.addEventListener("pointercancel", onCancel, listenerOpts);
   };
 
-  const monthSwipeRef = React.useRef<{ x: number; y: number } | null>(null);
+  const monthSwipeRef = React.useRef<{ x: number; y: number; dx: number; engaged: boolean } | null>(null);
+  const monthSwipeTimerRef = React.useRef(0);
+  const [swipeDx, setSwipeDx] = React.useState(0);
+  const [swipeAnimating, setSwipeAnimating] = React.useState(false);
 
   const onGridPointerDown = (e: React.PointerEvent) => {
-    monthSwipeRef.current = { x: e.clientX, y: e.clientY };
+    if (monthSwipeTimerRef.current) return; // mid-animation; ignore new presses
+    monthSwipeRef.current = { x: e.clientX, y: e.clientY, dx: 0, engaged: false };
   };
-  const onGridPointerEnd = (e: React.PointerEvent) => {
+  const onGridPointerMove = (e: React.PointerEvent) => {
     const s = monthSwipeRef.current;
-    monthSwipeRef.current = null;
     if (!s) return;
     const dx = e.clientX - s.x;
     const dy = e.clientY - s.y;
-    // Horizontal swipe must clearly dominate vertical movement.
-    if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      const d = new Date(cursor);
-      d.setMonth(d.getMonth() + (dx < 0 ? 1 : -1));
-      setCursor(d);
+    if (!s.engaged) {
+      // Engage only on a clearly horizontal gesture; vertical scroll stays native.
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) s.engaged = true;
+      else return;
     }
+    s.dx = dx;
+    setSwipeDx(dx);
+  };
+  const onGridPointerEnd = () => {
+    const s = monthSwipeRef.current;
+    monthSwipeRef.current = null;
+    if (!s || !s.engaged) return;
+    const dx = s.dx;
+    dragSuppressClickUntilRef.current = Date.now() + 350;
+    const threshold = Math.min(90, Math.max(56, window.innerWidth * 0.22));
+    if (Math.abs(dx) < threshold) {
+      // Snap back to place.
+      setSwipeAnimating(true);
+      setSwipeDx(0);
+      window.setTimeout(() => setSwipeAnimating(false), 240);
+      return;
+    }
+    const dir = dx < 0 ? 1 : -1;
+    const w = Math.max(320, window.innerWidth);
+    // Fling the current month off-screen, swap months, slide the new one in
+    // from the opposite side.
+    setSwipeAnimating(true);
+    setSwipeDx(dir === 1 ? -w * 1.05 : w * 1.05);
+    monthSwipeTimerRef.current = window.setTimeout(() => {
+      const d = new Date(cursor);
+      d.setMonth(d.getMonth() + dir);
+      setCursor(d);
+      setSwipeAnimating(false);
+      setSwipeDx(dir === 1 ? w * 0.55 : -w * 0.55);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setSwipeAnimating(true);
+          setSwipeDx(0);
+          monthSwipeTimerRef.current = window.setTimeout(() => {
+            monthSwipeTimerRef.current = 0;
+            setSwipeAnimating(false);
+          }, 240);
+        });
+      });
+    }, 220);
   };
 
   return (
@@ -3067,14 +3109,6 @@ export default function CalendarPage() {
                   className="rounded-2xl border px-3 py-2 text-[12px] font-black border-[rgba(255,80,80,.55)] bg-[rgba(255,80,80,.18)] hover:bg-[rgba(255,80,80,.24)]"
                 >
                   Block
-                </button>
-                <button
-                  type="button"
-                  data-no-swipe="true"
-                  onClick={() => requestCloseDayPreview()}
-                  className="rounded-2xl border px-4 py-2 text-[12px] font-black border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)]"
-                >
-                  Close
                 </button>
               </div>
             </div>
@@ -3447,6 +3481,17 @@ export default function CalendarPage() {
               ) : (
                 <div className="mt-3 text-sm text-[var(--muted)]">No jobs scheduled.</div>
               )}
+
+              <div className="mt-4 flex items-center justify-start">
+                <button
+                  type="button"
+                  data-no-swipe="true"
+                  onClick={() => requestCloseDayPreview()}
+                  className="rounded-2xl border px-4 py-2 text-[12px] font-black border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)]"
+                >
+                  Close
+                </button>
+              </div>
           </div>
         </div>
       , document.body) : null}
@@ -4267,9 +4312,14 @@ export default function CalendarPage() {
 
       <div
         onPointerDown={onGridPointerDown}
+        onPointerMove={onGridPointerMove}
         onPointerUp={onGridPointerEnd}
-        onPointerCancel={() => {
-          monthSwipeRef.current = null;
+        onPointerCancel={onGridPointerEnd}
+        style={{
+          transform: `translateX(${swipeDx}px)`,
+          transition: swipeAnimating ? "transform 220ms ease-out" : "none",
+          touchAction: "pan-y",
+          willChange: "transform"
         }}
       >
       <GlassCard className="p-4">
