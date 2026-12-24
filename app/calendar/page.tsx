@@ -2575,7 +2575,12 @@ export default function CalendarPage() {
 
       if (lastCompletedEnd && j.end.getTime() < lastCompletedEnd.getTime() && !isLastCompleted) return false;
 
-      return intersectsMonth(j.install, j.end, new Date(y, m, 1));
+      // Cover the previous and next months too so adjacent pages render
+      // during month swipes.
+      return (
+        j.install.getTime() < new Date(y, m + 2, 1).getTime() &&
+        j.end.getTime() >= new Date(y, m - 1, 1).getTime()
+      );
     });
 
     parsed.sort((a, b) => String(a.id).localeCompare(String(b.id)));
@@ -2991,14 +2996,235 @@ export default function CalendarPage() {
     window.addEventListener("pointercancel", onCancel, listenerOpts);
   };
 
-  const monthSwipeRef = React.useRef<{ x: number; y: number; dx: number; engaged: boolean } | null>(null);
+  const renderMonthCard = (mc: Date) => {
+    const ms = startOfMonth(mc);
+    const md = daysInMonth(mc);
+    const fd = ms.getDay();
+    const lbl = ms.toLocaleString(undefined, { month: "long", year: "numeric" });
+    const prevMonthEnd = new Date(ms.getFullYear(), ms.getMonth(), 0);
+    const prevDays = prevMonthEnd.getDate();
+    const cells: Array<{ date: Date; inMonth: boolean }> = [];
+    for (let i = 0; i < fd; i++) {
+      const day = prevDays - (fd - 1 - i);
+      cells.push({ date: new Date(prevMonthEnd.getFullYear(), prevMonthEnd.getMonth(), day), inMonth: false });
+    }
+    for (let day = 1; day <= md; day++) {
+      cells.push({ date: new Date(ms.getFullYear(), ms.getMonth(), day), inMonth: true });
+    }
+    const nextCount = 35 - cells.length;
+    for (let day = 1; day <= nextCount; day++) {
+      cells.push({ date: new Date(ms.getFullYear(), ms.getMonth() + 1, day), inMonth: false });
+    }
+    return (
+      <GlassCard className="p-4">
+        <div className="flex items-center justify-between gap-2">
+          <SecondaryButton
+            onClick={() => {
+              const d = new Date(cursor);
+              d.setMonth(d.getMonth() - 1);
+              setCursor(d);
+            }}
+          >
+            Prev
+          </SecondaryButton>
+          <div className="text-sm font-extrabold">{lbl}</div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-no-swipe="true"
+              onClick={() => {
+                setTaskOpen(true);
+                setTaskDate(toKey(selected));
+                setTaskTime("09:00");
+                setTaskDesc("");
+              }}
+              className="rounded-2xl border px-4 py-3 text-[13px] font-black border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.12)] hover:bg-[rgba(31,200,120,.18)]"
+              aria-label="Add task"
+              title="Add task"
+            >
+              +
+            </button>
+            <SecondaryButton
+              onClick={() => {
+                const d = new Date(cursor);
+                d.setMonth(d.getMonth() + 1);
+                setCursor(d);
+              }}
+            >
+              Next
+            </SecondaryButton>
+          </div>
+        </div>
+
+        <div className="mt-3 grid grid-cols-7 gap-1">
+          {weekday.map((w) => (
+            <div key={w} className="text-[11px] text-[var(--muted)] font-extrabold text-center">
+              {w}
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-2 grid grid-cols-7 gap-1">
+          {cells.map((c) => {
+            const isToday = sameDay(c.date, today);
+            const isSelected = sameDay(c.date, selected);
+            const isPast = startOfDay(c.date).getTime() < today0.getTime();
+            const isPastLike = isPast || !c.inMonth;
+            const dayKey = toKey(c.date);
+            const jobs = jobsByDay.get(dayKey) ?? [];
+            const dayTasks = tasksByDay.get(dayKey) ?? [];
+            const isBlocked = blockedDays.set.has(dayKey);
+            return (
+              <button
+                key={c.date.toISOString()}
+                type="button"
+                data-no-swipe="true"
+                data-day-key={dayKey}
+                onPointerDown={(e) => beginCellPress(e, jobs)}
+                onContextMenu={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (Date.now() < dragSuppressClickUntilRef.current) return;
+                  setSelected(c.date);
+                  requestOpenDayPreview();
+                }}
+                className={
+                  "select-none rounded-2xl border p-1 text-left h-[clamp(44px,calc((100dvh-320px)/5),96px)] transition " +
+                  (isBlocked
+                    ? "border-[rgba(255,80,80,.55)] bg-[rgba(180,20,20,.36)]"
+                    : "border-[rgba(255,255,255,.22)] bg-[rgba(0,0,0,.22)]") +
+                  (isPastLike ? " opacity-50 grayscale" : "") +
+                  (isSelected
+                    ? " ring-4 ring-[rgba(255,255,255,.45)] border-[rgba(255,255,255,.45)] shadow-[0_0_0_2px_rgba(0,0,0,.25)]"
+                    : "") +
+                  (isToday && !isSelected
+                    ? " ring-4 ring-[rgba(31,200,120,.70)] shadow-[0_0_0_2px_rgba(31,200,120,.18)]"
+                    : "") +
+                  (dragOver?.key === dayKey
+                    ? dragOver.kind === "invalid"
+                      ? " ring-4 ring-[rgba(255,80,80,.60)]"
+                      : " ring-4 ring-[rgba(31,200,120,.85)] shadow-[0_0_0_2px_rgba(31,200,120,.25)]"
+                    : "")
+                }
+              >
+                <div className="relative h-full">
+                  <div className="flex items-start justify-between">
+                    <div
+                      className={
+                        "text-sm font-black leading-none " +
+                        (isToday ? "text-white" : "") +
+                        (isPast && !isToday ? " text-[rgba(255,255,255,.55)]" : "")
+                      }
+                    >
+                      {c.date.getDate()}
+                    </div>
+                  </div>
+
+                  {jobs.length ? (
+                    <div className="mt-1 w-full h-2 rounded-xl overflow-hidden bg-[rgba(255,255,255,.06)]">
+                      {(() => {
+                        const isEstimate = (j: any) => (j as any).status === "estimate";
+                        const installs = jobs.filter((j: any) => !isEstimate(j));
+                        const maxBands = 4;
+                        const visibleInstalls = installs.slice(0, maxBands);
+                        return visibleInstalls.length ? (
+                          <div className="h-full w-full flex">
+                            {visibleInstalls.map((j: any) => (
+                              <div
+                                key={j.id}
+                                className="h-full flex-1"
+                                style={{ background: isPastLike ? "rgba(255,255,255,.18)" : (j as any).color, filter: isPastLike ? "none" : "saturate(1.8) contrast(1.2)" }}
+                                title={j.title || j.customerName || j.projectAddress || j.selectedStyle?.name || "Job"}
+                              />
+                            ))}
+                          </div>
+                        ) : null;
+                      })()}
+                    </div>
+                  ) : null}
+
+                  {(() => {
+                    const isEstimate = (j: any) => (j as any).status === "estimate";
+                    const installs = jobs.filter((j: any) => !isEstimate(j));
+                    const estimates = jobs
+                      .filter((j: any) => isEstimate(j))
+                      .slice()
+                      .sort((a: any, b: any) => {
+                        const ar = estimateAssigneeRank(a);
+                        const br = estimateAssigneeRank(b);
+                        if (ar !== br) return ar - br;
+                        const at = new Date(String((a as any).scheduledAt || (a as any).installDate || "") || "").getTime();
+                        const bt = new Date(String((b as any).scheduledAt || (b as any).installDate || "") || "").getTime();
+                        if (Number.isFinite(at) && Number.isFinite(bt) && at !== bt) return at - bt;
+                        return String((a as any).id || "").localeCompare(String((b as any).id || ""));
+                      });
+                    const visibleInstallCount = Math.min(installs.length, 4);
+                    const visibleEstimateCount = Math.min(estimates.length, 4);
+                    const visibleTaskCount = Math.min(dayTasks.length, 4);
+                    const visibleTotal = visibleInstallCount + visibleEstimateCount + visibleTaskCount;
+                    const total = jobs.length + dayTasks.length;
+                    const showOverflow = total > visibleTotal;
+                    const maxEst = 4;
+                    const maxStars = 4;
+                    const visibleEst = estimates.slice(0, maxEst);
+                    const visibleTasks = dayTasks.slice(0, maxStars);
+
+                    return (
+                      <>
+                        {visibleEst.length ? (
+                          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+                            <div className="grid grid-cols-2 gap-1 sm:flex sm:flex-wrap sm:justify-center">
+                              {visibleEst.map((j: any) => (
+                                <div
+                                  key={j.id}
+                                  className="h-2.5 w-2.5 rounded-sm"
+                                  style={{ background: isPastLike ? "rgba(255,255,255,.20)" : (j as any).color, filter: isPastLike ? "none" : "saturate(1.8) contrast(1.2)", boxShadow: "0 0 0 1px rgba(0,0,0,.25), 0 0 10px rgba(0,0,0,.12)" }}
+                                  title={j.title || j.customerName || j.projectAddress || j.selectedStyle?.name || "Estimate"}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {visibleTasks.length ? (
+                          <div className="absolute left-0 right-0 bottom-0 flex items-end justify-start gap-1">
+                            <div className="flex flex-wrap gap-1">
+                              {visibleTasks.map((t) => (
+                                <div
+                                  key={t.id}
+                                  className="h-3 w-3 grid place-items-center"
+                                  title={t.description || "Task"}
+                                  style={{ color: isPastLike ? "rgba(255,255,255,.35)" : "rgba(31,200,120,.95)", textShadow: "0 0 8px rgba(0,0,0,.30)" }}
+                                >
+                                  <span className="text-[10px] leading-none">★</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {showOverflow ? (
+                          <div className="absolute bottom-0 right-0 text-[10px] text-[var(--muted)] font-extrabold">+{total - visibleTotal}</div>
+                        ) : null}
+                      </>
+                    );
+                  })()}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </GlassCard>
+    );
+  };
+
+  const monthSwipeRef = React.useRef<{ x: number; y: number; dx: number; engaged: boolean; w: number } | null>(null);
   const monthSwipeTimerRef = React.useRef(0);
   const [swipeDx, setSwipeDx] = React.useState(0);
   const [swipeAnimating, setSwipeAnimating] = React.useState(false);
 
   const onGridPointerDown = (e: React.PointerEvent) => {
     if (monthSwipeTimerRef.current) return; // mid-animation; ignore new presses
-    monthSwipeRef.current = { x: e.clientX, y: e.clientY, dx: 0, engaged: false };
+    monthSwipeRef.current = { x: e.clientX, y: e.clientY, dx: 0, engaged: false, w: (e.currentTarget as HTMLElement).clientWidth || 0 };
   };
   const onGridPointerMove = (e: React.PointerEvent) => {
     const s = monthSwipeRef.current;
@@ -3028,27 +3254,18 @@ export default function CalendarPage() {
       return;
     }
     const dir = dx < 0 ? 1 : -1;
-    const w = Math.max(320, window.innerWidth);
-    // Fling the current month off-screen, swap months, slide the new one in
-    // from the opposite side.
+    const w = (s.w || Math.max(320, window.innerWidth)) + 8;
+    // Slide the adjacent month fully into place, then swap cursor — the
+    // neighbor card is already at offset 0 so the handoff is seamless.
     setSwipeAnimating(true);
-    setSwipeDx(dir === 1 ? -w * 1.05 : w * 1.05);
+    setSwipeDx(dir === 1 ? -w : w);
     monthSwipeTimerRef.current = window.setTimeout(() => {
       const d = new Date(cursor);
       d.setMonth(d.getMonth() + dir);
       setCursor(d);
       setSwipeAnimating(false);
-      setSwipeDx(dir === 1 ? w * 0.55 : -w * 0.55);
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          setSwipeAnimating(true);
-          setSwipeDx(0);
-          monthSwipeTimerRef.current = window.setTimeout(() => {
-            monthSwipeTimerRef.current = 0;
-            setSwipeAnimating(false);
-          }, 240);
-        });
-      });
+      setSwipeDx(0);
+      monthSwipeTimerRef.current = 0;
     }, 220);
   };
 
@@ -4315,13 +4532,15 @@ export default function CalendarPage() {
         onPointerMove={onGridPointerMove}
         onPointerUp={onGridPointerEnd}
         onPointerCancel={onGridPointerEnd}
-        style={{
-          transform: `translateX(${swipeDx}px)`,
-          transition: swipeAnimating ? "transform 220ms ease-out" : "none",
-          touchAction: "pan-y",
-          willChange: "transform"
-        }}
+        style={{ position: "relative", touchAction: "pan-y", overflowX: "clip" }}
       >
+        <div
+          style={{
+            transform: `translateX(${swipeDx}px)`,
+            transition: swipeAnimating ? "transform 220ms ease-out" : "none",
+            willChange: "transform"
+          }}
+        >
       <GlassCard className="p-4">
         <div className="flex items-center justify-between gap-2">
           <SecondaryButton
@@ -4520,6 +4739,17 @@ export default function CalendarPage() {
           })}
         </div>
       </GlassCard>
+          {swipeDx < 0 ? (
+            <div className="absolute top-0 w-full" style={{ left: "calc(100% + 8px)" }}>
+              {renderMonthCard(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}
+            </div>
+          ) : null}
+          {swipeDx > 0 ? (
+            <div className="absolute top-0 w-full" style={{ right: "calc(100% + 8px)" }}>
+              {renderMonthCard(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {taskOpen ? (
