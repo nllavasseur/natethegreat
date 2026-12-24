@@ -2925,6 +2925,25 @@ export default function CalendarPage() {
     window.addEventListener("pointercancel", onCancel, true);
   };
 
+  const monthSwipeRef = React.useRef<{ x: number; y: number } | null>(null);
+
+  const onGridPointerDown = (e: React.PointerEvent) => {
+    monthSwipeRef.current = { x: e.clientX, y: e.clientY };
+  };
+  const onGridPointerEnd = (e: React.PointerEvent) => {
+    const s = monthSwipeRef.current;
+    monthSwipeRef.current = null;
+    if (!s) return;
+    const dx = e.clientX - s.x;
+    const dy = e.clientY - s.y;
+    // Horizontal swipe must clearly dominate vertical movement.
+    if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      const d = new Date(cursor);
+      d.setMonth(d.getMonth() + (dx < 0 ? 1 : -1));
+      setCursor(d);
+    }
+  };
+
   return (
     <div className="space-y-4" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 136px)" }}>
       {portalReady && dayPreviewOpen ? createPortal(
@@ -4180,6 +4199,13 @@ export default function CalendarPage() {
         </div>
       ) : null}
 
+      <div
+        onPointerDown={onGridPointerDown}
+        onPointerUp={onGridPointerEnd}
+        onPointerCancel={() => {
+          monthSwipeRef.current = null;
+        }}
+      >
       <GlassCard className="p-4">
         <div className="flex items-center justify-between gap-2">
           <SecondaryButton
@@ -4373,6 +4399,7 @@ export default function CalendarPage() {
           })}
         </div>
       </GlassCard>
+      </div>
 
       {taskOpen ? (
         <div
