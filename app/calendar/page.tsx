@@ -217,7 +217,11 @@ function toCalendarDraftLite(d: DraftEntry): DraftEntry {
     calendarHidden: (d as any)?.calendarHidden,
     queueRank: (d as any)?.queueRank,
     queueLocked: (d as any)?.queueLocked,
-    queueLockedAt: (d as any)?.queueLockedAt
+    queueLockedAt: (d as any)?.queueLockedAt,
+    // Small totals payload — soldQueue's $0 filter needs it or legit sold jobs
+    // get silently dropped from the calendar.
+    totals: (d as any)?.totals,
+    persistedTotal: (d as any)?.persistedTotal
   } as DraftEntry;
 }
 
