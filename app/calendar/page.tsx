@@ -3527,6 +3527,11 @@ export default function CalendarPage() {
   const [swipeDx, setSwipeDx] = React.useState(0);
   const [swipeAnimating, setSwipeAnimating] = React.useState(false);
 
+  const [daySwipeDx, setDaySwipeDx] = React.useState(0);
+  const [daySwipeAnimating, setDaySwipeAnimating] = React.useState(false);
+  const daySwipeRef = React.useRef<{ x: number; y: number; dx: number; engaged: boolean; w: number } | null>(null);
+  const daySwipeTimerRef = React.useRef(0);
+
   const onGridPointerDown = (e: React.PointerEvent) => {
     if (jobDragActiveRef.current) return; // job drag owns this gesture
     if (monthSwipeTimerRef.current) return; // mid-animation; ignore new presses
@@ -3583,6 +3588,69 @@ export default function CalendarPage() {
       setSwipeAnimating(false);
       setSwipeDx(0);
       monthSwipeTimerRef.current = 0;
+    }, 220);
+  };
+
+  const onDayPointerDown = (e: React.PointerEvent) => {
+    if (jobDragActiveRef.current) return; // job drag owns this gesture
+    if (daySwipeTimerRef.current) return; // mid-animation; ignore new presses
+    const t = e.target as HTMLElement | null;
+    if (t?.closest?.("[data-no-swipe],input,textarea,select,[contenteditable]")) return;
+    daySwipeRef.current = { x: e.clientX, y: e.clientY, dx: 0, engaged: false, w: (e.currentTarget as HTMLElement).clientWidth || 0 };
+  };
+  const onDayPointerMove = (e: React.PointerEvent) => {
+    if (jobDragActiveRef.current) {
+      // A job drag started during this gesture — the swipe must not fight it.
+      daySwipeRef.current = null;
+      setDaySwipeDx(0);
+      return;
+    }
+    const s = daySwipeRef.current;
+    if (!s) return;
+    const dx = e.clientX - s.x;
+    const dy = e.clientY - s.y;
+    if (!s.engaged) {
+      // Engage only on a clearly horizontal gesture; vertical scroll stays native.
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) s.engaged = true;
+      else return;
+    }
+    s.dx = dx;
+    setDaySwipeDx(dx);
+  };
+  const onDayPointerEnd = () => {
+    const s = daySwipeRef.current;
+    daySwipeRef.current = null;
+    if (!s || !s.engaged) return;
+    const dx = s.dx;
+    const w = s.w || 360;
+    const threshold = Math.min(90, Math.max(48, w * 0.22));
+    if (Math.abs(dx) < threshold) {
+      // Snap back to place.
+      setDaySwipeAnimating(true);
+      setDaySwipeDx(0);
+      window.setTimeout(() => setDaySwipeAnimating(false), 240);
+      return;
+    }
+    const dir = dx < 0 ? 1 : -1;
+    // Slide the card fully out, swap the day, then slide the new day in from
+    // the opposite edge — reads like the month swipe without cloning content.
+    setDaySwipeAnimating(true);
+    setDaySwipeDx(dir === 1 ? -w : w);
+    daySwipeTimerRef.current = window.setTimeout(() => {
+      daySwipeTimerRef.current = 0;
+      setSelected((prev) => {
+        const d = new Date(prev);
+        d.setDate(d.getDate() + dir);
+        return d;
+      });
+      setDaySwipeAnimating(false);
+      setDaySwipeDx(dir === 1 ? w : -w);
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          setDaySwipeAnimating(true);
+          setDaySwipeDx(0);
+        });
+      });
     }, 220);
   };
 
@@ -3647,11 +3715,22 @@ export default function CalendarPage() {
             onPointerDown={(e) => {
               // Allow scroll/zoom inside card; still block bubbling to overlay close.
               e.stopPropagation();
+              onDayPointerDown(e);
             }}
-            style={{ touchAction: "pan-x pan-y pinch-zoom" }}
+            onPointerMove={onDayPointerMove}
+            onPointerUp={onDayPointerEnd}
+            onPointerCancel={onDayPointerEnd}
+            style={{
+              touchAction: daySwipeDx ? "none" : "pan-x pan-y pinch-zoom",
+              transform: `translateX(${daySwipeDx}px)`,
+              transition: daySwipeAnimating ? "transform 220ms ease-out" : "none",
+              willChange: "transform"
+            }}
           >
             <div className="flex items-center justify-between gap-3">
-              <div className="text-sm font-black truncate">{selected.toLocaleDateString()}</div>
+              <div className="text-2xl font-black tracking-tight truncate">
+                {selected.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
+              </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
