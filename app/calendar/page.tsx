@@ -2819,6 +2819,44 @@ export default function CalendarPage() {
     });
   }, [installColorMap, soldQueue, today0, workdaySequenceForJob]);
 
+  const diagEnabled = (() => {
+    try {
+      return typeof window !== "undefined" && new URLSearchParams(window.location.search).has("diag");
+    } catch {
+      return false;
+    }
+  })();
+
+  const diagRows = React.useMemo(() => {
+    if (!diagEnabled) return [] as any[];
+    const cache = readQuotesStatusCache();
+    const inQueue = new Set((soldQueue || []).map((j: any) => String((j as any).id || "")));
+    const rawById = new Map<string, any>((Array.isArray(drafts) ? drafts : []).map((d: any) => [String((d as any)?.id || ""), d]));
+    const rows = (Array.isArray(draftsPatched) ? draftsPatched : []).map((d: any) => {
+      const id = String((d as any)?.id || "");
+      const raw = rawById.get(id);
+      const cached = cache[id];
+      const hidden = Boolean((d as any)?.calendarHidden);
+      const cj = Boolean((d as any)?.canonicalJob);
+      const sd = String((d as any)?.startDate || (d as any)?.installDate || "").slice(0, 10);
+      const inQ = inQueue.has(id);
+      const status = String((d as any)?.status || "");
+      const rawStatus = String((raw as any)?.status || "");
+      const reason = inQ
+        ? "in queue"
+        : status !== "sold"
+          ? `status=${status || "?"}${rawStatus !== status ? ` (raw ${rawStatus || "?"})` : ""}`
+          : hidden
+            ? "calendarHidden"
+            : cj && sd
+              ? `canonicalJob@${sd}`
+              : "no slot";
+      return { id, status, rawStatus, cached: cached?.status || "", hidden, cj, sd, rank: (d as any)?.queueRank, inQ, reason };
+    });
+    const interesting = rows.filter((r) => r.inQ || r.cached || r.status === "sold" || r.rawStatus === "sold" || r.cj);
+    return interesting.slice(0, 80);
+  }, [diagEnabled, drafts, draftsPatched, soldQueue]);
+
   const effectiveJobColors = React.useMemo(() => {
     const map = new Map<string, string>();
     monthJobs.forEach((j) => {
@@ -3607,6 +3645,16 @@ export default function CalendarPage() {
           <div className="rounded-full border border-[rgba(31,200,120,.55)] bg-[rgba(20,30,24,.85)] px-4 py-2 text-[11px] font-black shadow-glass animate-pulse">
             Refreshing…
           </div>
+        </div>
+      ) : null}
+      {diagEnabled ? (
+        <div className="rounded-2xl border border-[var(--stroke)] bg-[rgba(20,30,24,.9)] p-2 text-[10px] font-mono whitespace-pre-wrap break-words max-h-64 overflow-y-auto">
+          <div className="font-black">diag — drafts {drafts.length} · queue {soldQueue.length}</div>
+          {diagRows.map((r) => (
+            <div key={r.id}>
+              …{r.id.slice(-8)} · {r.status || "?"}{r.cached ? ` (cache ${r.cached})` : ""} · rank {String(r.rank ?? "?")}{r.hidden ? " hidden" : ""}{r.cj ? ` job@${r.sd}` : ""} — {r.reason}
+            </div>
+          ))}
         </div>
       ) : null}
       {portalReady && dayPreviewOpen ? createPortal(
