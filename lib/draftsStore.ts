@@ -27,7 +27,8 @@ type DraftRow = {
 
 const RESERVED_DRAFT_IDS = new Set([
   "vf_calendar_blockouts_v1",
-  "vf_calendar_tasks_v1"
+  "vf_calendar_tasks_v1",
+  "vf_price_sheet_v1"
 ]);
 
 function draftHasMeaningfulData(d: any) {
@@ -383,7 +384,7 @@ export async function fetchDrafts(params?: { workspaceId?: string; limit?: numbe
         if (!id) return false;
         if (RESERVED_DRAFT_IDS.has(id)) return false;
         const kind = String((d as any)?.kind || "");
-        if (kind === "calendar_blockouts" || kind === "calendar_tasks") return false;
+        if (kind === "calendar_blockouts" || kind === "calendar_tasks" || kind === "price_sheet") return false;
         return true;
       });
 

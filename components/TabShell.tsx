@@ -10,7 +10,7 @@ import TopBar from "./TopBar";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
 const tabs = [
-  { href: "/portfolio", label: "Portfolio", icon: IconPortfolio },
+  { href: "/portfolio", label: "Price Sheet", icon: IconPortfolio },
   { href: "/estimates", label: "Estimates", icon: IconDoc },
   { href: "/quotes", label: "Quotes", icon: IconQuote },
   { href: "/calendar", label: "Calendar", icon: IconCalendar }

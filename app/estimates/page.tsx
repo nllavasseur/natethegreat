@@ -10,6 +10,7 @@ import { money } from "@/lib/money";
 import { computeGateAwareMaterialsBreakdown, computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
 import { fetchDraft, upsertDraft, uploadDraftPhoto } from "@/lib/draftsStore";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
+import { DEFAULT_MATERIAL_UNIT_PRICES, fetchRemotePriceSheet, readLocalPriceSheet, writeLocalPriceSheet } from "@/lib/priceSheet";
 import type { QuoteItem, SectionKey } from "@/lib/types";
 
 const sectionOptions: { key: SectionKey; label: string }[] = [
@@ -2153,117 +2154,44 @@ function EstimatesPageInner() {
     setMaterialsDetails((p) => ({ ...p, postSize: desiredPostSize }));
   }, [materialsDetails.postSize, materialsDetails.vinylPanelHeightFt, useHorizontalCedarTakeoff]);
 
-  const [materialUnitPrices, setMaterialUnitPrices] = useState<Record<string, number>>({
-    "4x4 x 8' Post": 11.28,
-    "4x4 x 10' Post": 16.88,
-    "4x4 x 12' Post": 20.48,
-    "4x4 x 8' Cedar S4S Post": 45.99,
-    "4x4 x 10' Cedar S4S Post": 57.59,
-    "4x4 x 12' Cedar S4S Post": 70.99,
-    "4x4 x 12' CedarTone Post": 23.49,
-    "4x4 x 12' Rough Sawn Cedar Post": 68.99,
-    "6x6 x 8' Cedar S4S Post": 145.99,
-    "6x6 x 10' Cedar S4S Post": 166.79,
-    "6' Pressure Treated Dog Ear Pickets": 2.38,
-    "8' Pressure Treated Dog Ear Pickets": 4.98,
-    "6' Rough Sawn Cedar Dog Ear Pickets 5/8": 4.78,
-    "6' Rough Sawn Cedar Dog Ear Pickets 3/4": 5.95,
-    "2x4 8' Cedar S4S Rails": 14.99,
-    "2x4 8' Rough Sawn Cedar Rails": 14.99,
-    "2x4 16' Cedar S4S Rails": 29.99,
-    "2x4 16' Rough Sawn Cedar Rails": 29.99,
-    "2x4 16' Pressure Treated Rails": 13.78,
-    "5/4x6x12 Pressure Treated Boards": 10.59,
-    "1x6x12 Pressure Treated Boards": 8.58,
-    "5/4x6x12 Cedar S4S Rails": 29.79,
-    "5/4x6x12 CedarTone Rails": 17.69,
-    "Concrete 60lb Bag": 4.27,
-    "Fast Set 50lb Bag": 7.17,
-    "1x4 Cedar Boards": 9.98,
-    "1x4 x 8' Trim": 0,
-    "1x4 x 8' Cedar Trim": 0,
-    "1x4 x 8' CedarTone Trim": 0,
-    "1x4 x 8' Rough Sawn Cedar Trim": 9.98,
-    "3\" Deck Screws": 29.97,
-    "Delivery": 150,
-    "Disposal": 150,
-    "Equipment Fees": 400,
-    "Mansfield aluminum panel 6ft (4')": 99.99,
-    "Mansfield line post (4')": 34.99,
-    "Mansfield corner post (4')": 34.99,
-    "Mansfield end post (4')": 34.99,
-    "Mansfield gate post (4')": 65.99,
-    "Mansfield blank post (4')": 34.99,
-    "Mansfield blank gate post add-on (4')": 65.99,
-    "Mansfield walk gate 48\" x 4'": 399.99,
-    "Mansfield walk gate 60\" x 4'": 445.0,
-    "Mansfield double gate 48\" x 4'": 795.0,
-    "Mansfield double gate 60\" x 4'": 859.9,
-    "Mansfield aluminum panel 6ft (5')": 119.99,
-    "Mansfield line post (5')": 39.99,
-    "Mansfield corner post (5')": 39.99,
-    "Mansfield end post (5')": 39.99,
-    "Mansfield gate post (5')": 75.0,
-    "Mansfield blank post (5')": 39.99,
-    "Mansfield blank gate post add-on (5')": 74.99,
-    "Mansfield walk gate 48\" x 5'": 429.99,
-    "Mansfield walk gate 60\" x 5'": 459.99,
-    "Mansfield double gate 48\" x 5'": 859.99,
-    "Mansfield double gate 60\" x 5'": 899.99,
-    "Atlantic aluminum panel 6ft (4')": 124.99,
-    "Atlantic line post (4')": 34.99,
-    "Atlantic corner post (4')": 34.99,
-    "Atlantic end post (4')": 34.99,
-    "Atlantic gate post (4')": 65.99,
-    "Atlantic blank post (4')": 34.99,
-    "Atlantic blank gate post add-on (4')": 65.99,
-    "Atlantic walk gate 48\" x 4'": 429.99,
-    "Atlantic walk gate 60\" x 4'": 459.99,
-    "Atlantic double gate 48\" x 4'": 859.99,
-    "Atlantic double gate 60\" x 4'": 909.5,
-    "Pacific aluminum panel 6ft (4.5')": 119.99,
-    "Pacific line post (4.5')": 39.99,
-    "Pacific corner post (4.5')": 39.99,
-    "Pacific end post (4.5')": 39.99,
-    "Pacific gate post (4.5')": 75.0,
-    "Pacific blank post (4.5')": 39.99,
-    "Pacific blank gate post add-on (4.5')": 49.99,
-    "Pacific walk gate 48\" x 4.5'": 429.99,
-    "Pacific walk gate 60\" x 4.5'": 459.99,
-    "Pacific double gate 48\" x 4.5'": 859.99,
-    "Pacific double gate 60\" x 4.5'": 899.99,
-    "Toledo aluminum panel 6ft (4')": 105.99,
-    "Toledo line post (4')": 34.99,
-    "Toledo corner post (4')": 34.99,
-    "Toledo end post (4')": 34.99,
-    "Toledo gate post (4')": 65.99,
-    "Toledo blank post (4')": 34.99,
-    "Toledo blank gate post add-on (4')": 65.99,
-    "Toledo walk gate 48\" x 4'": 399.99,
-    "Toledo walk gate 60\" x 4'": 445.0,
-    "Toledo double gate 48\" x 4'": 785.0,
-    "Toledo double gate 60\" x 4'": 859.9,
-    "Toledo aluminum panel 6ft (5')": 124.99,
-    "Toledo line post (5')": 39.99,
-    "Toledo corner post (5')": 39.99,
-    "Toledo end post (5')": 39.99,
-    "Toledo gate post (5')": 75.0,
-    "Toledo blank post (5')": 39.99,
-    "Toledo blank gate post add-on (5')": 75.0,
-    "Toledo walk gate 48\" x 5'": 429.99,
-    "Toledo walk gate 60\" x 5'": 459.99,
-    "Toledo double gate 48\" x 5'": 859.99,
-    "Toledo double gate 60\" x 5'": 899.99,
-    "Terrier aluminum panel 6ft (4')": 169.99,
-    "Terrier line post (4')": 34.99,
-    "Terrier corner post (4')": 34.99,
-    "Terrier end post (4')": 34.99,
-    "Terrier gate post (4')": 65.99,
-    "Terrier blank post (4')": 34.99,
-    "Terrier blank gate post add-on (4')": 65.99,
-    "Terrier walk gate 48\" x 4'": 386.99,
-    "Terrier double gate 48\" x 4'": 809.99
-  });
+  const [materialUnitPrices, setMaterialUnitPrices] = useState<Record<string, number>>(() => ({
+    ...DEFAULT_MATERIAL_UNIT_PRICES
+  }));
+
+  // Price layers: defaults < CSV catalogs < saved price sheet < per-draft prices.
+  const csvPricesRef = useRef<Record<string, number>>({});
+  const sheetPricesRef = useRef<Record<string, number>>({});
+  const draftPricesRef = useRef<Record<string, number>>({});
+
+  const expandMaterialPricePatch = (src: Record<string, number>) => {
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(src || {})) {
+      const n = Number(v);
+      if (!Number.isFinite(n)) continue;
+      out[k] = n;
+      const nk = normalizeUnitPriceKey(k);
+      if (nk && nk !== k) out[nk] = n;
+    }
+    return out;
+  };
+
+  const rebuildMaterialUnitPrices = useCallback(() => {
+    setMaterialUnitPrices({
+      ...DEFAULT_MATERIAL_UNIT_PRICES,
+      ...expandMaterialPricePatch(csvPricesRef.current),
+      ...expandMaterialPricePatch(sheetPricesRef.current),
+      ...expandMaterialPricePatch(draftPricesRef.current)
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const applyPriceSheet = useCallback(
+    (prices: Record<string, number> | null | undefined) => {
+      sheetPricesRef.current = prices && typeof prices === "object" ? { ...prices } : {};
+      rebuildMaterialUnitPrices();
+    },
+    [rebuildMaterialUnitPrices]
+  );
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -2288,7 +2216,8 @@ function EstimatesPageInner() {
           patch[k] = price;
         }
         if (!Object.keys(patch).length) return;
-        setMaterialUnitPrices((prev) => ({ ...prev, ...patch }));
+        csvPricesRef.current = { ...csvPricesRef.current, ...patch };
+        rebuildMaterialUnitPrices();
       })
       .catch(() => {
         // ignore
@@ -2297,7 +2226,7 @@ function EstimatesPageInner() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [rebuildMaterialUnitPrices]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -2336,7 +2265,8 @@ function EstimatesPageInner() {
           if (exactName) names.push(exactName);
         }
         if (Object.keys(patch).length <= 0) return;
-        setMaterialUnitPrices((prev) => ({ ...prev, ...patch }));
+        csvPricesRef.current = { ...csvPricesRef.current, ...patch };
+        rebuildMaterialUnitPrices();
         if (names.length) {
           const unique = Array.from(new Set(names.map((n) => String(n || "").trim()).filter((n) => Boolean(n))));
           unique.sort((a, b) => a.localeCompare(b));
@@ -2350,7 +2280,35 @@ function EstimatesPageInner() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [rebuildMaterialUnitPrices]);
+
+  // Saved Price Sheet overrides sit above the catalog prices.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let cancelled = false;
+
+    applyPriceSheet(readLocalPriceSheet()?.prices);
+
+    void (async () => {
+      const remote = await fetchRemotePriceSheet();
+      if (!remote || cancelled) return;
+      writeLocalPriceSheet(remote);
+      applyPriceSheet(remote.prices);
+    })();
+
+    const onChanged = () => {
+      try {
+        applyPriceSheet(readLocalPriceSheet()?.prices);
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener("vf-drafts-changed", onChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("vf-drafts-changed", onChanged);
+    };
+  }, [applyPriceSheet]);
 
   function generateMaterialsForContext(ctx: {
     selectedStyle: { name: string; thumb: string } | null;
@@ -7339,20 +7297,18 @@ function EstimatesPageInner() {
       }));
     }
     if (d.materialUnitPrices && typeof d.materialUnitPrices === "object") {
-      setMaterialUnitPrices((prev) => {
-        const incoming = d.materialUnitPrices as Record<string, any>;
-        const patch: Record<string, number> = {};
-        for (const [k, v] of Object.entries(incoming)) {
-          const n = Number(v);
-          if (!Number.isFinite(n)) continue;
-          // Prevent older drafts from wiping newer default prices.
-          // If the incoming value is 0, only apply it when the previous value is also 0/empty.
-          if (n === 0 && Number(prev[k] ?? 0) !== 0) continue;
-          patch[k] = n;
-        }
-        if (!Object.keys(patch).length) return prev;
-        return { ...prev, ...patch };
-      });
+      const incoming = d.materialUnitPrices as Record<string, any>;
+      const patch: Record<string, number> = {};
+      for (const [k, v] of Object.entries(incoming)) {
+        const n = Number(v);
+        if (!Number.isFinite(n)) continue;
+        // Prevent older drafts from wiping newer default prices.
+        // If the incoming value is 0, only apply it when the current value is also 0/empty.
+        if (n === 0 && Number(materialUnitPrices[k] ?? 0) !== 0) continue;
+        patch[k] = n;
+      }
+      draftPricesRef.current = patch;
+      rebuildMaterialUnitPrices();
     }
 
     if ((d as any).takeoffUnitPriceOverrides && typeof (d as any).takeoffUnitPriceOverrides === "object") {
