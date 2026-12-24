@@ -3389,8 +3389,9 @@ export default function CalendarPage() {
                 onContextMenu={(e) => e.preventDefault()}
                 onClick={() => {
                   if (Date.now() < dragSuppressClickUntilRef.current) return;
+                  // Tapping a day only selects it — details render in the
+                  // card below; the editor opens from that card instead.
                   setSelected(c.date);
-                  requestOpenDayPreview();
                 }}
                 className={
                   "select-none rounded-2xl border p-1 text-left h-[clamp(44px,calc((100dvh-320px)/5),96px)] transition " +
@@ -5360,8 +5361,9 @@ export default function CalendarPage() {
                 onContextMenu={(e) => e.preventDefault()}
                 onClick={() => {
                   if (Date.now() < dragSuppressClickUntilRef.current) return;
+                  // Tapping a day only selects it — details render in the
+                  // card below; the editor opens from that card instead.
                   setSelected(c.date);
-                  requestOpenDayPreview();
                 }}
                 className={
                   "select-none rounded-2xl border p-1 text-left h-[clamp(44px,calc((100dvh-320px)/5),96px)] transition " +
