@@ -97,55 +97,52 @@ export async function fetchCanonicalQuoteSummaries(params?: { workspaceId?: stri
 
   const workspaceId = resolveWorkspaceId(params?.workspaceId);
   const limit = Number(params?.limit);
-  const take = Number.isFinite(limit) && limit > 0 ? Math.max(1, Math.min(2000, limit)) : 900;
+  const take = Number.isFinite(limit) && limit > 0 ? Math.max(1, Math.min(6000, limit)) : 900;
 
   try {
     const selectSummaryCore =
       "id,updated_at,created_at,status,calendar_hidden,queue_rank,labor_days,original_labor_days,allow_saturday,allow_sunday,hold_date,estimate_assignee,customer_name,phone_number,project_address,title,selected_style,totals";
     const selectSummaryFull = `${selectSummaryCore},scheduled_at,project_photo_url,preinstall_count`;
+    const selectMinimal = "id,updated_at,created_at,status";
 
     let supportsExtended = true;
+    let activeSelect = selectSummaryFull;
 
-    let res: any;
-    try {
-      res = await supabase
-        .from("vf_quotes")
-        .select(selectSummaryFull)
-        .eq("workspace_id", workspaceId)
-        .order("updated_at", { ascending: false })
-        .limit(take);
-      if (res?.error) throw res.error;
-    } catch (e: any) {
-      if (isMissingColumnError(e)) {
-        supportsExtended = false;
-        try {
-          res = await supabase
-            .from("vf_quotes")
-            .select(selectSummaryCore)
-            .eq("workspace_id", workspaceId)
-            .order("updated_at", { ascending: false })
-            .limit(take);
-          if (res?.error) throw res.error;
-        } catch (e2: any) {
-          if (isMissingColumnError(e2)) {
-            res = await supabase
-              .from("vf_quotes")
-              .select("id,updated_at,created_at,status")
-              .eq("workspace_id", workspaceId)
-              .order("updated_at", { ascending: false })
-              .limit(take);
-            if (res?.error) throw res.error;
-          } else {
-            throw e2;
+    const fetchPage = async (from: number, to: number): Promise<any[]> => {
+      for (;;) {
+        const res = await supabase
+          .from("vf_quotes")
+          .select(activeSelect)
+          .eq("workspace_id", workspaceId)
+          .order("updated_at", { ascending: false })
+          .range(from, to);
+        if (!res?.error) return ((res as any)?.data ?? []) as any[];
+        if (isMissingColumnError(res.error)) {
+          if (activeSelect === selectSummaryFull) {
+            supportsExtended = false;
+            activeSelect = selectSummaryCore;
+            continue;
+          }
+          if (activeSelect === selectSummaryCore) {
+            activeSelect = selectMinimal;
+            continue;
           }
         }
-      } else {
-        throw e;
+        throw res.error;
       }
+    };
+
+    // Paginate past Supabase's per-request row cap so large workspaces load fully.
+    const PAGE = 1000;
+    const rows: any[] = [];
+    for (let from = 0; rows.length < take; from += PAGE) {
+      const page = await fetchPage(from, Math.min(from + PAGE, take) - 1);
+      rows.push(...page);
+      if (page.length < PAGE) break;
     }
 
-    const rows = ((res as any)?.data ?? []) as CanonicalQuoteSummaryRow[];
-    const mapped = rows
+    const rowsCapped = rows.slice(0, take) as CanonicalQuoteSummaryRow[];
+    const mapped = rowsCapped
       .map((r) => {
         const id = String((r as any)?.id || "");
         if (!id) return null;

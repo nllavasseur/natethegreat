@@ -202,21 +202,29 @@ export async function fetchQuotesEntries(params?: { workspaceId?: string; limit?
   const defaultWorkspaceId = String(DEFAULT_WORKSPACE_ID || "").trim();
   const legacyWorkspaceId = String(LEGACY_WORKSPACE_ID || "").trim();
   const limit = Number((params as any)?.limit);
-  const take = Number.isFinite(limit) && limit > 0 ? Math.min(2000, Math.max(50, limit)) : 900;
+  const take = Number.isFinite(limit) && limit > 0 ? Math.min(6000, Math.max(50, limit)) : 900;
 
   try {
     const selectCols =
       "draft_id,updated_at,created_at_ms,updated_at_ms,status,calendar_hidden,scheduled_iso,scheduled_at,install_date,start_date,labor_days,queue_rank,estimate_assignee,customer_name,title,phone_number,project_address,selected_style_name,project_photo_url,preinstall_count,totals,job_tasks,job_task_snooze";
 
+    const PAGE = 1000;
     const fetchForWorkspace = async (wid: string) => {
-      const res = await supabase
-        .from("quotes_entries")
-        .select(selectCols)
-        .eq("workspace_id", wid)
-        .order("updated_at", { ascending: false })
-        .limit(take);
-      if ((res as any)?.error) throw (res as any).error;
-      return ((res as any)?.data ?? []) as QuotesEntryRow[];
+      // Paginate past Supabase's per-request row cap so large workspaces load fully.
+      const rows: QuotesEntryRow[] = [];
+      for (let from = 0; rows.length < take; from += PAGE) {
+        const res = await supabase
+          .from("quotes_entries")
+          .select(selectCols)
+          .eq("workspace_id", wid)
+          .order("updated_at", { ascending: false })
+          .range(from, Math.min(from + PAGE, take) - 1);
+        if ((res as any)?.error) throw (res as any).error;
+        const page = ((res as any)?.data ?? []) as QuotesEntryRow[];
+        rows.push(...page);
+        if (page.length < PAGE) break;
+      }
+      return rows;
     };
 
     const fallbackWorkspaces = Array.from(
@@ -320,18 +328,25 @@ export async function fetchDrafts(params?: { workspaceId?: string; limit?: numbe
   const limit = Number((params as any)?.limit);
 
   try {
-    const take = Number.isFinite(limit) && limit > 0 ? Math.max(1, Math.min(2000, limit)) : 900;
+    const take = Number.isFinite(limit) && limit > 0 ? Math.max(1, Math.min(6000, limit)) : 900;
 
+    const PAGE = 1000;
     const fetchForWorkspace = async (wid: string) => {
-      const q = supabase
-        .from("drafts")
-        .select("draft_id, draft, updated_at")
-        .eq("workspace_id", wid)
-        .order("updated_at", { ascending: false });
-
-      const { data, error } = await (q as any).limit(take);
-      if (error) throw error;
-      return (data ?? []) as any[];
+      // Paginate past Supabase's per-request row cap so large workspaces load fully.
+      const rows: any[] = [];
+      for (let from = 0; rows.length < take; from += PAGE) {
+        const { data, error } = await supabase
+          .from("drafts")
+          .select("draft_id, draft, updated_at")
+          .eq("workspace_id", wid)
+          .order("updated_at", { ascending: false })
+          .range(from, Math.min(from + PAGE, take) - 1);
+        if (error) throw error;
+        const page = (data ?? []) as any[];
+        rows.push(...page);
+        if (page.length < PAGE) break;
+      }
+      return rows;
     };
 
     const fallbackWorkspaces = Array.from(
