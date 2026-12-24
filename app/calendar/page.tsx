@@ -753,6 +753,7 @@ export default function CalendarPage() {
   const completesBackfillAtRef = React.useRef(0);
   const debouncedRefreshFnRef = React.useRef<(() => void) | null>(null);
   const remoteRefreshInFlightRef = React.useRef(false);
+  const remoteRetryCountRef = React.useRef(0);
   const remoteRefreshQueuedRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -937,6 +938,8 @@ export default function CalendarPage() {
       let remoteTasksOk = false;
       let remoteBlocksErr = "";
       let remoteTasksErr = "";
+      let remoteQuotesOk = false;
+      let remoteCanonOk = false;
 
       // Prefer fast calendar snapshot if available; it fetches only the visible window + sold queue.
       try {
@@ -1096,6 +1099,7 @@ export default function CalendarPage() {
           };
 
           const quotesOk = Boolean((quotesRes as any)?.ok) && Array.isArray((quotesRes as any)?.drafts);
+          remoteQuotesOk = quotesOk;
           if (quotesOk) {
             (((quotesRes as any).drafts as DraftEntry[]) || []).forEach((d: any) => {
               const st = String(d?.status || "").trim().toLowerCase();
@@ -1106,6 +1110,7 @@ export default function CalendarPage() {
           }
 
           const canonQuotesOk = Boolean((canonQuotesRes as any)?.ok) && Array.isArray((canonQuotesRes as any)?.quotes);
+          remoteCanonOk = canonQuotesOk;
           if (canonQuotesOk) {
             (((canonQuotesRes as any).quotes as DraftEntry[]) || []).forEach((d: any) => {
               const st = String(d?.status || "").trim().toLowerCase();
@@ -1337,6 +1342,21 @@ export default function CalendarPage() {
       }
 
       remoteRefreshInFlightRef.current = false;
+
+      // Any remote source that timed out left the calendar on the stale local
+      // snapshot. Retry with backoff instead of staying stale until a manual
+      // refresh — critical on phones with slow connections.
+      const remoteIncomplete =
+        !(remoteListOk && remoteQuotesOk && remoteCanonOk && remoteBlocksOk && remoteTasksOk);
+      if (remoteIncomplete && !cancelled) {
+        const attempt = (remoteRetryCountRef.current += 1);
+        if (attempt <= 6) {
+          window.setTimeout(() => void refreshRemote(), Math.min(20000, 4000 * attempt));
+        }
+      } else {
+        remoteRetryCountRef.current = 0;
+      }
+
       if (remoteRefreshQueuedRef.current) {
         remoteRefreshQueuedRef.current = false;
         window.setTimeout(() => void refreshRemote(), 0);
