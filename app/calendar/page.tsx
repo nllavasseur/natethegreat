@@ -2827,6 +2827,8 @@ export default function CalendarPage() {
     }
   });
 
+  const [diagQuery, setDiagQuery] = React.useState("");
+
   const diagRows = React.useMemo(() => {
     if (!diagOn) return [] as any[];
     const cache = readQuotesStatusCache();
@@ -2842,6 +2844,7 @@ export default function CalendarPage() {
       const inQ = inQueue.has(id);
       const status = String((d as any)?.status || "");
       const rawStatus = String((raw as any)?.status || "");
+      const name = String((d as any)?.customerName || (d as any)?.title || "");
       const reason = inQ
         ? "in queue"
         : status !== "sold"
@@ -2851,11 +2854,15 @@ export default function CalendarPage() {
             : cj && sd
               ? `canonicalJob@${sd}`
               : "no slot";
-      return { id, status, rawStatus, cached: cached?.status || "", hidden, cj, sd, rank: (d as any)?.queueRank, inQ, reason };
+      return { id, name, status, rawStatus, cached: cached?.status || "", hidden, cj, sd, rank: (d as any)?.queueRank, inQ, reason };
     });
-    const interesting = rows.filter((r) => r.inQ || r.cached || r.status === "sold" || r.rawStatus === "sold" || r.cj);
+    const q = diagQuery.trim().toLowerCase();
+    const interesting = rows.filter((r) => {
+      if (q) return r.id.toLowerCase().includes(q) || r.name.toLowerCase().includes(q);
+      return r.inQ || r.cached || r.status === "sold" || r.rawStatus === "sold" || r.cj;
+    });
     return interesting.slice(0, 80);
-  }, [diagOn, drafts, draftsPatched, soldQueue]);
+  }, [diagOn, diagQuery, drafts, draftsPatched, soldQueue]);
 
   const effectiveJobColors = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -4202,9 +4209,16 @@ export default function CalendarPage() {
               {diagOn ? (
                 <div className="mt-2 rounded-xl border border-[var(--stroke)] bg-[rgba(0,0,0,.35)] p-2 text-[10px] font-mono whitespace-pre-wrap break-words max-h-56 overflow-y-auto">
                   <div className="font-black">diag — drafts {drafts.length} · queue {soldQueue.length}</div>
+                  <input
+                    type="text"
+                    value={diagQuery}
+                    onChange={(e) => setDiagQuery(e.target.value)}
+                    placeholder="search name/id…"
+                    className="my-1 w-full rounded-md border border-[var(--stroke)] bg-black/30 px-2 py-1 text-[11px]"
+                  />
                   {diagRows.map((r) => (
                     <div key={r.id}>
-                      …{r.id.slice(-8)} · {r.status || "?"}{r.cached ? ` (cache ${r.cached})` : ""} · rank {String(r.rank ?? "?")}{r.hidden ? " hidden" : ""}{r.cj ? ` job@${r.sd}` : ""} — {r.reason}
+                      {r.name ? `${r.name} · ` : ""}…{r.id.slice(-8)} · {r.status || "?"}{r.cached ? ` (cache ${r.cached})` : ""} · rank {String(r.rank ?? "?")}{r.hidden ? " hidden" : ""}{r.cj ? ` job@${r.sd}` : ""} — {r.reason}
                     </div>
                   ))}
                 </div>
