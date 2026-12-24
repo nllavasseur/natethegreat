@@ -171,6 +171,46 @@ export async function upsertDraft(params: { id: string; data: any; workspaceId?:
   }
 }
 
+// The `drafts` row carries the full quote payload (line items, photos as data
+// URIs, contracts) and its upsert can silently fail. The calendar and quotes
+// pages actually read the lightweight projection tables, so a status change
+// must land there too or a sold job can vanish from the queue on next sync.
+export async function patchEntriesStatus(params: {
+  id: string;
+  status: string;
+  calendarHidden?: boolean;
+  queueRank?: number | null;
+  workspaceId?: string;
+}) {
+  if (!supabaseConfigured || !supabase) return { ok: false as const, reason: "supabase_not_configured" as const };
+  const workspaceId = resolveWorkspaceId(params.workspaceId);
+  if (!workspaceId) return { ok: false as const, reason: "no_workspace" as const };
+
+  const nowMs = Date.now();
+  const patch: Record<string, any> = {
+    status: params.status,
+    updated_at: new Date(nowMs).toISOString(),
+    updated_at_ms: nowMs
+  };
+  if (params.calendarHidden !== undefined) patch.calendar_hidden = params.calendarHidden;
+  if (params.queueRank !== undefined) patch.queue_rank = params.queueRank;
+
+  let wrote = false;
+  for (const table of ["calendar_entries", "quotes_entries"]) {
+    try {
+      const { error } = await supabase
+        .from(table)
+        .update(patch)
+        .eq("workspace_id", workspaceId)
+        .eq("draft_id", params.id);
+      if (!error) wrote = true;
+    } catch {
+      // best-effort per table
+    }
+  }
+  return wrote ? ({ ok: true as const }) : ({ ok: false as const, reason: "error" as const });
+}
+
 type QuotesEntryRow = {
   draft_id: string;
   updated_at?: string;

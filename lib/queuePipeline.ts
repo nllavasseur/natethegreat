@@ -1,4 +1,4 @@
-import { upsertDraft } from "@/lib/draftsStore";
+import { patchEntriesStatus, upsertDraft } from "@/lib/draftsStore";
 import { deleteCanonicalJob, upsertCanonicalQuote } from "@/lib/canonicalStore";
 import { DEFAULT_WORKSPACE_ID, resolveWorkspaceId } from "@/lib/draftsStore";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
@@ -177,12 +177,38 @@ async function safeUpsert(id: string, data: any): Promise<RemoteUpsertResult> {
   }
 
   try {
-    const res = await upsertDraft({ id: sid, data });
+    let res = await upsertDraft({ id: sid, data });
+    if (!(res as any)?.ok) {
+      // The full draft payload can be large enough to drop on a slow network;
+      // one retry catches transient failures before falling back to the
+      // lightweight projection write below.
+      try {
+        await new Promise((r) => setTimeout(r, 600));
+        res = await upsertDraft({ id: sid, data });
+      } catch {
+      }
+    }
     draftOk = Boolean((res as any)?.ok);
     if (!draftOk) draftReason = String((res as any)?.reason || "draft_upsert_failed");
   } catch (e: any) {
     draftOk = false;
     draftReason = String(e?.message || e || "draft_upsert_exception");
+  }
+
+  // The calendar/quotes pages merge from the projection tables, which are
+  // normally synced by a trigger on `drafts`. If the fat drafts write failed,
+  // patch the projections directly so the status still sticks.
+  const patchStatus = String((data as any)?.status || "").trim();
+  if (patchStatus) {
+    try {
+      await patchEntriesStatus({
+        id: sid,
+        status: patchStatus,
+        calendarHidden: (data as any)?.calendarHidden,
+        queueRank: (data as any)?.queueRank
+      });
+    } catch {
+    }
   }
 
   const ok = Boolean(canonicalOk || draftOk);
