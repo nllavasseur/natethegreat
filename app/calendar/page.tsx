@@ -670,6 +670,11 @@ export default function CalendarPage() {
   const [taskDate, setTaskDate] = React.useState("");
   const [taskTime, setTaskTime] = React.useState("");
   const [taskDesc, setTaskDesc] = React.useState("");
+  const [estimateFormOpen, setEstimateFormOpen] = React.useState(false);
+  const [efName, setEfName] = React.useState("");
+  const [efAddress, setEfAddress] = React.useState("");
+  const [efPhone, setEfPhone] = React.useState("");
+  const [efEmail, setEfEmail] = React.useState("");
   const [syncDiag, setSyncDiag] = React.useState(() => ({
     supabaseConfigured,
     blockouts: { ok: false as boolean, count: 0 as number, error: "" as string },
@@ -2930,6 +2935,51 @@ export default function CalendarPage() {
     setHighlightQueueId(dragId);
   };
 
+  const saveNewEstimate = () => {
+    try {
+      const now = Date.now();
+      const id =
+        typeof crypto !== "undefined" && typeof (crypto as any).randomUUID === "function"
+          ? (crypto as any).randomUUID()
+          : `d-${now}-${Math.random().toString(16).slice(2)}`;
+      const dayKey = toKey(selected);
+      const draft = {
+        id,
+        status: "estimate",
+        customerName: efName.trim(),
+        projectAddress: efAddress.trim(),
+        phoneNumber: efPhone.trim(),
+        email: efEmail.trim(),
+        // Place the estimate on the day the menu was opened for.
+        scheduledAt: new Date(`${dayKey}T09:00:00`).toISOString(),
+        createdAt: now,
+        updatedAt: now
+      } as any;
+      try {
+        const store = readDraftStore();
+        (store as any)[id] = draft;
+        window.localStorage.setItem("vf_estimate_drafts_v1", JSON.stringify(store));
+      } catch {
+      }
+      setDrafts((prev) => [...(Array.isArray(prev) ? prev : []), draft]);
+      try {
+        void upsertDraft({ id, data: draft });
+      } catch {
+      }
+      try {
+        void upsertCanonicalQuote({ id, data: draft });
+      } catch {
+      }
+      notifyDraftsChanged();
+      setEstimateFormOpen(false);
+      setEfName("");
+      setEfAddress("");
+      setEfPhone("");
+      setEfEmail("");
+    } catch {
+    }
+  };
+
   const beginCellPress = (e: React.PointerEvent, dayJobsList: any[]) => {
     // Long-press (~450ms) a day containing a sold job to drag it to another day.
     const job = (dayJobsList || []).find(
@@ -3435,6 +3485,20 @@ export default function CalendarPage() {
                 >
                   Block
                 </button>
+                <button
+                  type="button"
+                  data-no-swipe="true"
+                  onClick={() => {
+                    setEfName("");
+                    setEfAddress("");
+                    setEfPhone("");
+                    setEfEmail("");
+                    setEstimateFormOpen(true);
+                  }}
+                  className="rounded-2xl border px-3 py-2 text-[12px] font-black border-[rgba(90,160,255,.55)] bg-[rgba(90,160,255,.14)] hover:bg-[rgba(90,160,255,.22)]"
+                >
+                  Estimate
+                </button>
               </div>
             </div>
 
@@ -3849,7 +3913,7 @@ export default function CalendarPage() {
               e.stopPropagation();
             }}
           >
-            <GlassCard className="w-full max-w-[440px] mx-auto p-2 overflow-hidden overflow-x-hidden flex flex-col max-h-[calc(100dvh-var(--vf-header-h,0px)-24px)] bg-[rgba(78,91,49,.75)]">
+            <GlassCard className="w-full max-w-[440px] mx-auto p-2 overflow-hidden overflow-x-hidden flex flex-col max-h-[calc(100dvh-var(--vf-header-h,0px)-24px)] bg-[rgba(78,91,49,1)]">
               <div className="flex items-center justify-between gap-3">
                 <div className="text-sm font-black">Job Queue</div>
               </div>
@@ -4630,6 +4694,98 @@ export default function CalendarPage() {
                     ))}
                 </div>
               ) : null}
+            </GlassCard>
+          </div>
+        </div>
+      ) : null}
+
+      {estimateFormOpen ? (
+        <div
+          className="fixed inset-0 z-[85] grid place-items-center p-4"
+          data-no-swipe="true"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+          }}
+        >
+          <div
+            className="absolute inset-0 bg-black/40"
+            onClick={() => setEstimateFormOpen(false)}
+          />
+          <div className="relative w-full max-w-[420px]" onPointerDown={(e) => e.stopPropagation()}>
+            <GlassCard className="p-4">
+              <div className="text-sm font-black">New estimate</div>
+              <div className="mt-3 grid gap-2">
+                <div>
+                  <div className="text-[11px] text-[var(--muted)] mb-1">Name</div>
+                  <input
+                    type="text"
+                    value={efName}
+                    onChange={(e) => setEfName(e.target.value)}
+                    placeholder="Customer name"
+                    className="block box-border w-full max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
+                    style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
+                  />
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--muted)] mb-1">Address</div>
+                  <input
+                    type="text"
+                    value={efAddress}
+                    onChange={(e) => setEfAddress(e.target.value)}
+                    placeholder="Project address"
+                    className="block box-border w-full max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
+                    style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
+                  />
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--muted)] mb-1">Phone</div>
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    value={efPhone}
+                    onChange={(e) => setEfPhone(e.target.value)}
+                    placeholder="Phone number"
+                    className="block box-border w-full max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
+                    style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
+                  />
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--muted)] mb-1">Email</div>
+                  <input
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    value={efEmail}
+                    onChange={(e) => setEfEmail(e.target.value)}
+                    placeholder="Email"
+                    className="block box-border w-full max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
+                    style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
+                  />
+                </div>
+                <div className="mt-2 flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-no-swipe="true"
+                    onClick={() => setEstimateFormOpen(false)}
+                    className="flex-1 rounded-2xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-4 py-2.5 text-[12px] font-black"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    data-no-swipe="true"
+                    disabled={!efName.trim() && !efAddress.trim() && !efPhone.trim()}
+                    onClick={saveNewEstimate}
+                    className="flex-1 rounded-2xl border border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.18)] hover:bg-[rgba(31,200,120,.26)] px-4 py-2.5 text-[12px] font-black disabled:opacity-40"
+                  >
+                    Save
+                  </button>
+                </div>
+              </div>
             </GlassCard>
           </div>
         </div>
