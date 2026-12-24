@@ -3532,6 +3532,7 @@ export default function CalendarPage() {
   const [daySwipeAnimating, setDaySwipeAnimating] = React.useState(false);
   const daySwipeRef = React.useRef<{ x: number; y: number; dx: number; engaged: boolean; w: number } | null>(null);
   const daySwipeTimerRef = React.useRef(0);
+  const daySwipeSuppressClickUntilRef = React.useRef(0);
 
   const onGridPointerDown = (e: React.PointerEvent) => {
     if (jobDragActiveRef.current) return; // job drag owns this gesture
@@ -3596,7 +3597,8 @@ export default function CalendarPage() {
     if (jobDragActiveRef.current) return; // job drag owns this gesture
     if (daySwipeTimerRef.current) return; // mid-animation; ignore new presses
     const t = e.target as HTMLElement | null;
-    if (t?.closest?.("[data-no-swipe],input,textarea,select,[contenteditable]")) return;
+    // Buttons stay pressable — a tap never engages; only real inputs are off-limits.
+    if (t?.closest?.("input,textarea,select,[contenteditable]")) return;
     daySwipeRef.current = { x: e.clientX, y: e.clientY, dx: 0, engaged: false, w: (e.currentTarget as HTMLElement).clientWidth || 0 };
   };
   const onDayPointerMove = (e: React.PointerEvent) => {
@@ -3622,6 +3624,9 @@ export default function CalendarPage() {
     const s = daySwipeRef.current;
     daySwipeRef.current = null;
     if (!s || !s.engaged) return;
+    // The gesture was a swipe — swallow the click so a drag that began on a
+    // button doesn't also fire that button.
+    daySwipeSuppressClickUntilRef.current = Date.now() + 350;
     const dx = s.dx;
     const w = s.w || 360;
     const threshold = Math.min(90, Math.max(48, w * 0.22));
@@ -3713,6 +3718,12 @@ export default function CalendarPage() {
             onClick={(e) => {
               e.stopPropagation();
             }}
+            onClickCapture={(e) => {
+              if (Date.now() < daySwipeSuppressClickUntilRef.current) {
+                e.preventDefault();
+                e.stopPropagation();
+              }
+            }}
             onPointerDown={(e) => {
               // Allow scroll/zoom inside card; still block bubbling to overlay close.
               e.stopPropagation();
@@ -3729,8 +3740,8 @@ export default function CalendarPage() {
             }}
           >
             <div className="flex items-center justify-between gap-3">
-              <div className="text-2xl font-black tracking-tight truncate">
-                {selected.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
+              <div className="min-w-0 text-2xl font-black tracking-tight truncate whitespace-nowrap">
+                {selected.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button
