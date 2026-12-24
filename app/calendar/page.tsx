@@ -3359,44 +3359,7 @@ export default function CalendarPage() {
     }
     return (
       <GlassCard className="p-4">
-        <div className="flex items-center justify-between gap-2">
-          <SecondaryButton
-            onClick={() => {
-              const d = new Date(cursor);
-              d.setMonth(d.getMonth() - 1);
-              setCursor(d);
-            }}
-          >
-            Prev
-          </SecondaryButton>
-          <div className="text-sm font-extrabold">{lbl}</div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              data-no-swipe="true"
-              onClick={() => {
-                setTaskOpen(true);
-                setTaskDate(toKey(selected));
-                setTaskTime("09:00");
-                setTaskDesc("");
-              }}
-              className="rounded-2xl border px-4 py-3 text-[13px] font-black border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.12)] hover:bg-[rgba(31,200,120,.18)]"
-              aria-label="Add task"
-              title="Add task"
-            >
-              +
-            </button>
-            <SecondaryButton
-              onClick={() => {
-                const d = new Date(cursor);
-                d.setMonth(d.getMonth() + 1);
-                setCursor(d);
-              }}
-            >
-              Next
-            </SecondaryButton>
-          </div>
-        </div>
+        <div className="text-center text-2xl font-black tracking-tight">{lbl}</div>
 
         <div className="mt-3 grid grid-cols-7 gap-1">
           {weekday.map((w) => (
