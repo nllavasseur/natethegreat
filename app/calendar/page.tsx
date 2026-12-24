@@ -1884,6 +1884,8 @@ export default function CalendarPage() {
   const lastGhostPosRef = React.useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const jobDragActiveRef = React.useRef(false);
   const edgeFlipLastRef = React.useRef(0);
+  const pullRefreshRef = React.useRef<{ y: number } | null>(null);
+  const [pullRefreshing, setPullRefreshing] = React.useState(false);
 
   // While a job is being dragged, hovering a screen edge flips the month so
   // jobs can be carried across months. Steps once per ~650ms while held.
@@ -3342,7 +3344,41 @@ export default function CalendarPage() {
   };
 
   return (
-    <div className="space-y-4" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 136px)" }}>
+    <div
+      className="space-y-4"
+      style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 136px)" }}
+      onTouchStart={(e) => {
+        pullRefreshRef.current = { y: e.touches?.[0]?.clientY ?? 0 };
+      }}
+      onTouchMove={(e) => {
+        const s = pullRefreshRef.current;
+        if (!s || jobDragActiveRef.current) return;
+        const y = e.touches?.[0]?.clientY ?? 0;
+        // Pull-to-refresh: downward swipe from the very top of the page.
+        if (y - s.y > 80 && window.scrollY <= 0) {
+          pullRefreshRef.current = null;
+          setPullRefreshing(true);
+          try {
+            window.dispatchEvent(new Event("vf-drafts-changed"));
+          } catch {
+          }
+          window.setTimeout(() => setPullRefreshing(false), 3000);
+        }
+      }}
+      onTouchEnd={() => {
+        pullRefreshRef.current = null;
+      }}
+      onTouchCancel={() => {
+        pullRefreshRef.current = null;
+      }}
+    >
+      {pullRefreshing ? (
+        <div className="fixed left-0 right-0 z-[80] flex justify-center pointer-events-none px-4" style={{ top: "calc(var(--vf-header-h,0px) + 8px)" }}>
+          <div className="rounded-full border border-[rgba(31,200,120,.55)] bg-[rgba(20,30,24,.85)] px-4 py-2 text-[11px] font-black shadow-glass animate-pulse">
+            Refreshing…
+          </div>
+        </div>
+      ) : null}
       {portalReady && dayPreviewOpen ? createPortal(
         <div
           className="fixed inset-0 z-[70] grid place-items-center p-3"

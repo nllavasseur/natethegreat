@@ -169,7 +169,8 @@ export default function TabShell({ children }: { children: React.ReactNode }) {
 
   const headerRef = React.useRef<HTMLDivElement | null>(null);
   const mainRef = React.useRef<HTMLElement | null>(null);
-  const navFallbackTimerRef = React.useRef<number>(0);
+  const pendingNavHrefRef = React.useRef<string>("");
+  const pendingNavAtRef = React.useRef<number>(0);
 
   const prevPathRef = React.useRef<string>("");
   const restorePathRef = React.useRef<string>("");
@@ -281,10 +282,9 @@ export default function TabShell({ children }: { children: React.ReactNode }) {
   }, [pathname, isRestorablePath, restoreScrollForPath, saveScrollForPath]);
 
   React.useEffect(() => {
-    if (navFallbackTimerRef.current) {
-      window.clearTimeout(navFallbackTimerRef.current);
-      navFallbackTimerRef.current = 0;
-    }
+    // Navigation landed — clear the pending marker so a later tap starts fresh.
+    pendingNavHrefRef.current = "";
+    pendingNavAtRef.current = 0;
   }, [pathname]);
 
   React.useEffect(() => {
@@ -366,26 +366,22 @@ export default function TabShell({ children }: { children: React.ReactNode }) {
                             e.preventDefault();
                             return;
                           }
+                          // If a previous tap already started this nav and it
+                          // still hasn't landed, a second tap forces a hard
+                          // navigation — the stuck-nav escape without auto reloads.
+                          if (pendingNavHrefRef.current === t.href && Date.now() - pendingNavAtRef.current < 8000) {
+                            e.preventDefault();
+                            try {
+                              window.location.assign(t.href);
+                            } catch {
+                            }
+                            return;
+                          }
+                          pendingNavHrefRef.current = t.href;
+                          pendingNavAtRef.current = Date.now();
+
                           saveScrollForPath(currentPath);
                           restorePathRef.current = t.href;
-
-                          // If SPA navigation stalls (flaky iOS PWA fetch), force a hard nav.
-                          try {
-                            if (navFallbackTimerRef.current) {
-                              window.clearTimeout(navFallbackTimerRef.current);
-                            }
-                            navFallbackTimerRef.current = window.setTimeout(() => {
-                              try {
-                                if (window.location.pathname !== t.href) {
-                                  window.location.assign(t.href);
-                                }
-                              } catch {
-                                // ignore
-                              }
-                            }, 1600);
-                          } catch {
-                            // ignore
-                          }
                         } catch {
                           try {
                             window.location.href = t.href;

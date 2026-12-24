@@ -235,6 +235,7 @@ function readDraftStore(): Record<string, DraftEntry> {
 
 export default function QuotesPage() {
   const [drafts, setDrafts] = useState<DraftEntry[]>(() => getQuotesDraftsSession<DraftEntry[]>() ?? []);
+  const draftsRef = useRef<DraftEntry[]>(getQuotesDraftsSession<DraftEntry[]>() ?? []);
   const [tapReady, setTapReady] = useState(false);
   const [statusFilter, setStatusFilter] = useState<DraftEntry["status"] | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -363,6 +364,7 @@ export default function QuotesPage() {
 
   const setDraftsStable = (list: DraftEntry[]) => {
     const next = applyStableOrder(list);
+    draftsRef.current = next;
     setDrafts(next);
     try {
       if (Array.isArray(next) && next.length) setQuotesDraftsSession(next);
@@ -986,7 +988,11 @@ export default function QuotesPage() {
       } catch {
       }
 
-      if (!cancelled) setDraftsStable(scheduledPatched);
+      // Never blank a populated list on a suspiciously empty merge — keep
+      // the current data visible instead of flashing empty mid-interaction.
+      if (!cancelled && (scheduledPatched.length || !(draftsRef.current || []).length)) {
+        setDraftsStable(scheduledPatched);
+      }
       try {
         writeQuotesDraftsCache(scheduledPatched);
       } catch {
