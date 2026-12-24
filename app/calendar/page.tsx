@@ -2819,16 +2819,16 @@ export default function CalendarPage() {
     });
   }, [installColorMap, soldQueue, today0, workdaySequenceForJob]);
 
-  const diagEnabled = (() => {
+  const [diagOn, setDiagOn] = React.useState(() => {
     try {
       return typeof window !== "undefined" && new URLSearchParams(window.location.search).has("diag");
     } catch {
       return false;
     }
-  })();
+  });
 
   const diagRows = React.useMemo(() => {
-    if (!diagEnabled) return [] as any[];
+    if (!diagOn) return [] as any[];
     const cache = readQuotesStatusCache();
     const inQueue = new Set((soldQueue || []).map((j: any) => String((j as any).id || "")));
     const rawById = new Map<string, any>((Array.isArray(drafts) ? drafts : []).map((d: any) => [String((d as any)?.id || ""), d]));
@@ -2855,7 +2855,7 @@ export default function CalendarPage() {
     });
     const interesting = rows.filter((r) => r.inQ || r.cached || r.status === "sold" || r.rawStatus === "sold" || r.cj);
     return interesting.slice(0, 80);
-  }, [diagEnabled, drafts, draftsPatched, soldQueue]);
+  }, [diagOn, drafts, draftsPatched, soldQueue]);
 
   const effectiveJobColors = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -3647,16 +3647,6 @@ export default function CalendarPage() {
           </div>
         </div>
       ) : null}
-      {diagEnabled ? (
-        <div className="rounded-2xl border border-[var(--stroke)] bg-[rgba(20,30,24,.9)] p-2 text-[10px] font-mono whitespace-pre-wrap break-words max-h-64 overflow-y-auto">
-          <div className="font-black">diag — drafts {drafts.length} · queue {soldQueue.length}</div>
-          {diagRows.map((r) => (
-            <div key={r.id}>
-              …{r.id.slice(-8)} · {r.status || "?"}{r.cached ? ` (cache ${r.cached})` : ""} · rank {String(r.rank ?? "?")}{r.hidden ? " hidden" : ""}{r.cj ? ` job@${r.sd}` : ""} — {r.reason}
-            </div>
-          ))}
-        </div>
-      ) : null}
       {portalReady && dayPreviewOpen ? createPortal(
         <div
           className="fixed inset-0 z-[70] grid place-items-center p-3"
@@ -4199,7 +4189,26 @@ export default function CalendarPage() {
             >
               <div className="flex items-center justify-between gap-3">
                 <div className="text-sm font-black">Job Queue</div>
+                <button
+                  type="button"
+                  onClick={() => setDiagOn((v) => !v)}
+                  className="text-[10px] font-bold text-white/40 px-2 py-1"
+                  aria-label="Toggle diagnostics"
+                >
+                  diag
+                </button>
               </div>
+
+              {diagOn ? (
+                <div className="mt-2 rounded-xl border border-[var(--stroke)] bg-[rgba(0,0,0,.35)] p-2 text-[10px] font-mono whitespace-pre-wrap break-words max-h-56 overflow-y-auto">
+                  <div className="font-black">diag — drafts {drafts.length} · queue {soldQueue.length}</div>
+                  {diagRows.map((r) => (
+                    <div key={r.id}>
+                      …{r.id.slice(-8)} · {r.status || "?"}{r.cached ? ` (cache ${r.cached})` : ""} · rank {String(r.rank ?? "?")}{r.hidden ? " hidden" : ""}{r.cj ? ` job@${r.sd}` : ""} — {r.reason}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
 
               <div
                 ref={queueListRef}
