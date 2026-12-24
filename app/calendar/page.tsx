@@ -1081,7 +1081,10 @@ export default function CalendarPage() {
               if (!id) return;
               const sold = soldById.get(id);
               const st = String((d as any)?.status || "").trim().toLowerCase();
-              const shouldMergeSold = Boolean(sold) && (st === "sold" || !st);
+              // Merge when the entry already says sold/empty OR when the sold
+              // snapshot is newer — a stale "estimate" status must not hide a
+              // freshly sold job from the calendar.
+              const shouldMergeSold = Boolean(sold) && (st === "sold" || !st || ts(sold as any) > ts(d));
               next.push(shouldMergeSold ? ({ ...(d as any), ...(sold as any) } as any) : (d as any));
               seen.add(id);
             });
