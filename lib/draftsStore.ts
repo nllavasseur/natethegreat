@@ -424,6 +424,127 @@ export async function fetchDrafts(params?: { workspaceId?: string; limit?: numbe
   }
 }
 
+export async function fetchDraftIndex(params?: { workspaceId?: string; limit?: number }) {
+  if (!supabaseConfigured) return { ok: false as const, reason: "supabase_not_configured" as const, ids: [] as string[] };
+  const workspaceId = resolveWorkspaceId(params?.workspaceId);
+  const defaultWorkspaceId = String(DEFAULT_WORKSPACE_ID || "").trim();
+  const legacyWorkspaceId = String(LEGACY_WORKSPACE_ID || "").trim();
+  const limit = Number((params as any)?.limit);
+  const take = Number.isFinite(limit) && limit > 0 ? Math.max(1, Math.min(6000, limit)) : 6000;
+
+  try {
+    const PAGE = 1000;
+    const fetchForWorkspace = async (wid: string) => {
+      const ids: string[] = [];
+      for (let from = 0; ids.length < take; from += PAGE) {
+        const { data, error } = await supabase
+          .from("drafts")
+          .select("draft_id")
+          .eq("workspace_id", wid)
+          .order("draft_id", { ascending: true })
+          .range(from, Math.min(from + PAGE, take) - 1);
+        if (error) {
+          if (ids.length > 0) break;
+          throw error;
+        }
+        const page = (data ?? []) as any[];
+        for (const r of page) {
+          const id = String((r as any)?.draft_id || "").trim();
+          if (id) ids.push(id);
+        }
+        if (page.length < PAGE) break;
+      }
+      return ids;
+    };
+
+    const fallbackWorkspaces = Array.from(
+      new Set(
+        [defaultWorkspaceId, legacyWorkspaceId]
+          .map((w) => String(w || "").trim())
+          .filter((w) => Boolean(w) && w !== workspaceId)
+      )
+    );
+
+    const [primaryIds, ...fallbackIdLists] = await Promise.all([
+      fetchForWorkspace(workspaceId),
+      ...fallbackWorkspaces.map((wid) => fetchForWorkspace(wid).catch(() => [] as string[]))
+    ]);
+
+    const seen = new Set<string>();
+    for (const id of [...fallbackIdLists.flat(), ...primaryIds]) {
+      if (!id || RESERVED_DRAFT_IDS.has(id)) continue;
+      seen.add(id);
+    }
+    return { ok: true as const, ids: Array.from(seen).slice(0, take) };
+  } catch (e) {
+    return { ok: false as const, reason: "error" as const, error: e, ids: [] as string[] };
+  }
+}
+
+export async function fetchDraftsByIds(params: { ids: string[]; workspaceId?: string }) {
+  if (!supabaseConfigured) return { ok: false as const, reason: "supabase_not_configured" as const, drafts: [] as any[] };
+  const workspaceId = resolveWorkspaceId(params.workspaceId);
+  const defaultWorkspaceId = String(DEFAULT_WORKSPACE_ID || "").trim();
+  const legacyWorkspaceId = String(LEGACY_WORKSPACE_ID || "").trim();
+  const ids = (Array.isArray(params.ids) ? params.ids : []).map((x) => String(x || "").trim()).filter(Boolean);
+  if (ids.length === 0) return { ok: true as const, drafts: [] as any[] };
+
+  try {
+    const workspaceIds = Array.from(
+      new Set([workspaceId, defaultWorkspaceId, legacyWorkspaceId].map((w) => String(w || "").trim()).filter(Boolean))
+    );
+
+    const CHUNK = 200;
+    const rows: any[] = [];
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      const chunk = ids.slice(i, i + CHUNK);
+      const { data, error } = await supabase
+        .from("drafts")
+        .select("draft_id, draft, updated_at")
+        .in("workspace_id", workspaceIds)
+        .in("draft_id", chunk);
+      if (error) {
+        if (rows.length > 0) break;
+        throw error;
+      }
+      rows.push(...((data ?? []) as any[]));
+    }
+
+    const mapped = rows
+      .map((r: any) => {
+        const d = r?.draft ?? {};
+        const id = String(r?.draft_id ?? d?.id ?? "");
+        const updatedAt = (() => {
+          const raw = String(r?.updated_at ?? "");
+          if (!raw) return undefined;
+          const ms = Date.parse(raw);
+          return Number.isFinite(ms) ? ms : undefined;
+        })();
+        return { ...d, id, ...(typeof updatedAt === "number" ? { updatedAt } : {}) };
+      })
+      .filter((d: any) => {
+        const id = String((d as any)?.id || "");
+        if (!id) return false;
+        if (RESERVED_DRAFT_IDS.has(id)) return false;
+        const kind = String((d as any)?.kind || "");
+        if (kind === "calendar_blockouts" || kind === "calendar_tasks" || kind === "price_sheet") return false;
+        return true;
+      });
+
+    // Dedupe across workspaces by id keeping the newest.
+    const byId = new Map<string, any>();
+    const ts = (d: any) => Number(d?.updatedAt ?? d?.createdAt ?? 0) || 0;
+    for (const d of mapped) {
+      const id = String(d?.id || "");
+      const prev = byId.get(id);
+      if (!prev || ts(d) > ts(prev)) byId.set(id, d);
+    }
+    return { ok: true as const, drafts: Array.from(byId.values()) };
+  } catch (e) {
+    return { ok: false as const, reason: "error" as const, error: e, drafts: [] as any[] };
+  }
+}
+
 export async function fetchDraft(params: { id: string; workspaceId?: string }) {
   if (!supabaseConfigured) return { ok: false as const, reason: "supabase_not_configured" as const, draft: null as any };
   const workspaceId = resolveWorkspaceId(params.workspaceId);

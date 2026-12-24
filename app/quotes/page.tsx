@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import { money } from "@/lib/money";
 import { computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
-import { DEFAULT_WORKSPACE_ID, fetchDrafts, fetchQuotesEntries, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
+import { DEFAULT_WORKSPACE_ID, fetchDraftIndex, fetchDrafts, fetchDraftsByIds, fetchQuotesEntries, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
 import {
   deleteCanonicalJob,
   fetchCanonicalJobsByQuoteIds,
@@ -289,6 +289,7 @@ export default function QuotesPage() {
         workspaceId: string;
         canonicalQuotes?: { ok: boolean; reason?: string; count: number; error?: string };
         quotesEntries?: { ok: boolean; reason?: string; count: number; error?: string };
+        draftsIndex?: { ok: boolean; reason?: string; count: number; gapFilled?: number; error?: string };
         draftsFallback?: { ok: boolean; reason?: string; count: number; error?: string };
         jobTasks?: { ok: boolean; reason?: string; count: number; error?: string };
       }
@@ -794,13 +795,16 @@ export default function QuotesPage() {
       // Fetch the light remote sources in parallel; merge dedupes by id + newest ts.
       // The drafts table holds full payloads (contract/items/photos) so it is
       // only fetched as a fallback when the canonical summary fetch fails.
-      const [canonRes, snapRes] = await Promise.allSettled([
+      const [canonRes, snapRes, draftIdxRes] = await Promise.allSettled([
         withTimeout(fetchCanonicalQuoteSummaries({ limit: remoteLimit }) as any, 20000),
-        withTimeout(fetchQuotesEntries({ limit: remoteLimit }) as any, 20000)
+        withTimeout(fetchQuotesEntries({ limit: remoteLimit }) as any, 20000),
+        withTimeout(fetchDraftIndex({ limit: remoteLimit + 1000 }) as any, 15000)
       ]);
 
       const canon = canonRes.status === "fulfilled" ? (canonRes.value as any) : null;
       const snap = snapRes.status === "fulfilled" ? (snapRes.value as any) : null;
+      const draftIdx = draftIdxRes.status === "fulfilled" ? (draftIdxRes.value as any) : null;
+      const draftIndexIds: string[] = draftIdx?.ok && Array.isArray(draftIdx?.ids) ? (draftIdx.ids as string[]) : [];
 
       const canonicalOk = Boolean(canon?.ok && Array.isArray(canon?.quotes) && canon.quotes.length > 0);
       if (canonicalOk) {
@@ -843,6 +847,12 @@ export default function QuotesPage() {
             count: entriesList.length,
             error: errOf(snapRes, snap)
           },
+          draftsIndex: {
+            ok: Boolean(draftIdx?.ok),
+            reason: String(draftIdx?.reason || (draftIdxRes.status === "rejected" ? "error" : "")),
+            count: draftIndexIds.length,
+            error: errOf(draftIdxRes, draftIdx)
+          },
           draftsFallback: {
             ok: canonicalOk ? true : Boolean(remote?.ok),
             reason: canonicalOk ? "skipped" : String(remote?.reason || (draftsFetchError ? "error" : "")),
@@ -857,6 +867,37 @@ export default function QuotesPage() {
       }
 
       remoteListRaw = mergeRemote(mergeRemote(snapshotList, entriesList), draftsList);
+
+      // Gap-fill: vf_quotes / quotes_entries are trigger-fed snapshots and can
+      // miss drafts written before the sync existed. The drafts table is the
+      // source of truth, so fetch its (light) id index unconditionally and pull
+      // full payloads only for ids missing from the snapshot sources.
+      try {
+        if (draftIndexIds.length) {
+          const known = new Set(remoteListRaw.map((d) => String((d as any)?.id || "")));
+          const missingIds = draftIndexIds.filter((id) => id && !known.has(id));
+          if (missingIds.length) {
+            const extra = (await withTimeout(fetchDraftsByIds({ ids: missingIds }) as any, 20000).catch(() => null)) as any;
+            if (extra?.ok && Array.isArray(extra?.drafts) && extra.drafts.length) {
+              remoteListRaw = mergeRemote(remoteListRaw, extra.drafts as DraftEntry[]);
+            }
+            if (diagEnabled) {
+              setRemoteDiag((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      draftsIndex: {
+                        ...(prev.draftsIndex || { ok: Boolean(draftIdx?.ok), count: draftIndexIds.length }),
+                        gapFilled: Array.isArray(extra?.drafts) ? extra.drafts.length : 0
+                      }
+                    }
+                  : prev
+              );
+            }
+          }
+        }
+      } catch {
+      }
 
       const remoteList = remoteListRaw.filter((d) => !tombstones[String((d as any)?.id || "")]);
 
@@ -1866,6 +1907,13 @@ export default function QuotesPage() {
                   <div>
                     quotes_entries: {remoteDiag.quotesEntries.ok ? "ok" : "fail"} ({remoteDiag.quotesEntries.count})
                     {remoteDiag.quotesEntries.error ? ` — ${remoteDiag.quotesEntries.error}` : ""}
+                  </div>
+                ) : null}
+                {remoteDiag?.draftsIndex ? (
+                  <div>
+                    drafts index: {remoteDiag.draftsIndex.ok ? "ok" : "fail"} ({remoteDiag.draftsIndex.count})
+                    {typeof remoteDiag.draftsIndex.gapFilled === "number" ? ` · gap-filled ${remoteDiag.draftsIndex.gapFilled}` : ""}
+                    {remoteDiag.draftsIndex.error ? ` — ${remoteDiag.draftsIndex.error}` : ""}
                   </div>
                 ) : null}
                 {remoteDiag?.draftsFallback ? (
