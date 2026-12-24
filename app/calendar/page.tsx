@@ -1882,6 +1882,27 @@ export default function CalendarPage() {
   const dragSuppressClickUntilRef = React.useRef(0);
   const dragGhostElRef = React.useRef<HTMLDivElement | null>(null);
   const lastGhostPosRef = React.useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const jobDragActiveRef = React.useRef(false);
+  const edgeFlipLastRef = React.useRef(0);
+
+  // While a job is being dragged, hovering a screen edge flips the month so
+  // jobs can be carried across months. Steps once per ~650ms while held.
+  const maybeFlipMonth = (x: number) => {
+    const w = window.innerWidth;
+    const zone = 56;
+    let dir = 0;
+    if (x < zone) dir = -1;
+    else if (x > w - zone) dir = 1;
+    if (!dir) return;
+    const now = Date.now();
+    if (now - edgeFlipLastRef.current < 650) return;
+    edgeFlipLastRef.current = now;
+    setCursor((prev) => {
+      const d = new Date(prev);
+      d.setMonth(d.getMonth() + dir);
+      return d;
+    });
+  };
 
   const handleComplete = React.useCallback((id: string) => {
     const sid = String(id);
@@ -2943,6 +2964,7 @@ export default function CalendarPage() {
       lastGhostPosRef.current = { x, y };
       const el = dragGhostElRef.current;
       if (el) el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      maybeFlipMonth(x);
     };
     const updateOver = (x: number, y: number) => {
       const key = hitTestDayKey(x, y);
@@ -2966,6 +2988,7 @@ export default function CalendarPage() {
       } catch {
       }
       lastGhostPosRef.current = { x: startX, y: startY };
+      jobDragActiveRef.current = true;
       setDragJob({ id: String(job.id), title, color });
     }, 450);
 
@@ -3019,6 +3042,7 @@ export default function CalendarPage() {
       }
       setDragJob(null);
       setDragOver(null);
+      jobDragActiveRef.current = false;
       const key = hitTestDayKey(x, y);
       if (key) dropDraggedJob(String(job.id), key);
     };
@@ -3259,10 +3283,17 @@ export default function CalendarPage() {
   const [swipeAnimating, setSwipeAnimating] = React.useState(false);
 
   const onGridPointerDown = (e: React.PointerEvent) => {
+    if (jobDragActiveRef.current) return; // job drag owns this gesture
     if (monthSwipeTimerRef.current) return; // mid-animation; ignore new presses
     monthSwipeRef.current = { x: e.clientX, y: e.clientY, dx: 0, engaged: false, w: (e.currentTarget as HTMLElement).clientWidth || 0 };
   };
   const onGridPointerMove = (e: React.PointerEvent) => {
+    if (jobDragActiveRef.current) {
+      // A job drag started during this gesture — the swipe must not fight it.
+      monthSwipeRef.current = null;
+      setSwipeDx(0);
+      return;
+    }
     const s = monthSwipeRef.current;
     if (!s) return;
     const dx = e.clientX - s.x;
@@ -3276,6 +3307,11 @@ export default function CalendarPage() {
     setSwipeDx(dx);
   };
   const onGridPointerEnd = () => {
+    if (jobDragActiveRef.current) {
+      monthSwipeRef.current = null;
+      setSwipeDx(0);
+      return;
+    }
     const s = monthSwipeRef.current;
     monthSwipeRef.current = null;
     if (!s || !s.engaged) return;
