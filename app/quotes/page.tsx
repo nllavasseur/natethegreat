@@ -239,6 +239,7 @@ export default function QuotesPage() {
   const [statusFilter, setStatusFilter] = useState<DraftEntry["status"] | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [quotesLoading, setQuotesLoading] = useState(false);
+  const requestLoadRef = useRef<(() => void) | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [openStatusId, setOpenStatusId] = useState<string | null>(null);
@@ -660,7 +661,7 @@ export default function QuotesPage() {
   useEffect(() => {
     let cancelled = false;
     const getTs = (d: any) => Number(d?.updatedAt ?? d?.createdAt) || 0;
-    const remoteLimit = 450;
+    const remoteLimit = 1000;
     const withTimeout = async <T,>(p: Promise<T>, ms: number) => {
       let t: any;
       try {
@@ -683,6 +684,7 @@ export default function QuotesPage() {
       loadInFlightRef.current = true;
       setQuotesLoading(true);
 
+      try {
       try {
         const session = getQuotesDraftsSession<DraftEntry[]>();
         if (!hasSeededFromCacheRef.current && Array.isArray(session) && session.length) {
@@ -1094,14 +1096,16 @@ export default function QuotesPage() {
         }
       }
 
-      loadInFlightRef.current = false;
-      if (!cancelled) setQuotesLoading(false);
-      if (loadQueuedRef.current && !cancelled) {
-        loadQueuedRef.current = false;
-        window.setTimeout(() => {
-          if (cancelled) return;
-          void load();
-        }, 0);
+      } finally {
+        loadInFlightRef.current = false;
+        if (!cancelled) setQuotesLoading(false);
+        if (loadQueuedRef.current && !cancelled) {
+          loadQueuedRef.current = false;
+          window.setTimeout(() => {
+            if (cancelled) return;
+            void load();
+          }, 0);
+        }
       }
     };
 
@@ -1141,6 +1145,7 @@ export default function QuotesPage() {
       };
     })();
 
+    requestLoadRef.current = requestLoad;
     void load();
 
     let realtimeChannel: any = null;
@@ -2038,6 +2043,17 @@ export default function QuotesPage() {
             {quotesLoading ? (
               <div className="shrink-0 text-[10px] font-black text-[var(--muted)] animate-pulse whitespace-nowrap">Syncing…</div>
             ) : null}
+            <button
+              type="button"
+              data-no-swipe="true"
+              onClick={() => requestLoadRef.current?.()}
+              disabled={quotesLoading}
+              aria-label="Refresh"
+              title="Refresh"
+              className="shrink-0 rounded-full border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] hover:bg-[rgba(255,255,255,.16)] w-9 h-9 grid place-items-center text-[15px] font-black disabled:opacity-40"
+            >
+              <span className={quotesLoading ? "inline-block animate-spin" : "inline-block"}>↻</span>
+            </button>
           </div>
           <div className="flex items-center gap-2 overflow-x-auto pb-1" style={{ WebkitOverflowScrolling: "touch" }}>
             {(["all", "estimate", "pending", "sold", "complete", "void"] as Array<DraftEntry["status"] | "all">).map((s) => (
