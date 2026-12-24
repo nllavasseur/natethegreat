@@ -219,7 +219,6 @@ export async function fetchQuotesEntries(params?: { workspaceId?: string; limit?
       return ((res as any)?.data ?? []) as QuotesEntryRow[];
     };
 
-    const primaryRows = await fetchForWorkspace(workspaceId);
     const fallbackWorkspaces = Array.from(
       new Set(
         [defaultWorkspaceId, legacyWorkspaceId]
@@ -228,14 +227,13 @@ export async function fetchQuotesEntries(params?: { workspaceId?: string; limit?
       )
     );
 
+    const [primaryRows, ...fallbackRowsList] = await Promise.all([
+      fetchForWorkspace(workspaceId),
+      ...fallbackWorkspaces.map((wid) => fetchForWorkspace(wid).catch(() => [] as QuotesEntryRow[]))
+    ]);
     let allRows = primaryRows;
-    for (const wid of fallbackWorkspaces) {
-      try {
-        const rows = await fetchForWorkspace(wid);
-        allRows = [...rows, ...allRows];
-      } catch {
-        // ignore
-      }
+    for (const rows of fallbackRowsList) {
+      allRows = [...rows, ...allRows];
     }
 
     const out = allRows
@@ -336,7 +334,6 @@ export async function fetchDrafts(params?: { workspaceId?: string; limit?: numbe
       return (data ?? []) as any[];
     };
 
-    const primaryRows = await fetchForWorkspace(workspaceId);
     const fallbackWorkspaces = Array.from(
       new Set(
         [defaultWorkspaceId, legacyWorkspaceId]
@@ -345,14 +342,13 @@ export async function fetchDrafts(params?: { workspaceId?: string; limit?: numbe
       )
     );
 
+    const [primaryRows, ...fallbackRowsList] = await Promise.all([
+      fetchForWorkspace(workspaceId),
+      ...fallbackWorkspaces.map((wid) => fetchForWorkspace(wid).catch(() => [] as any[]))
+    ]);
     let allRows = primaryRows;
-    for (const wid of fallbackWorkspaces) {
-      try {
-        const rows = await fetchForWorkspace(wid);
-        allRows = [...rows, ...allRows];
-      } catch {
-        // ignore
-      }
+    for (const rows of fallbackRowsList) {
+      allRows = [...rows, ...allRows];
     }
 
     const mapped = allRows

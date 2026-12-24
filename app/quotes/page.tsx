@@ -185,7 +185,10 @@ function toQuotesDraftLite(d: DraftEntry): DraftEntry {
     ...(d as any),
     id: String((d as any)?.id || ""),
     projectPhotoDataUrl: null,
-    preInstallPhotos: stripDataUrlsFromPreInstall((d as any)?.preInstallPhotos)
+    preInstallPhotos: stripDataUrlsFromPreInstall((d as any)?.preInstallPhotos),
+    // The contract payload is large and unused by the list view; the detail
+    // page re-reads it from the draft store / remote.
+    contract: null
   } as DraftEntry;
 }
 
@@ -718,11 +721,14 @@ export default function QuotesPage() {
       } catch {
       }
 
+      // Parse the local draft store once per load and share it across the
+      // early-seed path, the merge, and the latest-store patch below.
+      const localStore = readDraftStore();
+
       window.setTimeout(() => {
         if (cancelled) return;
         if (hasSeededFromCacheRef.current) return;
         try {
-          const localStore = readDraftStore();
           const localList = Object.values(localStore)
             .map((d) => toQuotesDraftLite({ ...(d as any) } as any))
             .filter((d) => !tombstones[String((d as any)?.id || "")]);
@@ -736,7 +742,6 @@ export default function QuotesPage() {
         }
       }, 0);
 
-      const localStore = readDraftStore();
       const localList = Object.values(localStore)
         .map((d) => ({ ...d }))
         .filter((d) => !tombstones[String((d as any)?.id || "")]);
@@ -776,22 +781,32 @@ export default function QuotesPage() {
         }
       })();
 
-      // Fetch all remote quote sources in parallel; merge dedupes by id + newest ts.
-      const [canonRes, snapRes, draftsRes] = await Promise.allSettled([
+      // Fetch the light remote sources in parallel; merge dedupes by id + newest ts.
+      // The drafts table holds full payloads (contract/items/photos) so it is
+      // only fetched as a fallback when the canonical summary fetch fails.
+      const [canonRes, snapRes] = await Promise.allSettled([
         withTimeout(fetchCanonicalQuoteSummaries({ limit: remoteLimit }) as any, 3500),
-        withTimeout(fetchQuotesEntries({ limit: remoteLimit }) as any, 3500),
-        withTimeout(fetchDrafts({ limit: remoteLimit }) as any, 3500)
+        withTimeout(fetchQuotesEntries({ limit: remoteLimit }) as any, 3500)
       ]);
 
       const canon = canonRes.status === "fulfilled" ? (canonRes.value as any) : null;
       const snap = snapRes.status === "fulfilled" ? (snapRes.value as any) : null;
-      const remote = draftsRes.status === "fulfilled" ? (draftsRes.value as any) : null;
 
       const canonicalOk = Boolean(canon?.ok && Array.isArray(canon?.quotes) && canon.quotes.length > 0);
       if (canonicalOk) {
         snapshotList = (canon.quotes as DraftEntry[]) || [];
       }
       const entriesList: DraftEntry[] = snap?.ok && Array.isArray(snap?.drafts) ? ((snap.drafts as DraftEntry[]) || []) : [];
+
+      let remote: any = null;
+      let draftsFetchError: any = null;
+      if (!canonicalOk) {
+        try {
+          remote = await withTimeout(fetchDrafts({ limit: remoteLimit }) as any, 3500);
+        } catch (e: any) {
+          draftsFetchError = e;
+        }
+      }
       draftsList = remote?.ok ? ((((remote as any).drafts as DraftEntry[]) || [])) : [];
 
       if (diagEnabled) {
@@ -819,10 +834,14 @@ export default function QuotesPage() {
             error: errOf(snapRes, snap)
           },
           draftsFallback: {
-            ok: Boolean(remote?.ok),
-            reason: String(remote?.reason || (draftsRes.status === "rejected" ? "error" : "")),
+            ok: canonicalOk ? true : Boolean(remote?.ok),
+            reason: canonicalOk ? "skipped" : String(remote?.reason || (draftsFetchError ? "error" : "")),
             count: draftsList.length,
-            error: errOf(draftsRes, remote)
+            error: remote?.error
+              ? String((remote.error as any)?.message || remote.error || "")
+              : draftsFetchError
+                ? String(draftsFetchError?.message || draftsFetchError || "")
+                : undefined
           }
         }));
       }
@@ -908,7 +927,7 @@ export default function QuotesPage() {
       }
 
       try {
-        const latestStore = readDraftStore();
+        const latestStore = localStore;
         scheduledPatched = (Array.isArray(scheduledPatched) ? scheduledPatched : []).map((d: any) => {
           const id = String((d as any)?.id || "");
           if (!id) return d;
@@ -932,6 +951,30 @@ export default function QuotesPage() {
             updatedAt: Math.max(Number((d as any).updatedAt) || 0, latestTs)
           };
         }) as any;
+      } catch {
+      }
+
+      // Auto-unschedule estimates whose scheduled day has already passed.
+      try {
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+        const expiredIds: string[] = [];
+        scheduledPatched = (Array.isArray(scheduledPatched) ? scheduledPatched : []).map((d: any) => {
+          if (String(d?.status || "") !== "estimate") return d;
+          const s = String(d?.scheduledAt || "").trim();
+          if (!s) return d;
+          const ms = new Date(s).getTime();
+          if (!Number.isFinite(ms) || ms >= todayStart.getTime()) return d;
+          const id = String(d?.id || "");
+          if (id) expiredIds.push(id);
+          return { ...d, scheduledAt: null, estimateAssignee: null, updatedAt: Date.now() };
+        });
+        for (const id of expiredIds) {
+          try {
+            setDraftScheduledAt(id, null);
+          } catch {
+          }
+        }
       } catch {
       }
 
