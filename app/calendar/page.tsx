@@ -676,8 +676,10 @@ export default function CalendarPage() {
   const [efAddress, setEfAddress] = React.useState("");
   const [efPhone, setEfPhone] = React.useState("");
   const [efEmail, setEfEmail] = React.useState("");
-  const [efTime, setEfTime] = React.useState("09:00");
+  const [efTime, setEfTime] = React.useState("18:00");
   const [efAssignee, setEfAssignee] = React.useState("");
+  const [calMoveTarget, setCalMoveTarget] = React.useState<{ type: "estimate" | "job"; id: string } | null>(null);
+  const [calMoveCursor, setCalMoveCursor] = React.useState<Date>(() => new Date());
   const [syncDiag, setSyncDiag] = React.useState(() => ({
     supabaseConfigured,
     blockouts: { ok: false as boolean, count: 0 as number, error: "" as string },
@@ -2942,7 +2944,7 @@ export default function CalendarPage() {
     try {
       const now = Date.now();
       const dayKey = toKey(selected);
-      const scheduledAt = new Date(`${dayKey}T${/^[0-2]?\d:[0-5]\d$/.test(efTime) ? efTime : "09:00"}:00`).toISOString();
+      const scheduledAt = new Date(`${dayKey}T${/^[0-2]?\d:[0-5]\d$/.test(efTime) ? efTime : "18:00"}:00`).toISOString();
       const store = readDraftStore();
 
       if (efEditId) {
@@ -2981,7 +2983,7 @@ export default function CalendarPage() {
         setEfAddress("");
         setEfPhone("");
         setEfEmail("");
-        setEfTime("09:00");
+        setEfTime("18:00");
         setEfAssignee("");
         return;
       }
@@ -3023,10 +3025,67 @@ export default function CalendarPage() {
       setEfAddress("");
       setEfPhone("");
       setEfEmail("");
-      setEfTime("09:00");
+      setEfTime("18:00");
       setEfAssignee("");
     } catch {
     }
+  };
+
+  const rescheduleEstimate = (id: string, dayKey: string) => {
+    try {
+      const now = Date.now();
+      const store = readDraftStore();
+      const existing = (store as any)[id] || (drafts || []).find((d) => String((d as any).id) === id) || {};
+      // Keep the same time-of-day the estimate already had.
+      const prev = new Date(String((existing as any).scheduledAt || ""));
+      const hh = Number.isFinite(prev.getTime()) ? prev.getHours() : 9;
+      const mm = Number.isFinite(prev.getTime()) ? prev.getMinutes() : 0;
+      const scheduledAt = new Date(
+        `${dayKey}T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00`
+      ).toISOString();
+      const draft = { ...(existing as any), id, status: "estimate", scheduledAt, updatedAt: now } as any;
+      try {
+        (store as any)[id] = draft;
+        window.localStorage.setItem("vf_estimate_drafts_v1", JSON.stringify(store));
+      } catch {
+      }
+      setDrafts((prevList) =>
+        Array.isArray(prevList) ? prevList.map((d) => (String((d as any).id) === id ? draft : d)) : [draft]
+      );
+      try {
+        void upsertDraft({ id, data: draft });
+      } catch {
+      }
+      try {
+        void upsertCanonicalQuote({ id, data: draft });
+      } catch {
+      }
+      notifyDraftsChanged();
+      setCalMoveTarget(null);
+      setEstimateFormOpen(false);
+      setEfEditId(null);
+    } catch {
+    }
+  };
+
+  const miniCellsFor = (mc: Date) => {
+    const ms = startOfMonth(mc);
+    const md = daysInMonth(mc);
+    const fd = ms.getDay();
+    const prevMonthEnd = new Date(ms.getFullYear(), ms.getMonth(), 0);
+    const prevDays = prevMonthEnd.getDate();
+    const cells: Array<{ date: Date; inMonth: boolean }> = [];
+    for (let i = 0; i < fd; i++) {
+      const day = prevDays - (fd - 1 - i);
+      cells.push({ date: new Date(prevMonthEnd.getFullYear(), prevMonthEnd.getMonth(), day), inMonth: false });
+    }
+    for (let day = 1; day <= md; day++) {
+      cells.push({ date: new Date(ms.getFullYear(), ms.getMonth(), day), inMonth: true });
+    }
+    for (let day = 1; cells.length < 35; day++) {
+      cells.push({ date: new Date(ms.getFullYear(), ms.getMonth() + 1, day), inMonth: false });
+    }
+    return cells;
   };
 
   const openEstimateFormForEdit = (j: any) => {
@@ -3040,7 +3099,7 @@ export default function CalendarPage() {
     } catch {
     }
     const sched = new Date(String((full as any).scheduledAt || ""));
-    const hh = Number.isFinite(sched.getTime()) ? sched.getHours() : 9;
+    const hh = Number.isFinite(sched.getTime()) ? sched.getHours() : 18;
     const mm = Number.isFinite(sched.getTime()) ? sched.getMinutes() : 0;
     setEfEditId(id);
     setEfName(String((full as any).customerName || ""));
@@ -3567,7 +3626,7 @@ export default function CalendarPage() {
                     setEfAddress("");
                     setEfPhone("");
                     setEfEmail("");
-                    setEfTime("09:00");
+                    setEfTime("18:00");
                     setEfAssignee("");
                     setEstimateFormOpen(true);
                   }}
@@ -3718,6 +3777,21 @@ export default function CalendarPage() {
                                 className="rounded-xl border border-[rgba(90,160,255,.55)] bg-[rgba(90,160,255,.14)] hover:bg-[rgba(90,160,255,.22)] px-2.5 py-1.5 text-[11px] font-black"
                               >
                                 Edit
+                              </button>
+                            ) : null}
+                            {String((j as any).status) === "sold" && !(j as any).canonicalJob ? (
+                              <button
+                                type="button"
+                                data-no-swipe="true"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setCalMoveCursor(new Date(selected));
+                                  setCalMoveTarget({ type: "job", id: String((j as any).id) });
+                                }}
+                                className="rounded-xl border border-[rgba(255,196,90,.55)] bg-[rgba(255,196,90,.14)] hover:bg-[rgba(255,196,90,.22)] px-2.5 py-1.5 text-[11px] font-black"
+                              >
+                                Move
                               </button>
                             ) : null}
                             {pos >= 0 ? <div className="text-[14px] font-black text-white">#{pos + 1}</div> : null}
@@ -4899,6 +4973,19 @@ export default function CalendarPage() {
                   >
                     Cancel
                   </button>
+                  {efEditId ? (
+                    <button
+                      type="button"
+                      data-no-swipe="true"
+                      onClick={() => {
+                        setCalMoveCursor(new Date(selected));
+                        setCalMoveTarget({ type: "estimate", id: efEditId });
+                      }}
+                      className="flex-1 rounded-2xl border border-[rgba(90,160,255,.55)] bg-[rgba(90,160,255,.14)] hover:bg-[rgba(90,160,255,.22)] px-4 py-2.5 text-[12px] font-black"
+                    >
+                      Move
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     data-no-swipe="true"
@@ -4909,6 +4996,129 @@ export default function CalendarPage() {
                     Save
                   </button>
                 </div>
+              </div>
+            </GlassCard>
+          </div>
+        </div>
+      ) : null}
+
+      {calMoveTarget ? (
+        <div
+          className="fixed inset-0 z-[90] grid place-items-center p-4"
+          data-no-swipe="true"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+          }}
+        >
+          <div className="absolute inset-0 bg-black/40" onClick={() => setCalMoveTarget(null)} />
+          <div className="relative w-full max-w-[320px]" onPointerDown={(e) => e.stopPropagation()}>
+            <GlassCard className="p-3 bg-[rgba(30,40,34,1)]">
+              <div className="flex items-center justify-between gap-2">
+                <SecondaryButton
+                  onClick={() => {
+                    const d = new Date(calMoveCursor);
+                    d.setMonth(d.getMonth() - 1);
+                    setCalMoveCursor(d);
+                  }}
+                >
+                  ‹
+                </SecondaryButton>
+                <div className="text-[13px] font-extrabold">
+                  {startOfMonth(calMoveCursor).toLocaleString(undefined, { month: "long", year: "numeric" })}
+                </div>
+                <SecondaryButton
+                  onClick={() => {
+                    const d = new Date(calMoveCursor);
+                    d.setMonth(d.getMonth() + 1);
+                    setCalMoveCursor(d);
+                  }}
+                >
+                  ›
+                </SecondaryButton>
+              </div>
+
+              <div className="mt-2 grid grid-cols-7 gap-1">
+                {weekday.map((w) => (
+                  <div key={w} className="text-[10px] text-[var(--muted)] font-extrabold text-center">
+                    {w.slice(0, 2)}
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-1 grid grid-cols-7 gap-1">
+                {miniCellsFor(calMoveCursor).map((c) => {
+                  const dayKey = toKey(c.date);
+                  const dayJobs = jobsByDay.get(dayKey) ?? [];
+                  const ests = dayJobs.filter((j: any) => String((j as any).status) === "estimate");
+                  const installs = dayJobs.filter((j: any) => String((j as any).status) !== "estimate");
+                  const isCurrent = dayJobs.some((j: any) => String((j as any).id) === String(calMoveTarget.id));
+                  const isPast = startOfDay(c.date).getTime() < today0.getTime();
+                  const disabled = calMoveTarget.type === "job" && isPast;
+                  return (
+                    <button
+                      key={c.date.toISOString()}
+                      type="button"
+                      data-no-swipe="true"
+                      disabled={disabled}
+                      onClick={() => {
+                        const t = calMoveTarget;
+                        if (!t) return;
+                        setCalMoveTarget(null);
+                        if (t.type === "estimate") {
+                          rescheduleEstimate(t.id, dayKey);
+                          return;
+                        }
+                        // Queue-managed sold job: hold until that day (same as
+                        // dropping on an empty day during a drag).
+                        if (disabled) return;
+                        setHoldDate(t.id, dayKey);
+                        setHighlightQueueId(t.id);
+                      }}
+                      className={
+                        "relative h-9 rounded-xl border text-[12px] font-black " +
+                        (c.inMonth
+                          ? "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.12)]"
+                          : "border-transparent text-[rgba(255,255,255,.30)]") +
+                        (disabled ? " opacity-40" : "") +
+                        (isCurrent ? " ring-2 ring-[rgba(31,200,120,.75)]" : "")
+                      }
+                    >
+                      {c.date.getDate()}
+                      {(ests.length || installs.length) ? (
+                        <div className="absolute bottom-1 left-0 right-0 flex justify-center gap-0.5">
+                          {ests.slice(0, 3).map((j: any, i: number) => (
+                            <span
+                              key={`e${i}`}
+                              className="h-1.5 w-1.5 rounded-sm"
+                              style={{ background: ESTIMATE_DOT_COLOR }}
+                            />
+                          ))}
+                          {installs.slice(0, 2).map((j: any, i: number) => (
+                            <span
+                              key={`i${i}`}
+                              className="h-1.5 w-2.5 rounded-sm"
+                              style={{ background: (j as any).color || "rgba(255,255,255,.4)" }}
+                            />
+                          ))}
+                        </div>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-3 flex justify-start">
+                <button
+                  type="button"
+                  data-no-swipe="true"
+                  onClick={() => setCalMoveTarget(null)}
+                  className="rounded-2xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-4 py-2 text-[12px] font-black"
+                >
+                  Close
+                </button>
               </div>
             </GlassCard>
           </div>
