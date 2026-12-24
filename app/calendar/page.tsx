@@ -496,6 +496,42 @@ function mergeDraftLists(local: DraftEntry[], remote: DraftEntry[]) {
   return Array.from(byId.values());
 }
 
+const QUOTES_STATUS_CACHE_KEY = "vf_quotes_status_cache_v1";
+
+function readQuotesStatusCache(): Record<string, { status?: DraftEntry["status"]; ts?: number }> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(QUOTES_STATUS_CACHE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as any) : null;
+    if (!parsed || typeof parsed !== "object") return {};
+    return parsed as Record<string, { status?: DraftEntry["status"]; ts?: number }>;
+  } catch {
+    return {};
+  }
+}
+
+// The quotes page writes an authoritative local status cache on every status
+// change. The draft store / remote rows can lag (silent write failures, stale
+// merges), so the calendar must honor the same cache or a freshly-sold job can
+// merge back to "pending" and drop out of the queue entirely.
+function applyQuotesStatusCache(list: DraftEntry[]): DraftEntry[] {
+  const cache = readQuotesStatusCache();
+  return (Array.isArray(list) ? list : []).map((d) => {
+    const id = String((d as any)?.id || "");
+    if (!id) return d;
+    const cached = cache[id];
+    if (!cached || !cached.status) return d;
+    const ts = Number((d as any)?.updatedAt ?? (d as any)?.createdAt ?? 0) || 0;
+    if (!(Number(cached.ts) > ts)) return d;
+    return {
+      ...(d as any),
+      status: cached.status,
+      calendarHidden: cached.status === "sold" ? false : (d as any).calendarHidden,
+      updatedAt: Math.max(ts, Number(cached.ts) || 0)
+    } as DraftEntry;
+  });
+}
+
 async function publishScheduledEstimates(params: { localList: DraftEntry[]; remoteList: DraftEntry[] }) {
   try {
     if (!supabaseConfigured) return;
@@ -663,6 +699,11 @@ export default function CalendarPage() {
   const [pendingSaveById, setPendingSaveById] = React.useState<Record<string, { startedAt: number; op: string }>>({});
   const [saveErrorById, setSaveErrorById] = React.useState<Record<string, string>>({});
   const [drafts, setDrafts] = React.useState<DraftEntry[]>(() => getCalendarDraftsSession<DraftEntry[]>() ?? []);
+
+  // Status-cache-patched view of drafts for queue/scheduling math so a
+  // locally-authoritative status (e.g. just marked sold) cannot be reverted
+  // by a stale remote row before the draft store catches up.
+  const draftsPatched = React.useMemo(() => applyQuotesStatusCache(drafts), [drafts]);
   const [blockOuts, setBlockOuts] = React.useState<BlockOut[]>([]);
   const [portalReady, setPortalReady] = React.useState(false);
   const [blockOpen, setBlockOpen] = React.useState(false);
@@ -1605,7 +1646,7 @@ export default function CalendarPage() {
     }
 
     const res = await (async () => {
-      const soldSnapshot = (drafts || [])
+      const soldSnapshot = (draftsPatched || [])
         .filter((d) => (d as any).status === "sold" && !(d as any).calendarHidden)
         .slice()
         .sort((a, b) =>
@@ -1637,13 +1678,13 @@ export default function CalendarPage() {
     if (highlightTimeoutRef.current != null) window.clearTimeout(highlightTimeoutRef.current ?? undefined);
     highlightTimeoutRef.current = window.setTimeout(() => setHighlightQueueId(null), 1200);
     return res as any;
-  }, [drafts]);
+  }, [draftsPatched]);
 
   const applyMoveToPosition = React.useCallback(async (id: string, targetPos: number) => {
     const sid = String(id);
     localMutationEpochRef.current = Date.now();
     const res = await (async () => {
-      const soldSnapshot = (drafts || [])
+      const soldSnapshot = (draftsPatched || [])
         .filter((d) => (d as any).status === "sold" && !(d as any).calendarHidden)
         .slice()
         .sort((a, b) =>
@@ -1674,7 +1715,7 @@ export default function CalendarPage() {
     if (highlightTimeoutRef.current != null) window.clearTimeout(highlightTimeoutRef.current ?? undefined);
     highlightTimeoutRef.current = window.setTimeout(() => setHighlightQueueId(null), 1200);
     return res as any;
-  }, [drafts]);
+  }, [draftsPatched]);
 
   const toggleWeekendAllowed = React.useCallback((id: string, which: "sat" | "sun", fallback?: DraftEntry) => {
     const sid = String(id);
@@ -1993,7 +2034,7 @@ export default function CalendarPage() {
     });
 
     // Occupy fixed scheduled jobs (canonical jobs) so the queue never overlaps them.
-    drafts
+    draftsPatched
       .filter((d: any) => Boolean((d as any)?.canonicalJob) && !(d as any)?.calendarHidden)
       .forEach((d: any) => {
         const startIso = String((d as any).startDate || (d as any).installDate || "").slice(0, 10);
@@ -2005,7 +2046,7 @@ export default function CalendarPage() {
         occupyRange(startIso, spanDays, (d as any).status as any, allowSat, allowSun);
       });
 
-    const soldJobs = drafts
+    const soldJobs = draftsPatched
       .filter((d) => {
         if ((d as any).status !== "sold" || (d as any).calendarHidden) return false;
         // A canonicalJob only counts as fixed work when it actually has a date;
@@ -2206,7 +2247,7 @@ export default function CalendarPage() {
     });
 
     return sold;
-  }, [blockedDays.set, drafts, isNonWorkingDayForJob, nextWorkdayForJob, today0, workdaySequenceForJob]);
+  }, [blockedDays.set, draftsPatched, isNonWorkingDayForJob, nextWorkdayForJob, today0, workdaySequenceForJob]);
 
   React.useEffect(() => {
     // Auto-lock only when the #1 job is active today (unless explicitly unlocked).
@@ -2347,7 +2388,7 @@ export default function CalendarPage() {
     const scheduledStartById = new Map<string, string>();
 
     // Fixed scheduled jobs (canonical jobs) occupy capacity first and never move.
-    drafts
+    draftsPatched
       .filter((d: any) => Boolean((d as any)?.canonicalJob) && !(d as any)?.calendarHidden)
       .forEach((d: any) => {
         const iso = String(explicitStartIso(d) || "").slice(0, 10);
@@ -2393,7 +2434,7 @@ export default function CalendarPage() {
     });
 
     // Schedule non-sold capacity jobs AFTER sold queue so they can't backfill hold gaps.
-    const nonSoldCapacity = drafts
+    const nonSoldCapacity = draftsPatched
       .filter(
         (d) =>
           !(d as any).calendarHidden &&
@@ -2431,7 +2472,7 @@ export default function CalendarPage() {
       }
     });
 
-    const allScheduled = drafts.map((d) => {
+    const allScheduled = draftsPatched.map((d) => {
       if ((d as any).calendarHidden) {
         return {
           ...d,
@@ -2626,7 +2667,7 @@ export default function CalendarPage() {
 
     parsed.sort((a, b) => String(a.id).localeCompare(String(b.id)));
     return parsed;
-  }, [blockedDays.set, drafts, isNonWorkingDayForJob, monthStart, nextWorkdayForJob, soldQueue, today0, workdaySequenceForJob]);
+  }, [blockedDays.set, draftsPatched, isNonWorkingDayForJob, monthStart, nextWorkdayForJob, soldQueue, today0, workdaySequenceForJob]);
 
   const jobColors = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -3756,6 +3797,11 @@ export default function CalendarPage() {
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
+                          if (jobStatus === "estimate") {
+                            const eid = String((j as any).id || "").trim();
+                            if (eid) window.location.assign(`/estimates?draft=${encodeURIComponent(eid)}`);
+                            return;
+                          }
                           openContractPreview(j);
                         }}
                       >
