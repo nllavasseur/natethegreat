@@ -671,6 +671,7 @@ export default function CalendarPage() {
   const [taskTime, setTaskTime] = React.useState("");
   const [taskDesc, setTaskDesc] = React.useState("");
   const [estimateFormOpen, setEstimateFormOpen] = React.useState(false);
+  const [efEditId, setEfEditId] = React.useState<string | null>(null);
   const [efName, setEfName] = React.useState("");
   const [efAddress, setEfAddress] = React.useState("");
   const [efPhone, setEfPhone] = React.useState("");
@@ -1891,7 +1892,7 @@ export default function CalendarPage() {
   const lastGhostPosRef = React.useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const jobDragActiveRef = React.useRef(false);
   const edgeFlipLastRef = React.useRef(0);
-  const pullRefreshRef = React.useRef<{ y: number } | null>(null);
+  const pullRefreshRef = React.useRef<{ y: number; armed: boolean } | null>(null);
   const [pullRefreshing, setPullRefreshing] = React.useState(false);
 
   // While a job is being dragged, hovering a screen edge flips the month so
@@ -2940,11 +2941,55 @@ export default function CalendarPage() {
   const saveNewEstimate = () => {
     try {
       const now = Date.now();
+      const dayKey = toKey(selected);
+      const scheduledAt = new Date(`${dayKey}T${/^[0-2]?\d:[0-5]\d$/.test(efTime) ? efTime : "09:00"}:00`).toISOString();
+      const store = readDraftStore();
+
+      if (efEditId) {
+        // Editing an existing estimate: merge the form fields into it.
+        const existing = (store as any)[efEditId] || (drafts || []).find((d) => String((d as any).id) === efEditId) || {};
+        const draft = {
+          ...(existing as any),
+          id: efEditId,
+          status: "estimate",
+          customerName: efName.trim(),
+          projectAddress: efAddress.trim(),
+          phoneNumber: efPhone.trim(),
+          email: efEmail.trim(),
+          scheduledAt,
+          estimateAssignee: efAssignee || undefined,
+          updatedAt: now
+        } as any;
+        try {
+          (store as any)[efEditId] = draft;
+          window.localStorage.setItem("vf_estimate_drafts_v1", JSON.stringify(store));
+        } catch {
+        }
+        setDrafts((prev) => (Array.isArray(prev) ? prev.map((d) => (String((d as any).id) === efEditId ? draft : d)) : [draft]));
+        try {
+          void upsertDraft({ id: efEditId, data: draft });
+        } catch {
+        }
+        try {
+          void upsertCanonicalQuote({ id: efEditId, data: draft });
+        } catch {
+        }
+        notifyDraftsChanged();
+        setEstimateFormOpen(false);
+        setEfEditId(null);
+        setEfName("");
+        setEfAddress("");
+        setEfPhone("");
+        setEfEmail("");
+        setEfTime("09:00");
+        setEfAssignee("");
+        return;
+      }
+
       const id =
         typeof crypto !== "undefined" && typeof (crypto as any).randomUUID === "function"
           ? (crypto as any).randomUUID()
           : `d-${now}-${Math.random().toString(16).slice(2)}`;
-      const dayKey = toKey(selected);
       const draft = {
         id,
         status: "estimate",
@@ -2952,14 +2997,12 @@ export default function CalendarPage() {
         projectAddress: efAddress.trim(),
         phoneNumber: efPhone.trim(),
         email: efEmail.trim(),
-        // Place the estimate on the day the menu was opened for.
-        scheduledAt: new Date(`${dayKey}T${/^[0-2]?\d:[0-5]\d$/.test(efTime) ? efTime : "09:00"}:00`).toISOString(),
+        scheduledAt,
         estimateAssignee: efAssignee || undefined,
         createdAt: now,
         updatedAt: now
       } as any;
       try {
-        const store = readDraftStore();
         (store as any)[id] = draft;
         window.localStorage.setItem("vf_estimate_drafts_v1", JSON.stringify(store));
       } catch {
@@ -2975,6 +3018,7 @@ export default function CalendarPage() {
       }
       notifyDraftsChanged();
       setEstimateFormOpen(false);
+      setEfEditId(null);
       setEfName("");
       setEfAddress("");
       setEfPhone("");
@@ -2983,6 +3027,20 @@ export default function CalendarPage() {
       setEfAssignee("");
     } catch {
     }
+  };
+
+  const openEstimateFormForEdit = (j: any) => {
+    const sched = new Date(String((j as any).scheduledAt || ""));
+    const hh = Number.isFinite(sched.getTime()) ? sched.getHours() : 9;
+    const mm = Number.isFinite(sched.getTime()) ? sched.getMinutes() : 0;
+    setEfEditId(String((j as any).id));
+    setEfName(String((j as any).customerName || ""));
+    setEfAddress(String((j as any).projectAddress || ""));
+    setEfPhone(String((j as any).phoneNumber || (j as any).customerPhone || (j as any).phone || ""));
+    setEfEmail(String((j as any).email || (j as any).customerEmail || ""));
+    setEfTime(`${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`);
+    setEfAssignee(String((j as any).estimateAssignee || ""));
+    setEstimateFormOpen(true);
   };
 
   const beginCellPress = (e: React.PointerEvent, dayJobsList: any[]) => {
@@ -3403,13 +3461,14 @@ export default function CalendarPage() {
       className="space-y-4"
       style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 136px)" }}
       onTouchStart={(e) => {
-        pullRefreshRef.current = { y: e.touches?.[0]?.clientY ?? 0 };
+        // Only armed when the pull begins while already at the top of the page.
+        pullRefreshRef.current = { y: e.touches?.[0]?.clientY ?? 0, armed: window.scrollY <= 0 };
       }}
       onTouchMove={(e) => {
         const s = pullRefreshRef.current;
-        if (!s || jobDragActiveRef.current) return;
+        if (!s || !s.armed || jobDragActiveRef.current) return;
         const y = e.touches?.[0]?.clientY ?? 0;
-        // Pull-to-refresh: downward swipe from the very top of the page.
+        // Pull-to-refresh: downward swipe that began at the very top of the page.
         if (y - s.y > 80 && window.scrollY <= 0) {
           pullRefreshRef.current = null;
           setPullRefreshing(true);
@@ -3494,6 +3553,7 @@ export default function CalendarPage() {
                   type="button"
                   data-no-swipe="true"
                   onClick={() => {
+                    setEfEditId(null);
                     setEfName("");
                     setEfAddress("");
                     setEfPhone("");
@@ -3621,7 +3681,11 @@ export default function CalendarPage() {
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          openContractPreview(j);
+                          if (String((j as any).status) === "estimate") {
+                            openEstimateFormForEdit(j);
+                          } else {
+                            openContractPreview(j);
+                          }
                         }}
                       >
                         <div className="flex items-center justify-between gap-3">
@@ -4723,7 +4787,7 @@ export default function CalendarPage() {
           />
           <div className="relative w-full max-w-[420px]" onPointerDown={(e) => e.stopPropagation()}>
             <GlassCard className="p-4 bg-[rgba(30,40,34,1)]">
-              <div className="text-sm font-black">New estimate</div>
+              <div className="text-sm font-black">{efEditId ? "Edit estimate" : "New estimate"}</div>
               <div className="mt-3 grid gap-2">
                 <div>
                   <div className="text-[11px] text-[var(--muted)] mb-1">Name</div>
@@ -4808,7 +4872,10 @@ export default function CalendarPage() {
                   <button
                     type="button"
                     data-no-swipe="true"
-                    onClick={() => setEstimateFormOpen(false)}
+                    onClick={() => {
+                      setEstimateFormOpen(false);
+                      setEfEditId(null);
+                    }}
                     className="flex-1 rounded-2xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-4 py-2.5 text-[12px] font-black"
                   >
                     Cancel
