@@ -795,8 +795,8 @@ export default function QuotesPage() {
       // The drafts table holds full payloads (contract/items/photos) so it is
       // only fetched as a fallback when the canonical summary fetch fails.
       const [canonRes, snapRes] = await Promise.allSettled([
-        withTimeout(fetchCanonicalQuoteSummaries({ limit: remoteLimit }) as any, 9000),
-        withTimeout(fetchQuotesEntries({ limit: remoteLimit }) as any, 9000)
+        withTimeout(fetchCanonicalQuoteSummaries({ limit: remoteLimit }) as any, 20000),
+        withTimeout(fetchQuotesEntries({ limit: remoteLimit }) as any, 20000)
       ]);
 
       const canon = canonRes.status === "fulfilled" ? (canonRes.value as any) : null;
@@ -812,7 +812,7 @@ export default function QuotesPage() {
       let draftsFetchError: any = null;
       if (!canonicalOk) {
         try {
-          remote = await withTimeout(fetchDrafts({ limit: remoteLimit }) as any, 3500);
+          remote = await withTimeout(fetchDrafts({ limit: remoteLimit }) as any, 12000);
         } catch (e: any) {
           draftsFetchError = e;
         }

@@ -219,8 +219,15 @@ export async function fetchQuotesEntries(params?: { workspaceId?: string; limit?
           .select(selectCols)
           .eq("workspace_id", wid)
           .order("updated_at", { ascending: false })
+          // Deterministic tiebreaker: rows sharing updated_at (or with NULL
+          // updated_at) must not drift between pages or .range() can skip them.
+          .order("draft_id", { ascending: true })
           .range(from, Math.min(from + PAGE, take) - 1);
-        if ((res as any)?.error) throw (res as any).error;
+        if ((res as any)?.error) {
+          // Keep rows already fetched when a later page fails.
+          if (rows.length > 0) break;
+          throw (res as any).error;
+        }
         const page = ((res as any)?.data ?? []) as QuotesEntryRow[];
         rows.push(...page);
         if (page.length < PAGE) break;
@@ -341,8 +348,15 @@ export async function fetchDrafts(params?: { workspaceId?: string; limit?: numbe
           .select("draft_id, draft, updated_at")
           .eq("workspace_id", wid)
           .order("updated_at", { ascending: false })
+          // Deterministic tiebreaker so equal/NULL updated_at rows can't drift
+          // between pages and get skipped by .range() pagination.
+          .order("draft_id", { ascending: true })
           .range(from, Math.min(from + PAGE, take) - 1);
-        if (error) throw error;
+        if (error) {
+          // Keep rows already fetched when a later page fails.
+          if (rows.length > 0) break;
+          throw error;
+        }
         const page = (data ?? []) as any[];
         rows.push(...page);
         if (page.length < PAGE) break;

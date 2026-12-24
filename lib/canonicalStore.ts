@@ -115,6 +115,9 @@ export async function fetchCanonicalQuoteSummaries(params?: { workspaceId?: stri
           .select(activeSelect)
           .eq("workspace_id", workspaceId)
           .order("updated_at", { ascending: false })
+          // Deterministic tiebreaker: rows sharing updated_at must not drift
+          // between pages or .range() pagination can skip them.
+          .order("id", { ascending: true })
           .range(from, to);
         if (!res?.error) return ((res as any)?.data ?? []) as any[];
         if (isMissingColumnError(res.error)) {
@@ -136,7 +139,15 @@ export async function fetchCanonicalQuoteSummaries(params?: { workspaceId?: stri
     const PAGE = 1000;
     const rows: any[] = [];
     for (let from = 0; rows.length < take; from += PAGE) {
-      const page = await fetchPage(from, Math.min(from + PAGE, take) - 1);
+      let page: any[];
+      try {
+        page = await fetchPage(from, Math.min(from + PAGE, take) - 1);
+      } catch (e) {
+        // Keep rows already fetched when a later page fails; partial results
+        // merged with other sources beat returning nothing.
+        if (rows.length > 0) break;
+        throw e;
+      }
       rows.push(...page);
       if (page.length < PAGE) break;
     }
