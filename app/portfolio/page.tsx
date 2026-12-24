@@ -345,7 +345,7 @@ export default function PriceSheetPage() {
 
       <SectionTitle title="Add item" />
       <GlassCard className="p-3">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <input
             type="text"
             value={newName}
@@ -374,7 +374,7 @@ export default function PriceSheetPage() {
         ) : filtered.length === 0 ? (
           <div className="p-3 text-sm text-[var(--muted)]">No matching items.</div>
         ) : (
-          <div className="grid gap-1.5">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
             {filtered.map((r) => {
               const num = Number(String(r.price).trim());
               const base = baseline[r.key];
@@ -383,7 +383,7 @@ export default function PriceSheetPage() {
                 <div
                   key={r.key}
                   className={
-                    "flex items-center gap-2 rounded-xl border px-2.5 py-2 " +
+                    "min-w-0 flex items-center gap-2 overflow-hidden rounded-xl border px-2.5 py-2 " +
                     (overridden || !r.builtin
                       ? "border-[rgba(31,200,120,.40)] bg-[rgba(31,200,120,.07)]"
                       : "border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.04)]")
@@ -395,16 +395,18 @@ export default function PriceSheetPage() {
                       <div className="text-[10px] text-[var(--muted)]">was ${base.price.toFixed(2)}</div>
                     ) : null}
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <span className="text-[12px] text-[var(--muted)]">$</span>
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      value={r.price}
-                      onChange={(e) => setRowPrice(r.key, e.target.value)}
-                      className="block box-border w-20 min-w-0 rounded-lg px-2 py-1 text-[12px] font-bold text-right bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
-                      style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
-                    />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center rounded-lg border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)]">
+                      <span className="pl-2 text-[12px] text-[var(--muted)]">$</span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        value={r.price}
+                        onChange={(e) => setRowPrice(r.key, e.target.value)}
+                        className="block box-border w-16 min-w-0 bg-transparent px-1.5 py-1 text-[12px] font-bold text-right outline-none"
+                        style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
+                      />
+                    </div>
                     {!r.builtin ? (
                       <button
                         type="button"
