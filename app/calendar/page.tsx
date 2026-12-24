@@ -585,10 +585,13 @@ function openContractPreview(d: DraftEntry) {
   }
 }
 
-function markDraftComplete(id: string) {
+function markDraftComplete(id: string, fallback?: DraftEntry) {
   try {
     const store = readDraftStore();
-    if (!(store as any)[id]) return;
+    if (!(store as any)[id]) {
+      if (!fallback) return;
+      (store as any)[id] = { ...(fallback as any), id };
+    }
     (store as any)[id] = {
       ...(store as any)[id],
       status: "complete",
@@ -1874,6 +1877,21 @@ export default function CalendarPage() {
     })();
   }, [drafts]);
 
+  const handleComplete = React.useCallback((id: string) => {
+    const sid = String(id);
+    localMutationEpochRef.current = Date.now();
+    const fallback = (drafts || []).find((d) => String((d as any).id) === sid);
+    // Optimistic UI: hide the job immediately; persistence happens in markDraftComplete.
+    setDrafts((prev) =>
+      prev.map((d) =>
+        String((d as any).id) === sid
+          ? ({ ...(d as any), status: "complete", calendarHidden: true, updatedAt: Date.now() } as any)
+          : d
+      )
+    );
+    markDraftComplete(sid, fallback as any);
+  }, [drafts]);
+
   const soldQueue = React.useMemo(() => {
     const lockAnchorIso = (d: DraftEntry) => {
       const t = Number((d as any).queueLockedAt);
@@ -2843,14 +2861,42 @@ export default function CalendarPage() {
           >
             <div className="flex items-center justify-between gap-3">
               <div className="text-sm font-black truncate">{selected.toLocaleDateString()}</div>
-              <button
-                type="button"
-                data-no-swipe="true"
-                onClick={() => requestCloseDayPreview()}
-                className="rounded-2xl border px-4 py-2 text-[12px] font-black border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)]"
-              >
-                Close
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-no-swipe="true"
+                  onClick={() => {
+                    setTaskOpen(true);
+                    setTaskDate(toKey(selected));
+                    setTaskTime("09:00");
+                    setTaskDesc("");
+                  }}
+                  className="rounded-2xl border px-3 py-2 text-[12px] font-black border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.12)] hover:bg-[rgba(31,200,120,.18)]"
+                >
+                  Task
+                </button>
+                <button
+                  type="button"
+                  data-no-swipe="true"
+                  onClick={() => {
+                    const k = toKey(selected);
+                    setBlockStart(k);
+                    setBlockEnd(k);
+                    setBlockOpen(true);
+                  }}
+                  className="rounded-2xl border px-3 py-2 text-[12px] font-black border-[rgba(255,80,80,.55)] bg-[rgba(255,80,80,.18)] hover:bg-[rgba(255,80,80,.24)]"
+                >
+                  Block
+                </button>
+                <button
+                  type="button"
+                  data-no-swipe="true"
+                  onClick={() => requestCloseDayPreview()}
+                  className="rounded-2xl border px-4 py-2 text-[12px] font-black border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)]"
+                >
+                  Close
+                </button>
+              </div>
             </div>
 
               {dayBlocks.length ? (
@@ -2860,7 +2906,24 @@ export default function CalendarPage() {
                       key={b.id}
                       className="rounded-2xl border border-[rgba(255,80,80,.35)] bg-[rgba(255,80,80,.10)] px-3 py-2"
                     >
-                      <div className="text-[12px] font-black">Blocked</div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-[12px] font-black">Blocked</div>
+                        <button
+                          type="button"
+                          data-no-swipe="true"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const next = readBlockOutStore().filter((x) => x.id !== b.id);
+                            writeBlockOutStore(next);
+                            setBlockOuts(next);
+                            void upsertBlockOutsRemote(next);
+                          }}
+                          className="rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-2.5 py-1 text-[11px] font-black"
+                        >
+                          Delete
+                        </button>
+                      </div>
                       <div className="mt-1">
                         <div className="inline-flex max-w-full rounded-full border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] px-2 py-1 text-[11px] font-extrabold text-[rgba(255,255,255,.90)] truncate">
                           {b.description}
@@ -2885,8 +2948,28 @@ export default function CalendarPage() {
                             {formatTimeLocal(String((t as any).atIso || ""))}
                           </div>
                         </div>
-                        <div className="h-3 w-3 grid place-items-center" style={{ color: "rgba(31,200,120,.95)" }} aria-hidden="true">
-                          <span className="text-[14px] leading-none">★</span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            data-no-swipe="true"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              const ts = Date.now();
+                              const next = readTaskStore().map((x) =>
+                                x.id === t.id ? ({ ...(x as any), deletedAt: ts, updatedAt: ts } as CalendarTask) : x
+                              );
+                              writeTaskStore(next);
+                              setTasks(next);
+                              void upsertTasksRemote(next);
+                            }}
+                            className="rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-2.5 py-1 text-[11px] font-black"
+                          >
+                            Delete
+                          </button>
+                          <div className="h-3 w-3 grid place-items-center" style={{ color: "rgba(31,200,120,.95)" }} aria-hidden="true">
+                            <span className="text-[14px] leading-none">★</span>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -2912,6 +2995,15 @@ export default function CalendarPage() {
                       const p = phone.replace(/[^0-9+]/g, "");
                       window.location.assign(`tel:${p}`);
                     };
+                    const jobStatus = String((j as any).status || "");
+                    const jobHold = String((j as any).holdDate || "").slice(0, 10);
+                    const jobLockTs = Number((j as any).queueLockedAt);
+                    const jobLocked = (j as any).queueLocked === false
+                      ? false
+                      : ((j as any).queueLocked === true || (Number.isFinite(jobLockTs) && jobLockTs > 0));
+                    const jobLabor = Number.isFinite(Number((j as any).spanDays)) && Number((j as any).spanDays) > 0
+                      ? Number((j as any).spanDays)
+                      : computeSpanDays((j as any).laborDays);
                     return (
                       <div
                         key={j.id}
@@ -3002,6 +3094,172 @@ export default function CalendarPage() {
                             </button>
                           </div>
                         ) : null}
+
+                        {jobStatus === "sold" ? (
+                          <div
+                            className="mt-2 grid gap-2"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                            }}
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                            }}
+                          >
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                data-no-swipe="true"
+                                disabled={Boolean(jobHold) || jobLocked || pos < 0}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  if (pos < 0) return;
+                                  setMoveOpenId(j.id);
+                                  setMovePreviewPos(pos + 1);
+                                  setMoveError("");
+                                  setMoveSaving(false);
+                                }}
+                                className={
+                                  "rounded-xl border px-3 py-2 text-[12px] font-black " +
+                                  (jobHold || jobLocked || pos < 0
+                                    ? "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50"
+                                    : "border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] hover:bg-[rgba(31,200,120,.18)]")
+                                }
+                              >
+                                Move
+                              </button>
+                              <button
+                                type="button"
+                                data-no-swipe="true"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  if (holdOpenId === j.id) {
+                                    setHoldOpenId(null);
+                                    return;
+                                  }
+                                  setHoldOpenId(j.id);
+                                  setHoldDraftIso(jobHold);
+                                }}
+                                className={
+                                  "rounded-xl border px-3 py-2 text-[12px] font-black truncate " +
+                                  (jobHold
+                                    ? "border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.14)] hover:bg-[rgba(31,200,120,.20)]"
+                                    : "border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)]")
+                                }
+                              >
+                                {jobHold ? `Hold ${jobHold}` : "Hold"}
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="inline-flex w-full items-stretch justify-center rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(0,0,0,.18)] overflow-hidden">
+                                <button
+                                  type="button"
+                                  data-no-swipe="true"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    adjustLaborDays(j.id, -1, j);
+                                  }}
+                                  className="px-4 py-2 text-[15px] font-black bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)]"
+                                  aria-label="Decrease labor days"
+                                >
+                                  -
+                                </button>
+                                <div className="px-4 py-2 text-[15px] font-black leading-none flex items-center">
+                                  {jobLabor}
+                                </div>
+                                <button
+                                  type="button"
+                                  data-no-swipe="true"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    adjustLaborDays(j.id, 1, j);
+                                  }}
+                                  className="px-4 py-2 text-[15px] font-black bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)]"
+                                  aria-label="Increase labor days"
+                                >
+                                  +
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                data-no-swipe="true"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  handleComplete(j.id);
+                                }}
+                                className="rounded-xl border px-3 py-2 text-[12px] font-black border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.18)] hover:bg-[rgba(31,200,120,.24)]"
+                                title="Mark job complete"
+                              >
+                                Complete
+                              </button>
+                            </div>
+                            {holdOpenId === j.id ? (
+                              <div
+                                className="grid gap-2 min-w-0"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                }}
+                                onPointerDown={(e) => {
+                                  e.stopPropagation();
+                                }}
+                              >
+                                <input
+                                  type="date"
+                                  value={holdDraftIso}
+                                  onChange={(e) => setHoldDraftIso(e.currentTarget.value)}
+                                  className="w-full max-w-full min-w-0 rounded-xl px-2 py-1.5 text-[11px] font-black bg-[rgba(255,255,255,.06)] border border-[rgba(255,255,255,.14)] outline-none"
+                                />
+                                <div className="grid grid-cols-3 gap-2">
+                                  <button
+                                    type="button"
+                                    data-no-swipe="true"
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setHoldDate(j.id, undefined);
+                                      setHoldOpenId(null);
+                                      setHoldDraftIso("");
+                                    }}
+                                    className="w-full rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-2 py-1.5 text-[11px] font-black"
+                                  >
+                                    Clear
+                                  </button>
+                                  <button
+                                    type="button"
+                                    data-no-swipe="true"
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setHoldOpenId(null);
+                                    }}
+                                    className="w-full rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-2 py-1.5 text-[11px] font-black"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    data-no-swipe="true"
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setHoldDate(j.id, holdDraftIso || undefined);
+                                      setHoldOpenId(null);
+                                    }}
+                                    className="w-full rounded-xl border border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] px-2 py-1.5 text-[11px] font-black"
+                                  >
+                                    Save
+                                  </button>
+                                </div>
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : null}
                       </div>
                     );
                   })}
@@ -3030,173 +3288,6 @@ export default function CalendarPage() {
             }}
           />
 
-          {moveOpenId ? (
-            <div
-              className="absolute inset-0 z-[60] grid place-items-center p-2"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setMoveOpenId(null);
-                setMovePreviewPos(null);
-                setMoveError("");
-                setMoveSaving(false);
-              }}
-            >
-              <div
-                className="w-full max-w-[420px]"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                }}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                }}
-              >
-                <GlassCard className="p-3 overflow-hidden overflow-x-hidden flex flex-col">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-sm font-black">Move job</div>
-                    <SecondaryButton
-                      data-no-swipe="true"
-                      type="button"
-                      onClick={() => {
-                        setMoveOpenId(null);
-                        setMovePreviewPos(null);
-                        setMoveError("");
-                        setMoveSaving(false);
-                      }}
-                    >
-                      Close
-                    </SecondaryButton>
-                  </div>
-
-                  {moveError ? (
-                    <div className="mt-2 rounded-2xl border border-[rgba(255,80,80,.45)] bg-[rgba(255,80,80,.14)] px-3 py-2 text-[12px] font-black text-[rgba(255,240,240,.95)]">
-                      {moveError}
-                    </div>
-                  ) : null}
-
-                  <div className="mt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                    <button
-                      type="button"
-                      data-no-swipe="true"
-                      onClick={async () => {
-                        if (!moveOpenId) return;
-                        const cur = typeof movePreviewPos === "number" ? movePreviewPos : 1;
-                        const fixed = soldQueue.map((j) => {
-                          const hold = Boolean(String((j as any).holdDate || "").slice(0, 10));
-                          const lockTs = Number((j as any).queueLockedAt);
-                          const hasLockTs = Number.isFinite(lockTs) && lockTs > 0;
-                          const locked = (j as any).queueLocked === false ? false : (j as any).queueLocked === true || hasLockTs;
-                          return Boolean(hold || locked);
-                        });
-                        let next = cur - 1;
-                        while (next >= 1 && fixed[next - 1]) next -= 1;
-                        if (next >= 1) {
-                          const res: any = await moveQueue(moveOpenId, -1);
-                          if (!res?.ok) {
-                            setMoveError(String(res?.reason || "MOVE_FAILED"));
-                            return;
-                          }
-                          setMoveError("");
-                          setMovePreviewPos(next);
-                        }
-                      }}
-                      className="w-full sm:w-auto rounded-2xl border border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] px-5 py-4 text-[18px] font-black leading-none"
-                      aria-label="Move up"
-                    >
-                      ▲
-                    </button>
-
-                    <div className="flex-1 text-center min-w-0">
-                      <div className="text-[11px] text-[var(--muted)]">Position</div>
-                      <div className="text-3xl font-black leading-none">
-                        {typeof movePreviewPos === "number" ? movePreviewPos : "—"}
-                      </div>
-                      <div className="text-[11px] text-[var(--muted)] mt-1 break-words">Holds keep their slot</div>
-                    </div>
-
-                    <button
-                      type="button"
-                      data-no-swipe="true"
-                      onClick={async () => {
-                        if (!moveOpenId) return;
-                        const cur = typeof movePreviewPos === "number" ? movePreviewPos : 1;
-                        const fixed = soldQueue.map((j) => {
-                          const hold = Boolean(String((j as any).holdDate || "").slice(0, 10));
-                          const lockTs = Number((j as any).queueLockedAt);
-                          const hasLockTs = Number.isFinite(lockTs) && lockTs > 0;
-                          const locked = (j as any).queueLocked === false ? false : (j as any).queueLocked === true || hasLockTs;
-                          return Boolean(hold || locked);
-                        });
-                        let next = cur + 1;
-                        while (next <= fixed.length && fixed[next - 1]) next += 1;
-                        if (next <= fixed.length) {
-                          const res: any = await moveQueue(moveOpenId, 1);
-                          if (!res?.ok) {
-                            setMoveError(String(res?.reason || "MOVE_FAILED"));
-                            return;
-                          }
-                          setMoveError("");
-                          setMovePreviewPos(next);
-                        }
-                      }}
-                      className="w-full sm:w-auto rounded-2xl border border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] px-5 py-4 text-[18px] font-black leading-none"
-                      aria-label="Move down"
-                    >
-                      ▼
-                    </button>
-                  </div>
-
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    <SecondaryButton
-                      data-no-swipe="true"
-                      onClick={() => {
-                        setMoveOpenId(null);
-                        setMovePreviewPos(null);
-                        setMoveError("");
-                        setMoveSaving(false);
-                      }}
-                    >
-                      Cancel
-                    </SecondaryButton>
-                    <PrimaryButton
-                      data-no-swipe="true"
-                      type="button"
-                      disabled={moveSaving}
-                      onClick={async (e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        if (!moveOpenId) return;
-                        const pos = typeof movePreviewPos === "number" ? movePreviewPos : null;
-                        if (!pos) return;
-                        if (moveSaving) return;
-                        setMoveSaving(true);
-                        setMoveError("");
-                        try {
-                          const res: any = await applyMoveToPosition(moveOpenId, pos);
-                          if (!res?.ok) {
-                            const reason = String(res?.reason || "MOVE_FAILED");
-                            setMoveError(reason);
-                            setMoveSaving(false);
-                            return;
-                          }
-                          setMoveOpenId(null);
-                          setMovePreviewPos(null);
-                          setMoveSaving(false);
-                        } catch {
-                          setMoveError("MOVE_EXCEPTION");
-                          setMoveSaving(false);
-                        }
-                      }}
-                    >
-                      {moveSaving ? "Saving…" : "Save"}
-                    </PrimaryButton>
-                  </div>
-                </GlassCard>
-              </div>
-            </div>
-          ) : null}
-
           <div
             className="absolute inset-0 p-2 flex"
             style={{ paddingTop: "calc(var(--vf-header-h, 0px) + 8px)" }}
@@ -3222,7 +3313,7 @@ export default function CalendarPage() {
                   <div className="text-sm text-[var(--muted)]">No sold jobs in queue.</div>
                 ) : null}
                 {soldQueueComputed.map((row) => {
-                  const { j, idx, allowSat, allowSun, style, lf, labor, hold, startIso, hasStarted, locked, dotColor, endIso, usedWeekend, isLastDay, canComplete } = row;
+                  const { j, idx, allowSat, allowSun, style, lf, labor, hold, startIso, hasStarted, locked, dotColor, endIso, usedWeekend } = row;
                   const isHi = highlightQueueId === j.id;
                   const isCurrentQueueJob = idx === 0;
                   const isActiveForUi = isCurrentQueueJob && hasStarted;
@@ -3319,68 +3410,113 @@ export default function CalendarPage() {
                             </div>
                           </div>
 
-                          <button
-                            type="button"
-                            data-no-swipe="true"
-                            disabled={!canInteractLock}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              data-no-swipe="true"
+                              disabled={!canInteractLock}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
 
-                              if (!canInteractLock) return;
+                                if (!canInteractLock) return;
 
-                              if (locked) {
-                                // Unlock = clear explicit start so it rebases from today.
-                                setQueueLocked(j.id, false, undefined, j as any);
-                              } else {
-                                // Lock = pin whatever the queue currently has scheduled.
-                                if (!startIso) return;
-                                setQueueLocked(j.id, true, startIso, j as any);
+                                if (locked) {
+                                  // Unlock = clear explicit start so it rebases from today.
+                                  setQueueLocked(j.id, false, undefined, j as any);
+                                } else {
+                                  // Lock = pin whatever the queue currently has scheduled.
+                                  if (!startIso) return;
+                                  setQueueLocked(j.id, true, startIso, j as any);
+                                }
+                              }}
+                              className={
+                                "rounded-full border px-3 py-2 text-[11px] font-black leading-none transition " +
+                                (canInteractLock
+                                  ? locked
+                                    ? "border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.18)] hover:bg-[rgba(31,200,120,.24)]"
+                                    : "border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.14)] hover:bg-[rgba(31,200,120,.18)]"
+                                  : "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50")
                               }
-                            }}
-                            className={
-                              "rounded-full border px-3 py-2 text-[11px] font-black leading-none transition " +
-                              (canInteractLock
-                                ? locked
-                                  ? "border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.18)] hover:bg-[rgba(31,200,120,.24)]"
-                                  : "border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.14)] hover:bg-[rgba(31,200,120,.18)]"
-                                : "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50")
-                            }
-                            title={
-                              isCurrentQueueJob
-                                ? locked
-                                  ? "Locked (anchored)"
-                                  : "Unlocked (can slide)"
-                                : "Only the #1 job can be locked"
-                            }
-                          >
-                            {locked ? "Locked" : "Unlock"}
-                          </button>
+                              title={
+                                isCurrentQueueJob
+                                  ? locked
+                                    ? "Locked (anchored)"
+                                    : "Unlocked (can slide)"
+                                  : "Only the #1 job can be locked"
+                              }
+                            >
+                              {locked ? "Locked" : "Unlock"}
+                            </button>
 
-                          <button
-                            type="button"
-                            data-no-swipe="true"
-                            disabled={Boolean(hold) || locked}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              if (locked) return;
-                              setMoveOpenId(j.id);
-                              setMovePreviewPos(idx + 1);
-                              setMoveError("");
-                              setMoveSaving(false);
-                            }}
-                            className={
-                              "rounded-2xl border px-4 py-2 text-[14px] font-black leading-none " +
-                              (hold || locked
-                                ? "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50"
-                                : "border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)]")
-                            }
-                            aria-label="Move"
-                            title="Move"
-                          >
-                            Move
-                          </button>
+                            <div className="flex flex-col gap-1">
+                              <button
+                                type="button"
+                                data-no-swipe="true"
+                                disabled={Boolean(hold) || locked || idx <= 0}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  void moveQueue(j.id, -1);
+                                }}
+                                className={
+                                  "rounded-lg border px-2 py-1 text-[11px] font-black leading-none " +
+                                  (Boolean(hold) || locked || idx <= 0
+                                    ? "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50"
+                                    : "border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] hover:bg-[rgba(31,200,120,.18)]")
+                                }
+                                aria-label="Move up"
+                                title="Move up"
+                              >
+                                ▲
+                              </button>
+                              <button
+                                type="button"
+                                data-no-swipe="true"
+                                disabled={Boolean(hold) || locked || idx >= soldQueueComputed.length - 1}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  void moveQueue(j.id, 1);
+                                }}
+                                className={
+                                  "rounded-lg border px-2 py-1 text-[11px] font-black leading-none " +
+                                  (Boolean(hold) || locked || idx >= soldQueueComputed.length - 1
+                                    ? "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50"
+                                    : "border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] hover:bg-[rgba(31,200,120,.18)]")
+                                }
+                                aria-label="Move down"
+                                title="Move down"
+                              >
+                                ▼
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              data-no-swipe="true"
+                              disabled={Boolean(hold) || locked}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                if (locked) return;
+                                setMoveOpenId(j.id);
+                                setMovePreviewPos(idx + 1);
+                                setMoveError("");
+                                setMoveSaving(false);
+                              }}
+                              className={
+                                "rounded-2xl border px-4 py-2 text-[14px] font-black leading-none " +
+                                (hold || locked
+                                  ? "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50"
+                                  : "border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)]")
+                              }
+                              aria-label="Move"
+                              title="Move"
+                            >
+                              Move
+                            </button>
+                          </div>
                         </div>
 
                       <div className="mt-1.5 flex items-center justify-between gap-2">
@@ -3408,28 +3544,19 @@ export default function CalendarPage() {
                           {hold ? `Hold ${hold}` : "Hold"}
                         </button>
 
-                        {isLastDay ? (
-                          <button
-                            type="button"
-                            data-no-swipe="true"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              if (!canComplete) return;
-                              markDraftComplete(j.id);
-                            }}
-                            className={
-                              "rounded-full border px-3 py-1 text-[10px] font-black leading-none transition " +
-                              (canComplete
-                                ? "border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.18)] hover:bg-[rgba(31,200,120,.24)]"
-                                : "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50")
-                            }
-                            disabled={!canComplete}
-                            title="Mark job complete"
-                          >
-                            Complete?
-                          </button>
-                        ) : null}
+                        <button
+                          type="button"
+                          data-no-swipe="true"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            handleComplete(j.id);
+                          }}
+                          className="rounded-full border px-3 py-1 text-[10px] font-black leading-none transition border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.18)] hover:bg-[rgba(31,200,120,.24)]"
+                          title="Mark job complete"
+                        >
+                          Complete
+                        </button>
 
                         <div className="inline-flex rounded-2xl border border-[rgba(255,255,255,.14)] overflow-hidden">
                           <button
@@ -3568,6 +3695,176 @@ export default function CalendarPage() {
         document.body
       ) : null}
 
+      {portalReady && moveOpenId ? createPortal(
+        <div
+          className="fixed inset-0 z-[80] grid place-items-center p-2"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setMoveOpenId(null);
+            setMovePreviewPos(null);
+            setMoveError("");
+            setMoveSaving(false);
+          }}
+        >
+          <div
+            className="w-full max-w-[420px]"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+            }}
+          >
+            <GlassCard className="p-3 overflow-hidden overflow-x-hidden flex flex-col">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-sm font-black">Move job</div>
+                <SecondaryButton
+                  data-no-swipe="true"
+                  type="button"
+                  onClick={() => {
+                    setMoveOpenId(null);
+                    setMovePreviewPos(null);
+                    setMoveError("");
+                    setMoveSaving(false);
+                  }}
+                >
+                  Close
+                </SecondaryButton>
+              </div>
+
+              {moveError ? (
+                <div className="mt-2 rounded-2xl border border-[rgba(255,80,80,.45)] bg-[rgba(255,80,80,.14)] px-3 py-2 text-[12px] font-black text-[rgba(255,240,240,.95)]">
+                  {moveError}
+                </div>
+              ) : null}
+
+              <div className="mt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <button
+                  type="button"
+                  data-no-swipe="true"
+                  onClick={async () => {
+                    if (!moveOpenId) return;
+                    const cur = typeof movePreviewPos === "number" ? movePreviewPos : 1;
+                    const fixed = soldQueue.map((j) => {
+                      const hold = Boolean(String((j as any).holdDate || "").slice(0, 10));
+                      const lockTs = Number((j as any).queueLockedAt);
+                      const hasLockTs = Number.isFinite(lockTs) && lockTs > 0;
+                      const locked = (j as any).queueLocked === false ? false : (j as any).queueLocked === true || hasLockTs;
+                      return Boolean(hold || locked);
+                    });
+                    let next = cur - 1;
+                    while (next >= 1 && fixed[next - 1]) next -= 1;
+                    if (next >= 1) {
+                      const res: any = await moveQueue(moveOpenId, -1);
+                      if (!res?.ok) {
+                        setMoveError(String(res?.reason || "MOVE_FAILED"));
+                        return;
+                      }
+                      setMoveError("");
+                      setMovePreviewPos(next);
+                    }
+                  }}
+                  className="w-full sm:w-auto rounded-2xl border border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] px-5 py-4 text-[18px] font-black leading-none"
+                  aria-label="Move up"
+                >
+                  ▲
+                </button>
+
+                <div className="flex-1 text-center min-w-0">
+                  <div className="text-[11px] text-[var(--muted)]">Position</div>
+                  <div className="text-3xl font-black leading-none">
+                    {typeof movePreviewPos === "number" ? movePreviewPos : "—"}
+                  </div>
+                  <div className="text-[11px] text-[var(--muted)] mt-1 break-words">Holds keep their slot</div>
+                </div>
+
+                <button
+                  type="button"
+                  data-no-swipe="true"
+                  onClick={async () => {
+                    if (!moveOpenId) return;
+                    const cur = typeof movePreviewPos === "number" ? movePreviewPos : 1;
+                    const fixed = soldQueue.map((j) => {
+                      const hold = Boolean(String((j as any).holdDate || "").slice(0, 10));
+                      const lockTs = Number((j as any).queueLockedAt);
+                      const hasLockTs = Number.isFinite(lockTs) && lockTs > 0;
+                      const locked = (j as any).queueLocked === false ? false : (j as any).queueLocked === true || hasLockTs;
+                      return Boolean(hold || locked);
+                    });
+                    let next = cur + 1;
+                    while (next <= fixed.length && fixed[next - 1]) next += 1;
+                    if (next <= fixed.length) {
+                      const res: any = await moveQueue(moveOpenId, 1);
+                      if (!res?.ok) {
+                        setMoveError(String(res?.reason || "MOVE_FAILED"));
+                        return;
+                      }
+                      setMoveError("");
+                      setMovePreviewPos(next);
+                    }
+                  }}
+                  className="w-full sm:w-auto rounded-2xl border border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] px-5 py-4 text-[18px] font-black leading-none"
+                  aria-label="Move down"
+                >
+                  ▼
+                </button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <SecondaryButton
+                  data-no-swipe="true"
+                  onClick={() => {
+                    setMoveOpenId(null);
+                    setMovePreviewPos(null);
+                    setMoveError("");
+                    setMoveSaving(false);
+                  }}
+                >
+                  Cancel
+                </SecondaryButton>
+                <PrimaryButton
+                  data-no-swipe="true"
+                  type="button"
+                  disabled={moveSaving}
+                  onClick={async (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!moveOpenId) return;
+                    const pos = typeof movePreviewPos === "number" ? movePreviewPos : null;
+                    if (!pos) return;
+                    if (moveSaving) return;
+                    setMoveSaving(true);
+                    setMoveError("");
+                    try {
+                      const res: any = await applyMoveToPosition(moveOpenId, pos);
+                      if (!res?.ok) {
+                        const reason = String(res?.reason || "MOVE_FAILED");
+                        setMoveError(reason);
+                        setMoveSaving(false);
+                        return;
+                      }
+                      setMoveOpenId(null);
+                      setMovePreviewPos(null);
+                      setMoveSaving(false);
+                    } catch {
+                      setMoveError("MOVE_EXCEPTION");
+                      setMoveSaving(false);
+                    }
+                  }}
+                >
+                  {moveSaving ? "Saving…" : "Save"}
+                </PrimaryButton>
+              </div>
+            </GlassCard>
+          </div>
+        </div>,
+        document.body
+      ) : null}
+
       {portalReady
         ? createPortal(
             <div className="fixed left-0 right-0 z-50 px-4" style={{ bottom: "calc(env(safe-area-inset-bottom) + 24px)" }}>
@@ -3612,7 +3909,7 @@ export default function CalendarPage() {
 
       {blockOpen ? (
         <div
-          className="fixed inset-0 z-50 grid place-items-center p-3"
+          className="fixed inset-0 z-[80] grid place-items-center p-3"
           role="dialog"
           aria-modal="true"
           data-no-swipe="true"
@@ -3853,6 +4150,7 @@ export default function CalendarPage() {
                 data-no-swipe="true"
                 onClick={() => {
                   setSelected(c.date);
+                  requestOpenDayPreview();
                 }}
                 className={
                   "rounded-2xl border p-1 text-left h-[clamp(44px,calc((100dvh-320px)/5),96px)] transition " +
@@ -3979,7 +4277,7 @@ export default function CalendarPage() {
 
       {taskOpen ? (
         <div
-          className="fixed inset-0 z-50 grid place-items-center p-4"
+          className="fixed inset-0 z-[80] grid place-items-center p-4"
           data-no-swipe="true"
           onPointerDown={(e) => {
             e.stopPropagation();
