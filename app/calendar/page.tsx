@@ -5088,7 +5088,10 @@ export default function CalendarPage() {
             onClick={() => setEstimateFormOpen(false)}
           />
           <div className="relative w-full max-w-[420px]" onPointerDown={(e) => e.stopPropagation()}>
-            <GlassCard className="p-4 bg-[rgba(30,40,34,1)]">
+            <GlassCard
+              className="p-4"
+              style={{ background: "rgb(30,40,34)", backdropFilter: "none", WebkitBackdropFilter: "none" }}
+            >
               <div className="text-sm font-black">{efEditId ? "Edit estimate" : "New estimate"}</div>
               <div className="mt-3 grid gap-2">
                 <div>
