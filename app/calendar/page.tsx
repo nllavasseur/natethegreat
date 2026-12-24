@@ -1878,9 +1878,10 @@ export default function CalendarPage() {
   }, [drafts]);
 
   const [dragJob, setDragJob] = React.useState<{ id: string; title: string; color: string } | null>(null);
-  const [dragPos, setDragPos] = React.useState<{ x: number; y: number } | null>(null);
   const [dragOver, setDragOver] = React.useState<{ key: string; kind: "move" | "hold" | "invalid" } | null>(null);
   const dragSuppressClickUntilRef = React.useRef(0);
+  const dragGhostElRef = React.useRef<HTMLDivElement | null>(null);
+  const lastGhostPosRef = React.useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const handleComplete = React.useCallback((id: string) => {
     const sid = String(id);
@@ -2920,10 +2921,14 @@ export default function CalendarPage() {
     let prevBodyOverflow = "";
 
     const listenerOpts: AddEventListenerOptions = { capture: true, passive: false };
+    let finished = false;
     const cleanup = () => {
       window.removeEventListener("pointermove", onMove, listenerOpts as any);
       window.removeEventListener("pointerup", onUp, listenerOpts as any);
       window.removeEventListener("pointercancel", onCancel, listenerOpts as any);
+      window.removeEventListener("touchmove", onTouchMove, listenerOpts as any);
+      window.removeEventListener("touchend", onTouchEnd, listenerOpts as any);
+      window.removeEventListener("touchcancel", onTouchCancel, listenerOpts as any);
     };
     const hitTestDayKey = (x: number, y: number) => {
       try {
@@ -2932,6 +2937,21 @@ export default function CalendarPage() {
       } catch {
         return "";
       }
+    };
+    // Position the ghost by mutating the DOM directly — no React re-render per move.
+    const updateGhost = (x: number, y: number) => {
+      lastGhostPosRef.current = { x, y };
+      const el = dragGhostElRef.current;
+      if (el) el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    };
+    const updateOver = (x: number, y: number) => {
+      const key = hitTestDayKey(x, y);
+      const kind = key ? dragTargetKind(String(job.id), key) : null;
+      setDragOver((prev) => {
+        if (!key || !kind) return prev ? null : prev;
+        if (prev && prev.key === key && prev.kind === kind) return prev;
+        return { key, kind };
+      });
     };
     const timer = window.setTimeout(() => {
       started = true;
@@ -2945,9 +2965,29 @@ export default function CalendarPage() {
         document.body.style.overflow = "hidden";
       } catch {
       }
+      lastGhostPosRef.current = { x: startX, y: startY };
       setDragJob({ id: String(job.id), title, color });
-      setDragPos({ x: startX, y: startY });
     }, 450);
+
+    // iOS: only preventDefault on touchmove reliably blocks native scrolling.
+    const onTouchMove = (ev: TouchEvent) => {
+      if (!started) return;
+      try {
+        ev.preventDefault();
+      } catch {
+      }
+      const t = ev.touches && ev.touches[0];
+      if (t) {
+        updateGhost(t.clientX, t.clientY);
+        updateOver(t.clientX, t.clientY);
+      }
+    };
+    const onTouchEnd = (ev: TouchEvent) => {
+      if (!started || finished) return;
+      const t = ev.changedTouches && ev.changedTouches[0];
+      finish(t ? ({ clientX: t.clientX, clientY: t.clientY } as any) : undefined);
+    };
+    const onTouchCancel = (ev: TouchEvent) => onTouchEnd(ev);
 
     const onMove = (ev: PointerEvent) => {
       if (!started) {
@@ -2958,33 +2998,26 @@ export default function CalendarPage() {
         }
         return;
       }
-      // Stop the page/grid from scrolling under the finger mid-drag.
       try {
         ev.preventDefault();
       } catch {
       }
-      setDragPos({ x: ev.clientX, y: ev.clientY });
-      const key = hitTestDayKey(ev.clientX, ev.clientY);
-      const kind = key ? dragTargetKind(String(job.id), key) : null;
-      setDragOver((prev) => {
-        if (!key || !kind) return prev ? null : prev;
-        if (prev && prev.key === key && prev.kind === kind) return prev;
-        return { key, kind };
-      });
+      updateGhost(ev.clientX, ev.clientY);
+      updateOver(ev.clientX, ev.clientY);
     };
-    const finish = (ev?: PointerEvent) => {
+    const finish = (ev?: { clientX: number; clientY: number }) => {
       window.clearTimeout(timer);
       cleanup();
-      if (!started) return;
+      if (!started || finished) return;
+      finished = true;
       dragSuppressClickUntilRef.current = Date.now() + 400;
-      const x = ev ? ev.clientX : 0;
-      const y = ev ? ev.clientY : 0;
+      const x = ev ? ev.clientX : lastGhostPosRef.current.x;
+      const y = ev ? ev.clientY : lastGhostPosRef.current.y;
       try {
         document.body.style.overflow = prevBodyOverflow;
       } catch {
       }
       setDragJob(null);
-      setDragPos(null);
       setDragOver(null);
       const key = hitTestDayKey(x, y);
       if (key) dropDraggedJob(String(job.id), key);
@@ -2994,6 +3027,9 @@ export default function CalendarPage() {
     window.addEventListener("pointermove", onMove, listenerOpts);
     window.addEventListener("pointerup", onUp, listenerOpts);
     window.addEventListener("pointercancel", onCancel, listenerOpts);
+    window.addEventListener("touchmove", onTouchMove, listenerOpts);
+    window.addEventListener("touchend", onTouchEnd, listenerOpts);
+    window.addEventListener("touchcancel", onTouchCancel, listenerOpts);
   };
 
   const renderMonthCard = (mc: Date) => {
@@ -5020,7 +5056,7 @@ export default function CalendarPage() {
         </GlassCard>
       </div>
 
-      {dragJob && dragPos ? (
+      {dragJob ? (
         <>
           <div className="fixed left-0 right-0 z-[90] flex justify-center pointer-events-none px-4" style={{ top: "calc(var(--vf-header-h,0px) + 8px)" }}>
             <div className="rounded-full border border-[rgba(31,200,120,.55)] bg-[rgba(20,30,24,.85)] px-4 py-2 text-[11px] font-black shadow-glass">
@@ -5028,17 +5064,22 @@ export default function CalendarPage() {
             </div>
           </div>
           <div
-            className="fixed z-[95] pointer-events-none select-none"
-            style={{ left: dragPos.x, top: dragPos.y, transform: "translate(-50%,-115%)" }}
+            ref={(el) => {
+              dragGhostElRef.current = el;
+              if (el) el.style.transform = `translate3d(${lastGhostPosRef.current.x}px, ${lastGhostPosRef.current.y}px, 0)`;
+            }}
+            className="fixed left-0 top-0 z-[95] pointer-events-none select-none"
           >
-            <div className="w-40 rounded-2xl border border-[rgba(255,255,255,.25)] bg-[rgba(20,30,24,.92)] shadow-glass px-2.5 py-2">
-              <div className="w-full h-2 rounded-xl overflow-hidden bg-[rgba(255,255,255,.06)]">
-                <div
-                  className="h-full w-full"
-                  style={{ background: dragJob.color, filter: "saturate(1.8) contrast(1.2)" }}
-                />
+            <div style={{ transform: "translate(-50%,-115%)" }}>
+              <div className="w-40 rounded-2xl border border-[rgba(255,255,255,.25)] bg-[rgba(20,30,24,.92)] shadow-glass px-2.5 py-2">
+                <div className="w-full h-2 rounded-xl overflow-hidden bg-[rgba(255,255,255,.06)]">
+                  <div
+                    className="h-full w-full"
+                    style={{ background: dragJob.color, filter: "saturate(1.8) contrast(1.2)" }}
+                  />
+                </div>
+                <div className="mt-1.5 text-[11px] font-black text-white truncate">{dragJob.title}</div>
               </div>
-              <div className="mt-1.5 text-[11px] font-black text-white truncate">{dragJob.title}</div>
             </div>
           </div>
         </>
