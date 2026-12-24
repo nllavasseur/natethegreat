@@ -675,6 +675,8 @@ export default function CalendarPage() {
   const [efAddress, setEfAddress] = React.useState("");
   const [efPhone, setEfPhone] = React.useState("");
   const [efEmail, setEfEmail] = React.useState("");
+  const [efTime, setEfTime] = React.useState("09:00");
+  const [efAssignee, setEfAssignee] = React.useState("");
   const [syncDiag, setSyncDiag] = React.useState(() => ({
     supabaseConfigured,
     blockouts: { ok: false as boolean, count: 0 as number, error: "" as string },
@@ -2951,7 +2953,8 @@ export default function CalendarPage() {
         phoneNumber: efPhone.trim(),
         email: efEmail.trim(),
         // Place the estimate on the day the menu was opened for.
-        scheduledAt: new Date(`${dayKey}T09:00:00`).toISOString(),
+        scheduledAt: new Date(`${dayKey}T${/^[0-2]?\d:[0-5]\d$/.test(efTime) ? efTime : "09:00"}:00`).toISOString(),
+        estimateAssignee: efAssignee || undefined,
         createdAt: now,
         updatedAt: now
       } as any;
@@ -2976,6 +2979,8 @@ export default function CalendarPage() {
       setEfAddress("");
       setEfPhone("");
       setEfEmail("");
+      setEfTime("09:00");
+      setEfAssignee("");
     } catch {
     }
   };
@@ -3493,6 +3498,8 @@ export default function CalendarPage() {
                     setEfAddress("");
                     setEfPhone("");
                     setEfEmail("");
+                    setEfTime("09:00");
+                    setEfAssignee("");
                     setEstimateFormOpen(true);
                   }}
                   className="rounded-2xl border px-3 py-2 text-[12px] font-black border-[rgba(90,160,255,.55)] bg-[rgba(90,160,255,.14)] hover:bg-[rgba(90,160,255,.22)]"
@@ -4715,7 +4722,7 @@ export default function CalendarPage() {
             onClick={() => setEstimateFormOpen(false)}
           />
           <div className="relative w-full max-w-[420px]" onPointerDown={(e) => e.stopPropagation()}>
-            <GlassCard className="p-4">
+            <GlassCard className="p-4 bg-[rgba(30,40,34,1)]">
               <div className="text-sm font-black">New estimate</div>
               <div className="mt-3 grid gap-2">
                 <div>
@@ -4765,6 +4772,37 @@ export default function CalendarPage() {
                     className="block box-border w-full max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
                     style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
                   />
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--muted)] mb-1">Time</div>
+                  <input
+                    type="time"
+                    value={efTime}
+                    onChange={(e) => setEfTime(e.target.value)}
+                    className="block box-border w-full max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
+                    style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
+                  />
+                </div>
+                <div>
+                  <div className="text-[11px] text-[var(--muted)] mb-1">Estimator</div>
+                  <div className="flex gap-2">
+                    {["Nate", "Cam"].map((who) => (
+                      <button
+                        key={who}
+                        type="button"
+                        data-no-swipe="true"
+                        onClick={() => setEfAssignee((prev) => (prev === who ? "" : who))}
+                        className={
+                          "flex-1 rounded-2xl border px-3 py-2 text-[12px] font-black " +
+                          (efAssignee === who
+                            ? "border-[rgba(31,200,120,.60)] bg-[rgba(31,200,120,.18)]"
+                            : "border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)]")
+                        }
+                      >
+                        {who}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div className="mt-2 flex items-center gap-2">
                   <button
