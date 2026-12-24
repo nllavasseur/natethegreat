@@ -1,5 +1,5 @@
 import { upsertDraft } from "@/lib/draftsStore";
-import { upsertCanonicalQuote } from "@/lib/canonicalStore";
+import { deleteCanonicalJob, upsertCanonicalQuote } from "@/lib/canonicalStore";
 import { DEFAULT_WORKSPACE_ID, resolveWorkspaceId } from "@/lib/draftsStore";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
@@ -257,6 +257,13 @@ export async function setStatusFromQuotes(params: {
   writeStore(store);
   writeQuotesStatusCache(sid, status, ts);
   const remote = await safeUpsert(sid, next);
+  try {
+    // A status change re-derives placement (sold -> queue order, others -> none).
+    // Any lingering vf_jobs row would pin the quote to a stale fixed date,
+    // exclude it from the sold queue, and possibly render it nowhere at all.
+    await deleteCanonicalJob({ quoteId: sid });
+  } catch {
+  }
   notifyDraftsChanged();
   return { ok: true as const, draft: next, remoteOk: remote.ok, remote };
 }

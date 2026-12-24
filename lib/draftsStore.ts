@@ -620,7 +620,7 @@ export async function fetchCalendarEntries(params: {
   if (!supabaseConfigured) return { ok: false as const, reason: "supabase_not_configured" as const, drafts: [] as any[] };
   const workspaceId = resolveWorkspaceId(params.workspaceId);
   const soldLimit = Number(params.soldLimit);
-  const soldTake = Number.isFinite(soldLimit) && soldLimit > 0 ? Math.min(600, Math.max(50, soldLimit)) : 250;
+  const soldTake = Number.isFinite(soldLimit) && soldLimit > 0 ? Math.min(600, Math.max(50, soldLimit)) : 600;
 
   try {
     const selectColsWithPhone =
