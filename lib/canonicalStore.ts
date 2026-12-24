@@ -520,7 +520,12 @@ export async function upsertCanonicalQuote(params: { id: string; data: any; work
       status: (data as any)?.status ?? null,
       calendar_hidden: (data as any)?.calendarHidden ?? null,
       queue_rank: toNum((data as any)?.queueRank),
-      labor_days: toNum((data as any)?.laborDays),
+      // Manual labor-days overrides the auto field when the auto value is empty/zero.
+      labor_days: (() => {
+        const auto = toNum((data as any)?.laborDays);
+        const manual = toNum((data as any)?.laborManualDays);
+        return !(Number(auto) > 0) && Number(manual) > 0 ? manual : auto;
+      })(),
       original_labor_days: toNum((data as any)?.originalLaborDays),
       allow_saturday: (data as any)?.allowSaturday ?? null,
       allow_sunday: (data as any)?.allowSunday ?? null,

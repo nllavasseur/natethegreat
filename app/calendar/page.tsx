@@ -210,7 +210,13 @@ function toCalendarDraftLite(d: DraftEntry): DraftEntry {
     installDate: (d as any)?.installDate,
     startDate: (d as any)?.startDate,
     holdDate: (d as any)?.holdDate,
-    laborDays: (d as any)?.laborDays,
+    laborDays: (() => {
+      // Manual labor-days is the effective span when the auto field is empty/zero.
+      const auto = Number((d as any)?.laborDays);
+      const manual = Number((d as any)?.laborManualDays);
+      return !(auto > 0) && manual > 0 ? manual : (d as any)?.laborDays;
+    })(),
+    laborManualDays: (d as any)?.laborManualDays,
     originalLaborDays: (d as any)?.originalLaborDays,
     allowSaturday: (d as any)?.allowSaturday,
     allowSunday: (d as any)?.allowSunday,
