@@ -3769,18 +3769,33 @@ export default function CalendarPage() {
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             {String((j as any).status) === "estimate" ? (
-                              <button
-                                type="button"
-                                data-no-swipe="true"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  openEstimateFormForEdit(j);
-                                }}
-                                className="rounded-xl border border-[rgba(90,160,255,.55)] bg-[rgba(90,160,255,.14)] hover:bg-[rgba(90,160,255,.22)] px-2.5 py-1.5 text-[11px] font-black"
-                              >
-                                Edit
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  data-no-swipe="true"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    openEstimateFormForEdit(j);
+                                  }}
+                                  className="rounded-xl border border-[rgba(90,160,255,.55)] bg-[rgba(90,160,255,.14)] hover:bg-[rgba(90,160,255,.22)] px-2.5 py-1.5 text-[11px] font-black"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  data-no-swipe="true"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setCalMoveCursor(new Date(selected));
+                                    setCalMoveTarget({ type: "estimate", id: String((j as any).id) });
+                                  }}
+                                  className="rounded-xl border border-[rgba(255,196,90,.55)] bg-[rgba(255,196,90,.14)] hover:bg-[rgba(255,196,90,.22)] px-2.5 py-1.5 text-[11px] font-black"
+                                >
+                                  Move
+                                </button>
+                              </>
                             ) : null}
                             {String((j as any).status) === "sold" && !(j as any).canonicalJob ? (
                               <button
@@ -4080,7 +4095,10 @@ export default function CalendarPage() {
               e.stopPropagation();
             }}
           >
-            <GlassCard className="w-full max-w-[440px] mx-auto p-2 overflow-hidden overflow-x-hidden flex flex-col max-h-[calc(100dvh-var(--vf-header-h,0px)-24px)] bg-[rgba(78,91,49,1)]">
+            <GlassCard
+              className="w-full max-w-[440px] mx-auto p-2 overflow-hidden overflow-x-hidden flex flex-col max-h-[calc(100dvh-var(--vf-header-h,0px)-24px)] bg-[rgba(78,91,49,1)]"
+              style={{ background: "rgb(78,91,49)" }}
+            >
               <div className="flex items-center justify-between gap-3">
                 <div className="text-sm font-black">Job Queue</div>
               </div>
@@ -5096,7 +5114,7 @@ export default function CalendarPage() {
                             <span
                               key={`e${i}`}
                               className="h-1.5 w-1.5 rounded-sm"
-                              style={{ background: ESTIMATE_DOT_COLOR }}
+                              style={{ background: (j as any).color || ESTIMATE_DOT_COLOR }}
                             />
                           ))}
                           {installs.slice(0, 2).map((j: any, i: number) => (
@@ -5380,19 +5398,7 @@ export default function CalendarPage() {
             }}
           >
             <GlassCard className="p-4 overflow-hidden">
-              <div className="flex items-center justify-between gap-3">
-                <div className="text-sm font-black">Add task</div>
-                <SecondaryButton
-                  onClick={() => {
-                    setTaskOpen(false);
-                    setTaskDate("");
-                    setTaskTime("");
-                    setTaskDesc("");
-                  }}
-                >
-                  Close
-                </SecondaryButton>
-              </div>
+              <div className="text-sm font-black">Add task</div>
 
               {(tasksByDay.get(String(taskDate || "").slice(0, 10)) ?? []).length ? (
                 <div className="mt-3 grid gap-2">
@@ -5482,7 +5488,7 @@ export default function CalendarPage() {
                     setTaskDesc("");
                   }}
                 >
-                  Cancel
+                  Close
                 </SecondaryButton>
                 <SecondaryButton
                   onClick={() => {

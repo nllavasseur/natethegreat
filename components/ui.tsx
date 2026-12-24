@@ -1,12 +1,15 @@
 import clsx from "clsx";
 import React from "react";
 
-export function GlassCard({ className, children }: React.PropsWithChildren<{ className?: string }>) {
+export function GlassCard({ className, children, style }: React.PropsWithChildren<{ className?: string; style?: React.CSSProperties }>) {
   return (
-    <div className={clsx(
-      "rounded-2xl border border-[var(--stroke)] bg-[var(--card)] shadow-glass backdrop-blur-ios",
-      className
-    )}>
+    <div
+      className={clsx(
+        "rounded-2xl border border-[var(--stroke)] bg-[var(--card)] shadow-glass backdrop-blur-ios",
+        className
+      )}
+      style={style}
+    >
       {children}
     </div>
   );
