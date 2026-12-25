@@ -300,7 +300,6 @@ export default function QuotesPage() {
   const [scheduleAssignee, setScheduleAssignee] = useState<DraftEntry["estimateAssignee"] | "">("");
   const [portalReady, setPortalReady] = useState(false);
   const [expandedCustomerStacks, setExpandedCustomerStacks] = useState<Record<string, boolean>>(() => placeOnOpen.expanded ?? {});
-  const [layoutViewerSrc, setLayoutViewerSrc] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -2541,15 +2540,14 @@ export default function QuotesPage() {
                       e.preventDefault();
                       e.stopPropagation();
                       bumpSuppressNav();
-                      if (Date.now() < suppressNavUntilRef.current) return;
-                      setLayoutViewerSrc(String((q as any).layoutSrc || ""));
+                      rememberQuote(q.id);
+                      window.location.href = `/estimates/contract?draft=${encodeURIComponent(q.id)}&photo=1`;
                     }}
                     className={
                       "block w-full text-left " +
                       (openStatusId === q.id ? "pointer-events-none" : "")
                     }
-                    aria-label="Open fence layout"
-                    title="Fence layout"
+                    aria-label="Open project photo"
                   >
                     <div className="relative w-full h-[120px] rounded-2xl overflow-hidden border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)]">
                       <img src={String((q as any).layoutSrc || "")} alt="Fence layout" className="absolute inset-0 w-full h-full object-cover" />
@@ -2878,37 +2876,6 @@ export default function QuotesPage() {
           </div>
         </div>
       </GlassCard>
-
-      {portalReady
-        ? createPortal(
-            layoutViewerSrc ? (
-              <div className="vf-sharp fixed inset-0 z-[80] grid place-items-center p-3" data-no-swipe="true">
-                <div
-                  className="absolute inset-0 bg-[rgba(0,0,0,.75)]"
-                  onClick={() => setLayoutViewerSrc(null)}
-                />
-                <div
-                  className="relative w-full max-w-[980px]"
-                  onClick={(e) => e.stopPropagation()}
-                  onPointerDown={(e) => e.stopPropagation()}
-                >
-                  <GlassCard className="p-3 overflow-hidden">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-sm font-black truncate">Fence layout</div>
-                      <SecondaryButton data-no-swipe="true" onClick={() => setLayoutViewerSrc(null)}>
-                        Close
-                      </SecondaryButton>
-                    </div>
-                    <div className="mt-2 relative w-full aspect-[4/3] rounded-2xl overflow-hidden border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)]">
-                      <img src={layoutViewerSrc} alt="Fence layout" className="absolute inset-0 w-full h-full object-contain" />
-                    </div>
-                  </GlassCard>
-                </div>
-              </div>
-            ) : null,
-            document.body
-          )
-        : null}
 
       {portalReady
         ? createPortal(

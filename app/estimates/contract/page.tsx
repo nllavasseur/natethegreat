@@ -1496,6 +1496,7 @@ export default function EstimateContractPage() {
   const [portalReady, setPortalReady] = React.useState(false);
   const [embed, setEmbed] = React.useState(false);
   const [photos, setPhotos] = React.useState<JobPhoto[]>([]);
+  const [startAt, setStartAt] = React.useState(0);
   const [draftId, setDraftId] = React.useState<string>("");
 
   const setDataFromDraft = React.useCallback((id: string, draft: any) => {
@@ -1665,6 +1666,7 @@ export default function EstimateContractPage() {
         try {
           const q = new URLSearchParams(window.location.search);
           setEmbed(q.get("embed") === "1");
+          setStartAt(Math.max(0, Math.floor(Number(q.get("photo")) || 0)));
         } catch {
           setEmbed(false);
         }
@@ -2071,7 +2073,7 @@ export default function EstimateContractPage() {
           : null)
         : null}
 
-      {portalReady && !embed && photos.length ? <ContractPhotos photos={photos} /> : null}
+      {portalReady && !embed && photos.length ? <ContractPhotos photos={photos} startAt={startAt} /> : null}
 
       <div className="printOuter">
         <div className="printPos">

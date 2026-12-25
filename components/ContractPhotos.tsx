@@ -94,8 +94,8 @@ function createPhotoZoom() {
 // Full-screen photo pages to the right of the contract. Page 0 is the contract
 // itself, which is only moved while a swipe is under way, so nothing here
 // affects how it prints.
-export default function ContractPhotos({ photos }: { photos: JobPhoto[] }) {
-  const [page, setPage] = React.useState(0);
+export default function ContractPhotos({ photos, startAt = 0 }: { photos: JobPhoto[]; startAt?: number }) {
+  const [page, setPage] = React.useState(startAt);
   const [failed, setFailed] = React.useState<Record<string, boolean>>({});
   const trackRef = React.useRef<HTMLDivElement | null>(null);
   const current = Math.min(page, photos.length);

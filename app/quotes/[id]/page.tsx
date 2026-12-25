@@ -5,6 +5,8 @@ import { useParams, useRouter } from "next/navigation";
 import React from "react";
 import { createPortal } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
+import ContractThumbnail from "@/components/ContractThumbnail";
+import { jobPhotos } from "@/lib/jobPhotos";
 import { keepScrollTop, pageScroller } from "@/lib/quotesPlace";
 import { fetchDraft } from "@/lib/draftsStore";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
@@ -228,10 +230,6 @@ export default function QuoteDetailPage() {
   const id = String((params as any)?.id || "");
   const [draft, setDraft] = React.useState<DraftEntry | null>(null);
   const [portalReady, setPortalReady] = React.useState(false);
-  const [viewerIdx, setViewerIdx] = React.useState<number | null>(null);
-  const [photoViewerScale, setPhotoViewerScale] = React.useState(1);
-  const [photoViewerX, setPhotoViewerX] = React.useState(0);
-  const [photoViewerY, setPhotoViewerY] = React.useState(0);
   React.useEffect(() => {
     let place: { id: string; top: number } | null = null;
     try {
@@ -253,21 +251,6 @@ export default function QuoteDetailPage() {
       window.removeEventListener("pageshow", onPageShow);
     };
   }, [id]);
-  const contractFrameRef = React.useRef<HTMLDivElement | null>(null);
-  const [contractScale, setContractScale] = React.useState(1);
-
-  const viewerPointersRef = React.useRef(new Map<number, { x: number; y: number }>());
-  const viewerGestureRef = React.useRef<{
-    startScale: number;
-    startX: number;
-    startY: number;
-    startDist: number;
-    startCenter: { x: number; y: number };
-  } | null>(null);
-
-  const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
-  const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
-  const centerOf = (a: { x: number; y: number }, b: { x: number; y: number }) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
   React.useEffect(() => {
     let cancelled = false;
@@ -325,82 +308,6 @@ export default function QuoteDetailPage() {
     setPortalReady(true);
   }, []);
 
-  React.useEffect(() => {
-    if (typeof viewerIdx !== "number") return;
-    setPhotoViewerScale(1);
-    setPhotoViewerX(0);
-    setPhotoViewerY(0);
-    viewerPointersRef.current.clear();
-    viewerGestureRef.current = null;
-  }, [viewerIdx]);
-
-  React.useEffect(() => {
-    const el = contractFrameRef.current;
-    if (!el) return;
-    const BASE_W = 720;
-    const BASE_H = 1040;
-    const PREVIEW_SHRINK = 0.96;
-
-    const computeFromRect = (rect: DOMRect) => {
-      const w = rect.width || 0;
-      const h = rect.height || 0;
-      if (!w || !h) return null;
-      const fitW = w / BASE_W;
-      const fitH = h / BASE_H;
-      const fit = Math.min(fitW, fitH) * PREVIEW_SHRINK;
-      return Math.max(0.12, Math.min(0.84, fit));
-    };
-
-    const computeFromWindow = () => {
-      // iOS/PWA sometimes reports 0-size rects for below-the-fold content.
-      // Use conservative fallbacks so we never leave scale at 1.
-      const vw = Math.max(0, Number(window.innerWidth) || 0);
-      const vh = Math.max(0, Number(window.innerHeight) || 0);
-      const w = Math.max(0, vw - 32); // page padding
-      const h = Math.max(0, Math.min(520, vh - 220));
-      if (!w || !h) return null;
-      const fitW = w / BASE_W;
-      const fitH = h / BASE_H;
-      const fit = Math.min(fitW, fitH) * PREVIEW_SHRINK;
-      return Math.max(0.12, Math.min(0.84, fit));
-    };
-
-    const compute = () => {
-      const rect = el.getBoundingClientRect();
-      const fromRect = computeFromRect(rect);
-      const next = fromRect ?? computeFromWindow();
-      if (typeof next === "number" && Number.isFinite(next) && next > 0) {
-        setContractScale(next);
-      }
-    };
-    const ro = new ResizeObserver(() => {
-      compute();
-    });
-    ro.observe(el);
-    // Retry a few times because iOS/PWA can delay layout until after paint.
-    compute();
-    const t1 = window.setTimeout(compute, 60);
-    const t2 = window.setTimeout(compute, 260);
-    const t3 = window.setTimeout(compute, 900);
-
-    window.addEventListener("resize", compute);
-    window.addEventListener("scroll", compute, { passive: true });
-    const vv = (window as any).visualViewport as VisualViewport | undefined;
-    vv?.addEventListener("resize", compute);
-    vv?.addEventListener("scroll", compute);
-
-    return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      window.clearTimeout(t3);
-      window.removeEventListener("resize", compute);
-      window.removeEventListener("scroll", compute);
-      vv?.removeEventListener("resize", compute);
-      vv?.removeEventListener("scroll", compute);
-      ro.disconnect();
-    };
-  }, []);
-
   const title = String(draft?.title || draft?.customerName || draft?.projectAddress || draft?.selectedStyle?.name || `Quote #${id}`);
   const items = Array.isArray(draft?.items) ? draft!.items! : [];
   const totals = React.useMemo(() => computeTotals(items, 0, 0, 0), [items]);
@@ -414,20 +321,6 @@ export default function QuoteDetailPage() {
     return "";
   })();
   const hasProjectPhoto = Boolean(projectPhotoSrc);
-  const viewerItems = React.useMemo(() => {
-    const out: Array<{ src: string; note?: string; label: string }> = [];
-    if (projectPhotoSrc) {
-      out.push({ src: projectPhotoSrc, label: "Project photo" });
-    }
-    for (const p of preInstall) {
-      out.push({ src: p.src, note: p.note, label: "Pre-install" });
-    }
-    return out;
-  }, [projectPhotoSrc, preInstall]);
-
-  const curViewer = typeof viewerIdx === "number" && viewerIdx >= 0 && viewerIdx < viewerItems.length
-    ? viewerItems[viewerIdx]
-    : null;
 
   const segments = Array.isArray(draft?.segments) ? draft!.segments! : [];
   const totalLf = segments.reduce((sum, s) => sum + (Number(s.length) || 0), 0);
@@ -511,7 +404,10 @@ export default function QuoteDetailPage() {
   })();
   const smsHref = `sms:${phoneDigits}?&body=${encodeURIComponent(smsBody)}`;
 
-  function viewContract() {
+  // photo: the one to open on, or none for the contract itself.
+  function viewContract(photo?: string) {
+    const at = photo ? jobPhotos(draft).findIndex((p) => p.src === photo) + 1 : 0;
+    const href = `/estimates/contract?draft=${encodeURIComponent(id)}${at ? `&photo=${at}` : ""}`;
     try {
       window.sessionStorage.setItem(QUOTE_PLACE_KEY, JSON.stringify({ id, top: pageScroller()?.scrollTop ?? 0 }));
     } catch {
@@ -529,10 +425,10 @@ export default function QuoteDetailPage() {
       // ignore
     }
     try {
-      window.location.href = `/estimates/contract?draft=${encodeURIComponent(id)}`;
+      window.location.href = href;
     } catch {
       try {
-        router.push(`/estimates/contract?draft=${encodeURIComponent(id)}`);
+        router.push(href);
       } catch {
         // ignore
       }
@@ -612,151 +508,7 @@ export default function QuoteDetailPage() {
             <div className="font-extrabold text-right">{draft.email || ""}</div>
           </div>
         </div>
-        <div className="mt-4 flex justify-end">
-          <SecondaryButton data-no-swipe="true" onClick={viewContract}>
-            Open contract
-          </SecondaryButton>
-        </div>
       </GlassCard>
-
-      {portalReady && curViewer ? createPortal(
-        <div className="vf-sharp fixed inset-0 z-[80] grid place-items-center p-3" data-no-swipe="true">
-          <div
-            className="absolute inset-0 bg-[rgba(0,0,0,.75)]"
-            onClick={() => setViewerIdx(null)}
-          />
-          <div
-            className="relative w-full max-w-[980px]"
-            onClick={(e) => e.stopPropagation()}
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <GlassCard className="p-3 overflow-hidden">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-sm font-black truncate">{curViewer.label}</div>
-                <div className="flex items-center gap-2">
-                  <SecondaryButton
-                    data-no-swipe="true"
-                    disabled={viewerIdx === 0}
-                    onClick={() => setViewerIdx((v) => (typeof v === "number" ? Math.max(0, v - 1) : v))}
-                  >
-                    Prev
-                  </SecondaryButton>
-                  <SecondaryButton
-                    data-no-swipe="true"
-                    disabled={typeof viewerIdx !== "number" || viewerIdx >= viewerItems.length - 1}
-                    onClick={() => setViewerIdx((v) => (typeof v === "number" ? Math.min(viewerItems.length - 1, v + 1) : v))}
-                  >
-                    Next
-                  </SecondaryButton>
-                  <SecondaryButton data-no-swipe="true" onClick={() => setViewerIdx(null)}>Close</SecondaryButton>
-                </div>
-              </div>
-
-              <div
-                className="mt-2 relative w-full aspect-[4/3] rounded-2xl overflow-hidden border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] touch-none"
-                style={{ touchAction: "none" }}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  (e.currentTarget as any).setPointerCapture?.(e.pointerId);
-                  viewerPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-                  const pts = Array.from(viewerPointersRef.current.values());
-                  if (pts.length === 1) {
-                    viewerGestureRef.current = {
-                      startScale: photoViewerScale,
-                      startX: photoViewerX,
-                      startY: photoViewerY,
-                      startDist: 0,
-                      startCenter: { x: pts[0].x, y: pts[0].y }
-                    };
-                    return;
-                  }
-                  if (pts.length >= 2) {
-                    const a = pts[0];
-                    const b = pts[1];
-                    viewerGestureRef.current = {
-                      startScale: photoViewerScale,
-                      startX: photoViewerX,
-                      startY: photoViewerY,
-                      startDist: dist(a, b) || 1,
-                      startCenter: centerOf(a, b)
-                    };
-                  }
-                }}
-                onPointerMove={(e) => {
-                  if (!viewerPointersRef.current.has(e.pointerId)) return;
-                  viewerPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-                  const g = viewerGestureRef.current;
-                  if (!g) return;
-                  const pts = Array.from(viewerPointersRef.current.values());
-                  if (pts.length >= 2) {
-                    const a = pts[0];
-                    const b = pts[1];
-                    const center = centerOf(a, b);
-                    const dNow = dist(a, b) || 1;
-                    const nextScale = clamp(g.startScale * (dNow / (g.startDist || 1)), 1, 5);
-                    const dx = center.x - g.startCenter.x;
-                    const dy = center.y - g.startCenter.y;
-                    setPhotoViewerScale(nextScale);
-                    setPhotoViewerX(g.startX + dx);
-                    setPhotoViewerY(g.startY + dy);
-                    return;
-                  }
-                  if (pts.length === 1) {
-                    const p = pts[0];
-                    const dx = p.x - g.startCenter.x;
-                    const dy = p.y - g.startCenter.y;
-                    setPhotoViewerX(g.startX + dx);
-                    setPhotoViewerY(g.startY + dy);
-                  }
-                }}
-                onPointerUp={(e) => {
-                  viewerPointersRef.current.delete(e.pointerId);
-                  const pts = Array.from(viewerPointersRef.current.values());
-                  if (pts.length === 1) {
-                    viewerGestureRef.current = {
-                      startScale: photoViewerScale,
-                      startX: photoViewerX,
-                      startY: photoViewerY,
-                      startDist: 0,
-                      startCenter: { x: pts[0].x, y: pts[0].y }
-                    };
-                  }
-                  if (viewerPointersRef.current.size === 0) viewerGestureRef.current = null;
-                }}
-                onPointerCancel={(e) => {
-                  viewerPointersRef.current.delete(e.pointerId);
-                  if (viewerPointersRef.current.size === 0) viewerGestureRef.current = null;
-                }}
-                onDoubleClick={() => {
-                  setPhotoViewerScale(1);
-                  setPhotoViewerX(0);
-                  setPhotoViewerY(0);
-                }}
-              >
-                <img
-                  src={curViewer.src}
-                  alt=""
-                  className="block w-full h-full object-contain"
-                  style={{
-                    transform: `translate3d(${photoViewerX}px, ${photoViewerY}px, 0) scale(${photoViewerScale})`,
-                    transformOrigin: "center center",
-                    willChange: "transform"
-                  }}
-                  draggable={false}
-                />
-              </div>
-
-              {curViewer.note ? (
-                <div className="mt-2 rounded-2xl border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] px-3 py-2 text-[12px] font-black text-[rgba(255,255,255,.90)]">
-                  {curViewer.note}
-                </div>
-              ) : null}
-            </GlassCard>
-          </div>
-        </div>,
-        document.body
-      ) : null}
 
       <SectionTitle title="Job details" />
       <GlassCard className="p-4">
@@ -816,7 +568,8 @@ export default function QuoteDetailPage() {
               <button
                 type="button"
                 data-no-swipe="true"
-                onClick={() => setViewerIdx(0)}
+                aria-label="Open project photo"
+                onClick={() => viewContract(projectPhotoSrc)}
                 className="block w-full text-left"
               >
                 <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)]">
@@ -840,7 +593,8 @@ export default function QuoteDetailPage() {
                     <button
                       type="button"
                       data-no-swipe="true"
-                      onClick={() => setViewerIdx((hasProjectPhoto ? 1 : 0) + idx)}
+                      aria-label={`Open pre-install photo ${idx + 1}`}
+                      onClick={() => viewContract(p.src)}
                       className="block w-full text-left"
                     >
                       <div className="relative w-full aspect-square rounded-2xl overflow-hidden border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)]">
@@ -863,29 +617,7 @@ export default function QuoteDetailPage() {
 
           <div className="mt-3">
             <div className="text-[11px] text-[var(--muted)] mb-2">Contract</div>
-            <div
-              className="rounded-2xl overflow-hidden border border-[rgba(255,255,255,.12)] bg-white"
-            >
-              <div ref={contractFrameRef} className="relative w-full h-[420px] sm:h-[520px] overflow-auto bg-white">
-                <div
-                  className="absolute left-0 top-0"
-                  style={{
-                    width: 720,
-                    height: 1040,
-                    transformOrigin: "top left",
-                    transform: `scale(${contractScale})`
-                  }}
-                >
-                  <iframe
-                    title="Contract"
-                    src={`/estimates/contract?draft=${encodeURIComponent(id)}&embed=1`}
-                    className="block border-0"
-                    style={{ width: 720, height: 1040 }}
-                    scrolling="yes"
-                  />
-                </div>
-              </div>
-            </div>
+            <ContractThumbnail draftId={id} onOpen={() => viewContract()} />
           </div>
 
           <div className="flex items-center justify-between gap-3 text-sm">
