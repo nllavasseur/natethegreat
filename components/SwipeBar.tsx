@@ -1,13 +1,14 @@
 "use client";
 
 import React from "react";
+import type { PrefetchKind } from "next/dist/client/components/router-reducer/router-reducer-types";
 import { useRouter } from "next/navigation";
 import { estimateReturnHref } from "@/lib/estimateResume";
+import { createVelocity, SWIPE_START_PX, swipeSide } from "@/lib/useSwipe";
 import { PAGE_TABS, swipeNav, type PageTabHref } from "@/lib/pageTabs";
 
-const SWIPE_PX = 56;
-const FLICK_PX = 28;
-const FLICK_MS = 220;
+// Sets how far a slow swipe has to go: a quarter of this.
+const SWIPE_WIDTH_PX = 190;
 
 // The bar at the bottom of the main pages. Swiping it goes to the next page over.
 export default function SwipeBar({
@@ -22,23 +23,29 @@ export default function SwipeBar({
 }) {
   const router = useRouter();
   const contentRef = React.useRef<HTMLDivElement | null>(null);
-  const gestureRef = React.useRef<{ x: number; y: number; at: number; dx: number; engaged: boolean } | null>(null);
+  const gestureRef = React.useRef<{ x: number; y: number; dx: number; engaged: boolean; speed: ReturnType<typeof createVelocity> } | null>(null);
   const suppressClickUntilRef = React.useRef(0);
   const leavingRef = React.useRef(false);
   const timerRef = React.useRef(0);
+  const frameRef = React.useRef(0);
   const [label, setLabel] = React.useState("");
   const index = PAGE_TABS.findIndex((t) => t.href === page);
 
   React.useEffect(() => {
-    PAGE_TABS.forEach((t) => t.href !== page && router.prefetch(t.href));
-    return () => window.clearTimeout(timerRef.current);
+    // In full, so the next page opens without waiting on the network.
+    PAGE_TABS.forEach((t) => t.href !== page && router.prefetch(t.href, { kind: "full" as PrefetchKind }));
+    return () => {
+      window.clearTimeout(timerRef.current);
+      window.cancelAnimationFrame(frameRef.current);
+    };
   }, [page, router]);
 
   const moveContent = (dx: number, animate: boolean) => {
+    window.cancelAnimationFrame(frameRef.current);
     const el = contentRef.current;
     if (!el) return;
     el.style.transition = animate ? "transform 180ms ease-out, opacity 180ms ease-out" : "none";
-    el.style.transform = dx ? `translateX(${dx}px)` : "";
+    el.style.transform = dx ? `translate3d(${dx}px,0,0)` : "";
     el.style.opacity = dx ? String(Math.max(0, 1 - Math.abs(dx) / 90)) : "";
   };
 
@@ -51,21 +58,26 @@ export default function SwipeBar({
   const onPointerDown = (e: React.PointerEvent) => {
     if (!e.isPrimary || leavingRef.current) return;
     window.clearTimeout(timerRef.current);
-    gestureRef.current = { x: e.clientX, y: e.clientY, at: Date.now(), dx: 0, engaged: false };
+    gestureRef.current = { x: e.clientX, y: e.clientY, dx: 0, engaged: false, speed: createVelocity() };
+    gestureRef.current.speed.add(e.clientX, e.timeStamp);
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
     const g = gestureRef.current;
     if (!g || !e.isPrimary) return;
-    const dx = e.clientX - g.x;
+    g.speed.add(e.clientX, e.timeStamp);
     if (!g.engaged) {
-      if (Math.abs(dx) <= 10 || Math.abs(dx) <= Math.abs(e.clientY - g.y)) return;
+      const moved = e.clientX - g.x;
+      if (Math.abs(moved) <= SWIPE_START_PX || Math.abs(moved) <= Math.abs(e.clientY - g.y)) return;
       g.engaged = true;
+      g.x += Math.sign(moved) * SWIPE_START_PX;
     }
+    const dx = e.clientX - g.x;
     g.dx = dx;
     const next = PAGE_TABS[index + (dx < 0 ? 1 : -1)];
     setLabel(next ? (dx < 0 ? `${next.label}  ›` : `‹  ${next.label}`) : "");
-    moveContent(next ? dx : dx * 0.2, false);
+    window.cancelAnimationFrame(frameRef.current);
+    frameRef.current = window.requestAnimationFrame(() => moveContent(next ? dx : dx * 0.2, false));
   };
 
   const onPointerEnd = (e: React.PointerEvent) => {
@@ -74,10 +86,9 @@ export default function SwipeBar({
     gestureRef.current = null;
     if (!g.engaged) return;
     suppressClickUntilRef.current = Date.now() + 350;
-    const side = g.dx < 0 ? 1 : -1;
-    const next = PAGE_TABS[index + side];
-    const far = Math.abs(g.dx) >= SWIPE_PX || (Math.abs(g.dx) >= FLICK_PX && Date.now() - g.at < FLICK_MS);
-    if (!next || !far || e.type === "pointercancel") return reset();
+    const side = e.type === "pointercancel" ? 0 : swipeSide(g.dx, g.speed.at(e.timeStamp), SWIPE_WIDTH_PX);
+    const next = side ? PAGE_TABS[index + side] : undefined;
+    if (!side || !next) return reset();
 
     const blocked = onLeave?.();
     if (blocked) {

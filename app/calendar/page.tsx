@@ -16,13 +16,14 @@ import {
 import { startChangePolling } from "@/lib/changePolling";
 import { clearCalendarPlace, readCalendarReturn, saveCalendarPlace } from "@/lib/calendarPlace";
 import { openInMaps } from "@/lib/maps";
+import { useSwipe, type Peek } from "@/lib/useSwipe";
 import { keepAligned, pageScroller } from "@/lib/quotesPlace";
 import { isPastEstimateAppointment } from "@/lib/quotesRange";
 import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
 import { searchItems } from "@/lib/search";
 import { getCalendarDraftsSession, setCalendarDraftsSession } from "@/lib/sessionDraftsCache";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
-import { createPortal, flushSync } from "react-dom";
+import { createPortal } from "react-dom";
 import {
   adjustLaborDays as adjustLaborDaysPipeline,
   moveSoldJobRelative as moveSoldJobRelativePipeline,
@@ -3660,18 +3661,38 @@ export default function CalendarPage() {
     );
   };
 
-  const monthSwipeRef = React.useRef<{ x: number; y: number; dx: number; engaged: boolean; w: number } | null>(null);
-  const monthSwipeTimerRef = React.useRef(0);
-  const [swipeDx, setSwipeDx] = React.useState(0);
-  const [swipeAnimating, setSwipeAnimating] = React.useState(false);
+  const monthTrackRef = React.useRef<HTMLDivElement | null>(null);
+  const [monthPeek, setMonthPeek] = React.useState<Peek>(0);
+  const monthSwipe = useSwipe({
+    el: () => monthTrackRef.current,
+    width: () => (monthTrackRef.current?.offsetWidth ?? window.innerWidth) + 8,
+    has: () => true,
+    peek: setMonthPeek,
+    commit: (side) => setCursor((prev) => new Date(prev.getFullYear(), prev.getMonth() + side, 1)),
+    onRelease: () => {
+      dragSuppressClickUntilRef.current = Date.now() + 350;
+    }
+  });
 
   // Which neighboring day is on screen beside the current one while swiping.
-  const [daySwipePeek, setDaySwipePeek] = React.useState<-1 | 0 | 1>(0);
+  const [daySwipePeek, setDaySwipePeek] = React.useState<Peek>(0);
   const dayTrackRef = React.useRef<HTMLDivElement | null>(null);
   const dayCardRef = React.useRef<HTMLDivElement | null>(null);
-  const daySwipeRef = React.useRef<{ x: number; y: number; dx: number; engaged: boolean; w: number } | null>(null);
-  const daySwipeTimerRef = React.useRef(0);
-  const daySwipeSuppressClickUntilRef = React.useRef(0);
+  const daySwipe = useSwipe({
+    el: () => dayTrackRef.current,
+    width: () => (dayTrackRef.current?.offsetWidth ?? window.innerWidth) + DAY_GAP_PX,
+    has: () => true,
+    peek: setDaySwipePeek,
+    commit: (side) =>
+      setSelected((prev) => {
+        const d = new Date(prev);
+        d.setDate(d.getDate() + side);
+        return d;
+      }),
+    onCommitted: () => {
+      if (dayCardRef.current) dayCardRef.current.scrollTop = 0;
+    }
+  });
 
   // Coming back from a job: reopen the same day with that job in the same spot.
   const [placeOnOpen] = React.useState(readCalendarReturn);
@@ -3703,129 +3724,23 @@ export default function CalendarPage() {
   }, [placeOnOpen]);
 
   const onGridPointerDown = (e: React.PointerEvent) => {
-    if (jobDragActiveRef.current) return; // job drag owns this gesture
-    if (monthSwipeTimerRef.current) return; // mid-animation; ignore new presses
-    monthSwipeRef.current = { x: e.clientX, y: e.clientY, dx: 0, engaged: false, w: (e.currentTarget as HTMLElement).clientWidth || 0 };
+    if (!jobDragActiveRef.current) monthSwipe.down(e); // a job drag owns this gesture
   };
   const onGridPointerMove = (e: React.PointerEvent) => {
-    if (jobDragActiveRef.current) {
-      // A job drag started during this gesture — the swipe must not fight it.
-      monthSwipeRef.current = null;
-      setSwipeDx(0);
-      return;
-    }
-    const s = monthSwipeRef.current;
-    if (!s) return;
-    const dx = e.clientX - s.x;
-    const dy = e.clientY - s.y;
-    if (!s.engaged) {
-      // Engage only on a clearly horizontal gesture; vertical scroll stays native.
-      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) s.engaged = true;
-      else return;
-    }
-    s.dx = dx;
-    setSwipeDx(dx);
-  };
-  const onGridPointerEnd = () => {
-    if (jobDragActiveRef.current) {
-      monthSwipeRef.current = null;
-      setSwipeDx(0);
-      return;
-    }
-    const s = monthSwipeRef.current;
-    monthSwipeRef.current = null;
-    if (!s || !s.engaged) return;
-    const dx = s.dx;
-    dragSuppressClickUntilRef.current = Date.now() + 350;
-    const threshold = Math.min(90, Math.max(56, window.innerWidth * 0.22));
-    if (Math.abs(dx) < threshold) {
-      // Snap back to place.
-      setSwipeAnimating(true);
-      setSwipeDx(0);
-      window.setTimeout(() => setSwipeAnimating(false), 240);
-      return;
-    }
-    const dir = dx < 0 ? 1 : -1;
-    const w = (s.w || Math.max(320, window.innerWidth)) + 8;
-    // Slide the adjacent month fully into place, then swap cursor — the
-    // neighbor card is already at offset 0 so the handoff is seamless.
-    setSwipeAnimating(true);
-    setSwipeDx(dir === 1 ? -w : w);
-    monthSwipeTimerRef.current = window.setTimeout(() => {
-      const d = new Date(cursor);
-      d.setMonth(d.getMonth() + dir);
-      setCursor(d);
-      setSwipeAnimating(false);
-      setSwipeDx(0);
-      monthSwipeTimerRef.current = 0;
-    }, 220);
-  };
-
-  // Moved directly on the element so a drag doesn't re-render the whole page.
-  const moveDayTrack = (dx: number, animate: boolean) => {
-    const track = dayTrackRef.current;
-    if (!track) return;
-    track.style.transition = animate ? "transform 220ms ease-out" : "none";
-    track.style.transform = `translateX(${dx}px)`;
-  };
-
-  const cancelDaySwipe = () => {
-    daySwipeRef.current = null;
-    moveDayTrack(0, false);
-    setDaySwipePeek(0);
+    // A job drag started during this gesture — the swipe must not fight it.
+    if (jobDragActiveRef.current) monthSwipe.reset();
+    else monthSwipe.move(e);
   };
 
   const onDayPointerDown = (e: React.PointerEvent) => {
-    if (jobDragActiveRef.current) return; // job drag owns this gesture
-    if (daySwipeTimerRef.current) return; // mid-animation; ignore new presses
-    const t = e.target as HTMLElement | null;
+    if (jobDragActiveRef.current) return;
     // Buttons stay pressable — a tap never engages; only real inputs are off-limits.
-    if (t?.closest?.("input,textarea,select,[contenteditable]")) return;
-    daySwipeRef.current = { x: e.clientX, y: e.clientY, dx: 0, engaged: false, w: (e.currentTarget as HTMLElement).clientWidth || 0 };
+    if ((e.target as HTMLElement | null)?.closest?.("input,textarea,select,[contenteditable]")) return;
+    daySwipe.down(e);
   };
   const onDayPointerMove = (e: React.PointerEvent) => {
-    const s = daySwipeRef.current;
-    if (!s) return;
-    // A job drag started during this gesture — the swipe must not fight it.
-    if (jobDragActiveRef.current) return cancelDaySwipe();
-    const dx = e.clientX - s.x;
-    const dy = e.clientY - s.y;
-    if (!s.engaged) {
-      // Engage only on a clearly horizontal gesture; vertical scroll stays native.
-      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) s.engaged = true;
-      else return;
-    }
-    s.dx = dx;
-    setDaySwipePeek(dx < 0 ? 1 : -1);
-    moveDayTrack(dx, false);
-  };
-  const onDayPointerEnd = () => {
-    const s = daySwipeRef.current;
-    daySwipeRef.current = null;
-    if (!s || !s.engaged) return;
-    // The gesture was a swipe — swallow the click so a drag that began on a
-    // button doesn't also fire that button.
-    daySwipeSuppressClickUntilRef.current = Date.now() + 350;
-    const w = s.w || 360;
-    const threshold = Math.min(90, Math.max(48, w * 0.22));
-    const dir = Math.abs(s.dx) < threshold ? 0 : s.dx < 0 ? 1 : -1;
-    moveDayTrack(-dir * (w + DAY_GAP_PX), true);
-    daySwipeTimerRef.current = window.setTimeout(() => {
-      daySwipeTimerRef.current = 0;
-      // Swap the day and reset the track before the next paint; the neighbor is
-      // already in place, so the handoff is seamless.
-      flushSync(() => {
-        if (dir)
-          setSelected((prev) => {
-            const d = new Date(prev);
-            d.setDate(d.getDate() + dir);
-            return d;
-          });
-        setDaySwipePeek(0);
-      });
-      moveDayTrack(0, false);
-      if (dir && dayCardRef.current) dayCardRef.current.scrollTop = 0;
-    }, 220);
+    if (jobDragActiveRef.current) daySwipe.reset();
+    else daySwipe.move(e);
   };
 
   const renderDayEditor = (day: Date) => {
@@ -4343,12 +4258,12 @@ export default function CalendarPage() {
           />
           <div
             ref={dayTrackRef}
-            className="relative w-full max-w-[520px]"
+            className="vf-swipe-track relative w-full max-w-[520px]"
             onClick={(e) => {
               e.stopPropagation();
             }}
             onClickCapture={(e) => {
-              if (Date.now() < daySwipeSuppressClickUntilRef.current) {
+              if (daySwipe.justSwiped()) {
                 e.preventDefault();
                 e.stopPropagation();
               }
@@ -4361,8 +4276,8 @@ export default function CalendarPage() {
               e.stopPropagation();
             }}
             onPointerMove={onDayPointerMove}
-            onPointerUp={onDayPointerEnd}
-            onPointerCancel={onDayPointerEnd}
+            onPointerUp={(e) => daySwipe.end(e)}
+            onPointerCancel={(e) => daySwipe.end(e, true)}
             style={{
               // pan-y only: horizontal drags are ours — letting the browser
               // claim them as native pans cancels the pointer stream mid-swipe.
@@ -4376,15 +4291,16 @@ export default function CalendarPage() {
             <div ref={dayCardRef} className="max-h-[85dvh] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4 pb-24">
               {renderDayEditor(selected)}
             </div>
-            {daySwipePeek ? (
+            {([-1, 1] as const).filter((side) => daySwipePeek === side || daySwipePeek === 2).map((side) => (
               <div
+                key={side}
                 aria-hidden="true"
                 className="absolute top-1/2 w-full -translate-y-1/2 pointer-events-none max-h-[85dvh] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4 pb-24"
-                style={{ [daySwipePeek === 1 ? "left" : "right"]: `calc(100% + ${DAY_GAP_PX}px)` }}
+                style={{ [side === 1 ? "left" : "right"]: `calc(100% + ${DAY_GAP_PX}px)` }}
               >
-                {renderDayEditor(new Date(selected.getFullYear(), selected.getMonth(), selected.getDate() + daySwipePeek, 12))}
+                {renderDayEditor(new Date(selected.getFullYear(), selected.getMonth(), selected.getDate() + side, 12))}
               </div>
-            ) : null}
+            ))}
           </div>
         </div>
       , document.body) : null}
@@ -5489,17 +5405,11 @@ export default function CalendarPage() {
       <div
         onPointerDown={onGridPointerDown}
         onPointerMove={onGridPointerMove}
-        onPointerUp={onGridPointerEnd}
-        onPointerCancel={onGridPointerEnd}
+        onPointerUp={(e) => monthSwipe.end(e)}
+        onPointerCancel={(e) => monthSwipe.end(e, true)}
         style={{ position: "relative", touchAction: "pan-y", overflowX: "clip" }}
       >
-        <div
-          style={{
-            transform: `translateX(${swipeDx}px)`,
-            transition: swipeAnimating ? "transform 220ms ease-out" : "none",
-            willChange: "transform"
-          }}
-        >
+        <div ref={monthTrackRef} className="vf-swipe-track" style={{ willChange: "transform" }}>
       <GlassCard className="p-4">
         <div className="text-center text-2xl font-black tracking-tight">{label}</div>
 
@@ -5662,12 +5572,12 @@ export default function CalendarPage() {
           })}
         </div>
       </GlassCard>
-          {swipeDx < 0 ? (
+          {monthPeek > 0 ? (
             <div className="absolute top-0 w-full" style={{ left: "calc(100% + 8px)" }}>
               {renderMonthCard(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}
             </div>
           ) : null}
-          {swipeDx > 0 ? (
+          {monthPeek === -1 || monthPeek === 2 ? (
             <div className="absolute top-0 w-full" style={{ right: "calc(100% + 8px)" }}>
               {renderMonthCard(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
             </div>

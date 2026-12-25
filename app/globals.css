@@ -109,3 +109,10 @@ body{
   box-shadow: 0 0 0 1px rgba(255,255,255,.55);
 }
 .vf-sharp button:disabled{ opacity: .45; }
+
+/* Blurring what's behind a moving panel is slow on tablets, and these panels are
+   nearly solid, so it doesn't show. */
+.vf-swipe-track, .vf-swipe-track *{
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}

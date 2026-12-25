@@ -1,10 +1,9 @@
 "use client";
 
 import React from "react";
-import { createPortal, flushSync } from "react-dom";
+import { createPortal } from "react-dom";
 import type { JobPhoto } from "@/lib/jobPhotos";
-
-const SLIDE_MS = 220;
+import { useSwipe } from "@/lib/useSwipe";
 
 function contractEl() {
   return document.querySelector<HTMLElement>(".printOuter");
@@ -22,110 +21,72 @@ export default function ContractPhotos({ photos }: { photos: JobPhoto[] }) {
   const [zoomed, setZoomed] = React.useState(false);
   const [failed, setFailed] = React.useState<Record<string, boolean>>({});
   const trackRef = React.useRef<HTMLDivElement | null>(null);
-  const timerRef = React.useRef(0);
   const current = Math.min(page, photos.length);
 
-  const place = (at: number, dx: number, animate: boolean) => {
-    const x = `translateX(calc(${-at * 100}vw + ${dx}px))`;
+  const place = (x: number, transition = "none") => {
     for (const el of [trackRef.current, contractEl()]) {
       if (!el) continue;
-      el.style.transition = animate ? `transform ${SLIDE_MS}ms ease-out` : "none";
-      el.style.transform = x;
+      el.style.transition = transition;
+      el.style.transform = `translate3d(${x - current * window.innerWidth}px,0,0)`;
     }
-  };
-
-  const rest = (at: number) => {
-    place(at, 0, false);
     const contract = contractEl();
-    if (contract) {
-      contract.style.transition = "";
-      contract.style.transform = "";
-    }
+    if (!x && transition === "none" && contract) contract.style.transform = contract.style.transition = "";
   };
-
-  const goTo = (next: number) => {
-    if (timerRef.current) return;
-    place(next, 0, true);
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = 0;
-      flushSync(() => setPage(next));
-      rest(next);
-    }, SLIDE_MS);
-  };
-
-  const latest = React.useRef({ current, count: photos.length, place, rest, goTo });
-  React.useLayoutEffect(() => {
-    latest.current = { current, count: photos.length, place, rest, goTo };
+  const swipe = useSwipe({
+    el: () => trackRef.current,
+    width: () => window.innerWidth,
+    has: (side) => current + side >= 0 && current + side <= photos.length,
+    peek: () => {}, // the neighbors are always there
+    commit: (side) => setPage(current + side),
+    place,
+    restX: () => -current * window.innerWidth
   });
-
+  const placeRef = React.useRef(place);
   React.useLayoutEffect(() => {
-    if (!timerRef.current) latest.current.rest(current);
-  }, [current]);
+    placeRef.current = place;
+  });
+  React.useLayoutEffect(() => placeRef.current(0), [current]);
 
   React.useEffect(() => {
-    let gesture: { x: number; y: number; dx: number; engaged: boolean } | null = null;
-
-    const cancel = () => {
-      const engaged = gesture?.engaged;
-      gesture = null;
-      if (engaged) latest.current.goTo(latest.current.current);
-    };
     const onDown = (e: PointerEvent) => {
       // A second finger is a pinch, not a swipe.
-      if (!e.isPrimary) return cancel();
-      const target = e.target as HTMLElement | null;
-      if (e.pointerType === "mouse" || timerRef.current || isZoomedIn()) return;
-      if (target?.closest?.("button,select,input,textarea,a")) return;
-      gesture = { x: e.clientX, y: e.clientY, dx: 0, engaged: false };
+      if (!e.isPrimary) return swipe.cancel();
+      if (e.pointerType === "mouse" || isZoomedIn()) return;
+      if ((e.target as HTMLElement | null)?.closest?.("button,select,input,textarea,a")) return;
+      swipe.down(e);
     };
-    const onMove = (e: PointerEvent) => {
-      if (!gesture || !e.isPrimary) return;
-      const dx = e.clientX - gesture.x;
-      if (!gesture.engaged) {
-        if (Math.abs(dx) <= 10 || Math.abs(dx) <= Math.abs(e.clientY - gesture.y)) return;
-        gesture.engaged = true;
-      }
-      gesture.dx = dx;
-      const { current: at, count, place: move } = latest.current;
-      const next = at + (dx < 0 ? 1 : -1);
-      move(at, next >= 0 && next <= count ? dx : dx * 0.25, false);
-    };
-    const onEnd = (e: PointerEvent) => {
-      if (!gesture || !e.isPrimary) return;
-      if (e.type === "pointercancel") return cancel();
-      const { dx, engaged } = gesture;
-      gesture = null;
-      if (!engaged) return;
-      const { current: at, count, goTo: slideTo } = latest.current;
-      const threshold = Math.min(90, Math.max(56, window.innerWidth * 0.22));
-      const next = Math.abs(dx) < threshold ? at : at + (dx < 0 ? 1 : -1);
-      slideTo(next >= 0 && next <= count ? next : at);
-    };
-    const onBeforePrint = () => {
-      gesture = null;
-      latest.current.rest(latest.current.current);
-    };
+    const onMove = (e: PointerEvent) => swipe.move(e);
+    const onUp = (e: PointerEvent) => swipe.end(e);
+    const onCancel = (e: PointerEvent) => swipe.end(e, true);
+    const onBeforePrint = () => swipe.reset();
+    const onResize = () => placeRef.current(0);
     const onZoom = () => setZoomed(isZoomedIn());
 
     window.addEventListener("pointerdown", onDown);
     window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onEnd);
-    window.addEventListener("pointercancel", onEnd);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
     window.addEventListener("beforeprint", onBeforePrint);
+    window.addEventListener("resize", onResize);
     window.visualViewport?.addEventListener("resize", onZoom);
     return () => {
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onEnd);
-      window.removeEventListener("pointercancel", onEnd);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("beforeprint", onBeforePrint);
+      window.removeEventListener("resize", onResize);
       window.visualViewport?.removeEventListener("resize", onZoom);
-      window.clearTimeout(timerRef.current);
-      timerRef.current = 0;
       const contract = contractEl();
       if (contract) contract.style.transform = contract.style.transition = "";
     };
-  }, []);
+  }, [swipe]);
+
+  const goTo = (next: number) => {
+    if (next === current + 1) swipe.go(1);
+    else if (next === current - 1) swipe.go(-1);
+    else setPage(next);
+  };
 
   // Leaves sideways drags to the swipe, except when zoomed in, where they pan.
   React.useEffect(() => {
