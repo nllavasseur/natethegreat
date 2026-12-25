@@ -5,6 +5,7 @@ import NextImage from "next/image";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import PhotoDimensionsReview from "@/components/PhotoDimensionsReview";
+import PhotoDraw from "@/components/PhotoDraw";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
 import SwipeGallery from "@/components/SwipeGallery";
@@ -5683,11 +5684,40 @@ function EstimatesPageInner() {
     }
   }
 
+  const MAX_PROJECT_PHOTO_CHARS = 650_000;
+
+  // The copy kept inside the estimate. One over the limit would be dropped when
+  // saving, so step down until it fits.
+  async function projectPhotoForStorage(file: File) {
+    let data: string | null = null;
+    for (const [side, quality] of [[1280, 0.72], [1280, 0.55], [1024, 0.55], [800, 0.5]]) {
+      data = await fileToCompressedDataUrl(file, side, quality);
+      if (!data || data.length <= MAX_PROJECT_PHOTO_CHARS) break;
+    }
+    return data;
+  }
+
+  const [drawSource, setDrawSource] = useState<{ photo: File | string; justAdded: boolean } | null>(null);
+  const latestProjectPhotoRef = useRef<File | null>(null);
+
+  useEffect(() => {
+    if (!projectPhoto) latestProjectPhotoRef.current = null;
+  }, [projectPhoto]);
+
+  async function setProjectPhotoFile(file: File) {
+    latestProjectPhotoRef.current = file;
+    setProjectPhoto(file);
+    const data = await projectPhotoForStorage(file);
+    if (!data || latestProjectPhotoRef.current !== file) return;
+    setProjectPhotoDataUrl(data);
+    setProjectPhotoUrl(data);
+    setProjectPhotoPath(null);
+  }
+
   function sanitizePhotosForStorage(input: {
     projectPhotoDataUrl: string | null;
     preInstallPhotos: Array<{ src: string; note: string; createdAt: number }>;
   }) {
-    const MAX_PROJECT_PHOTO_CHARS = 650_000;
     const MAX_PREINSTALL_PHOTO_CHARS = 420_000;
     const MAX_TOTAL_PREINSTALL_CHARS = 1_200_000;
 
@@ -5786,7 +5816,8 @@ function EstimatesPageInner() {
       return;
     }
 
-    setProjectPhotoUrl(null);
+    // An uploaded photo that came with a saved estimate has no local copy.
+    setProjectPhotoUrl((prev) => (prev?.startsWith("http") ? prev : null));
     return () => {
       cancelled = true;
     };
@@ -8073,7 +8104,8 @@ function EstimatesPageInner() {
           <button
             type="button"
             data-no-swipe="true"
-            onClick={() => setPhotoViewerSrc(String(projectPhotoUrl || projectPhotoDataUrl || ""))}
+            aria-label="Open project photo"
+            onClick={() => setDrawSource({ photo: projectPhoto ?? String(projectPhotoUrl || projectPhotoDataUrl || ""), justAdded: false })}
             className="block w-full rounded-xl overflow-hidden border border-[rgba(255,255,255,.18)]"
           >
             <img
@@ -8084,7 +8116,15 @@ function EstimatesPageInner() {
           </button>
         ) : null}
 
-        <div className={projectPhotoUrl || projectPhotoDataUrl ? "mt-3 grid grid-cols-2 gap-2" : ""}>
+        <div className={projectPhotoUrl || projectPhotoDataUrl ? "mt-3 grid grid-cols-3 gap-2" : ""}>
+          {projectPhotoUrl || projectPhotoDataUrl ? (
+            <PrimaryButton
+              data-no-swipe="true"
+              onClick={() => setDrawSource({ photo: projectPhoto ?? String(projectPhotoUrl || projectPhotoDataUrl || ""), justAdded: false })}
+            >
+              Draw
+            </PrimaryButton>
+          ) : null}
           <label
             data-no-swipe="true"
             className={
@@ -8100,17 +8140,11 @@ function EstimatesPageInner() {
               type="file"
               accept="image/*"
               onChange={(e) => {
-                const file = e.target.files?.[0] ?? null;
-                setProjectPhoto(file);
-                if (file) {
-                  void scanProjectPhoto(file);
-                  fileToCompressedDataUrl(file, 1280, 0.72).then((data) => {
-                    if (!data) return;
-                    setProjectPhotoDataUrl(data);
-                    setProjectPhotoUrl(data);
-                    setProjectPhotoPath(null);
-                  });
-                }
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                void setProjectPhotoFile(file);
+                setDrawSource({ photo: file, justAdded: true });
               }}
               className="sr-only"
             />
@@ -8138,6 +8172,27 @@ function EstimatesPageInner() {
           </div>
         ) : null}
       </GlassCard>
+
+      {portalReady && drawSource
+        ? createPortal(
+          <PhotoDraw
+            source={drawSource.photo}
+            onSave={(file) => {
+              setDrawSource(null);
+              void setProjectPhotoFile(file);
+              void scanProjectPhoto(file);
+              setSaveNotice("Drawing added. Tap Save to keep it with this estimate.");
+              window.setTimeout(() => setSaveNotice(null), 4000);
+            }}
+            onClose={() => {
+              setDrawSource(null);
+              // A photo marked up before it was added still has dimensions to read.
+              if (drawSource.justAdded && drawSource.photo instanceof File) void scanProjectPhoto(drawSource.photo);
+            }}
+          />,
+          document.body
+        )
+        : null}
 
       {portalReady && photoScanReview
         ? createPortal(
