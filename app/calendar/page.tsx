@@ -14,7 +14,9 @@ import {
   upsertCanonicalQuote
 } from "@/lib/canonicalStore";
 import { startChangePolling } from "@/lib/changePolling";
+import { clearCalendarPlace, readCalendarReturn, saveCalendarPlace } from "@/lib/calendarPlace";
 import { openInMaps } from "@/lib/maps";
+import { keepAligned, pageScroller } from "@/lib/quotesPlace";
 import { isPastEstimateAppointment } from "@/lib/quotesRange";
 import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
 import { searchItems } from "@/lib/search";
@@ -3671,6 +3673,35 @@ export default function CalendarPage() {
   const daySwipeTimerRef = React.useRef(0);
   const daySwipeSuppressClickUntilRef = React.useRef(0);
 
+  // Coming back from a job: reopen the same day with that job in the same spot.
+  const [placeOnOpen] = React.useState(readCalendarReturn);
+  React.useEffect(() => {
+    clearCalendarPlace();
+    // The browser brought the page back as it was, so there's nothing to restore.
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) clearCalendarPlace();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    if (!placeOnOpen) return () => window.removeEventListener("pageshow", onPageShow);
+
+    setCursor(new Date(placeOnOpen.month + "T12:00:00"));
+    setSelected(new Date(placeOnOpen.day + "T12:00:00"));
+    setDayPreviewOpen(true);
+    const stop = keepAligned(() => {
+      const scroller = pageScroller();
+      if (scroller && Math.abs(scroller.scrollTop - placeOnOpen.pageTop) > 1) scroller.scrollTop = placeOnOpen.pageTop;
+      const card = dayCardRef.current;
+      const job = card?.querySelector(`[data-job-id="${CSS.escape(placeOnOpen.jobId)}"]`);
+      if (!card || !job) return;
+      const off = job.getBoundingClientRect().top - card.getBoundingClientRect().top - placeOnOpen.jobTop;
+      if (Math.abs(off) > 1) card.scrollTop += off;
+    });
+    return () => {
+      stop();
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [placeOnOpen]);
+
   const onGridPointerDown = (e: React.PointerEvent) => {
     if (jobDragActiveRef.current) return; // job drag owns this gesture
     if (monthSwipeTimerRef.current) return; // mid-animation; ignore new presses
@@ -3956,10 +3987,18 @@ export default function CalendarPage() {
                     return (
                       <div
                         key={j.id}
+                        data-job-id={j.id}
                         className="rounded-2xl border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] px-3 py-3"
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
+                          saveCalendarPlace({
+                            month: toKey(cursor),
+                            day: toKey(day),
+                            pageTop: pageScroller()?.scrollTop ?? 0,
+                            jobId: String(j.id),
+                            jobTop: e.currentTarget.getBoundingClientRect().top - (dayCardRef.current?.getBoundingClientRect().top ?? 0)
+                          });
                           if (jobStatus === "estimate") {
                             const eid = String((j as any).id || "").trim();
                             if (eid) window.location.assign(`/estimates?draft=${encodeURIComponent(eid)}`);

@@ -12,6 +12,7 @@ import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select 
 import { IconChevronRight, IconPhoto, IconRefresh } from "@/components/icons";
 import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
 import { openInMaps } from "@/lib/maps";
+import { keepScrollTop, pageScroller } from "@/lib/quotesPlace";
 import { reloadSafely } from "@/lib/supabaseClient";
 import { readPhotoDimensions, type PhotoRun } from "@/lib/photoDimensions";
 import { money } from "@/lib/money";
@@ -5865,8 +5866,17 @@ function EstimatesPageInner() {
 
   useEffect(() => {
     clearEstimateResume();
-    if (!resumeOnOpen) return;
-    void loadDraft("__resume__", { source: "resume" });
+    // The browser brought the page back as it was, so a saved copy is now old.
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) clearEstimateResume();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    if (resumeOnOpen) void loadDraft("__resume__", { source: "resume" });
+    const stop = resumeOnOpen?.scrollTop ? keepScrollTop(resumeOnOpen.scrollTop) : null;
+    return () => {
+      stop?.();
+      window.removeEventListener("pageshow", onPageShow);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -7707,6 +7717,13 @@ function EstimatesPageInner() {
           window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
         } catch {
         }
+      }
+
+      // For the contract's Back button.
+      try {
+        saveEstimateForReload({ ...captureEstimate(), draftId: id, scrollTop: pageScroller()?.scrollTop ?? 0 });
+      } catch {
+        // Back still restores the usual unsaved copy.
       }
 
       // Navigate with draft id so contract page can fetch even if localStorage is unavailable.

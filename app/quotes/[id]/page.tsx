@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import React from "react";
 import { createPortal } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
+import { keepScrollTop, pageScroller } from "@/lib/quotesPlace";
 import { fetchDraft } from "@/lib/draftsStore";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
 import type { QuoteItem } from "@/lib/types";
@@ -217,6 +218,9 @@ function readDraftStore(): Record<string, DraftEntry> {
   }
 }
 
+// Where this page was scrolled to when its contract was opened.
+const QUOTE_PLACE_KEY = "vf_quote_place_v1";
+
 export default function QuoteDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -227,6 +231,27 @@ export default function QuoteDetailPage() {
   const [photoViewerScale, setPhotoViewerScale] = React.useState(1);
   const [photoViewerX, setPhotoViewerX] = React.useState(0);
   const [photoViewerY, setPhotoViewerY] = React.useState(0);
+  React.useEffect(() => {
+    let place: { id: string; top: number } | null = null;
+    try {
+      place = JSON.parse(window.sessionStorage.getItem(QUOTE_PLACE_KEY) || "null");
+    } catch {
+      // ignore
+    }
+    const clear = () => window.sessionStorage.removeItem(QUOTE_PLACE_KEY);
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) clear();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    // Cleared once settled, not at once: a dev-mode double mount reads it twice.
+    const timer = window.setTimeout(clear, 0);
+    const stop = place?.id === id && place.top > 0 ? keepScrollTop(place.top) : null;
+    return () => {
+      stop?.();
+      window.clearTimeout(timer);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [id]);
   const contractFrameRef = React.useRef<HTMLDivElement | null>(null);
   const [contractScale, setContractScale] = React.useState(1);
 
@@ -486,6 +511,11 @@ export default function QuoteDetailPage() {
   const smsHref = `sms:${phoneDigits}?&body=${encodeURIComponent(smsBody)}`;
 
   function viewContract() {
+    try {
+      window.sessionStorage.setItem(QUOTE_PLACE_KEY, JSON.stringify({ id, top: pageScroller()?.scrollTop ?? 0 }));
+    } catch {
+      // ignore
+    }
     try {
       if (draft?.contract) {
         try {

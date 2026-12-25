@@ -2,6 +2,9 @@
 
 import React from "react";
 import { createPortal } from "react-dom";
+import ContractPhotos from "@/components/ContractPhotos";
+import { markCalendarReturn } from "@/lib/calendarPlace";
+import { jobPhotos, type JobPhoto } from "@/lib/jobPhotos";
 import { money } from "@/lib/money";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
 import { DEFAULT_WORKSPACE_ID, fetchDraft, resolveWorkspaceId } from "@/lib/draftsStore";
@@ -72,6 +75,7 @@ function goBack() {
   try {
     const from = new URL(document.referrer);
     if (from.origin === window.location.origin && CACHED_PAGES.includes(from.pathname)) {
+      if (from.pathname === "/calendar") markCalendarReturn();
       window.location.replace(from.href);
       return;
     }
@@ -1491,6 +1495,7 @@ export default function EstimateContractPage() {
   const pageRef = React.useRef<HTMLElement | null>(null);
   const [portalReady, setPortalReady] = React.useState(false);
   const [embed, setEmbed] = React.useState(false);
+  const [photos, setPhotos] = React.useState<JobPhoto[]>([]);
   const [draftId, setDraftId] = React.useState<string>("");
 
   const setDataFromDraft = React.useCallback((id: string, draft: any) => {
@@ -1524,14 +1529,24 @@ export default function EstimateContractPage() {
     const local = snapshotMatchesDraftId(snap, id) ? snap : readDraftStore()?.[id];
     const localTs = local === snap ? Number.MAX_SAFE_INTEGER : draftTs(local);
     const localComplete = hasContractDetail(local);
-    if (localComplete && !isCancelled()) setDataFromDraft(id, local);
+    // Refreshes run often, so keep the same list unless it really changed.
+    const showPhotos = (...drafts: any[]) => {
+      const next = jobPhotos(...drafts);
+      setPhotos((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    };
+    if (localComplete && !isCancelled()) {
+      setDataFromDraft(id, local);
+      showPhotos(local);
+    }
 
     const remote = await fetchContractDraft(id).catch(() => null);
     if (isCancelled()) return true;
     if (remote && (!localComplete || (hasContractDetail(remote) && draftTs(remote) >= localTs))) {
       setDataFromDraft(id, remote);
+      showPhotos(remote, local);
       return hasContractDetail(remote);
     }
+    showPhotos(local, remote);
     return localComplete;
   }, [setDataFromDraft]);
 
@@ -2055,6 +2070,8 @@ export default function EstimateContractPage() {
           )
           : null)
         : null}
+
+      {portalReady && !embed && photos.length ? <ContractPhotos photos={photos} /> : null}
 
       <div className="printOuter">
         <div className="printPos">

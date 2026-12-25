@@ -33,3 +33,30 @@ export function saveQuotesPlace(patch: Partial<QuotesPlace>) {
 export function pageScroller(): Element | null {
   return document.body.scrollHeight > document.body.clientHeight + 1 ? document.body : document.scrollingElement;
 }
+
+// Runs align every frame while the page fills in, until it has had time to
+// settle or the user takes over. Returns a function that stops it.
+export function keepAligned(align: () => void, ms = 3000) {
+  const deadline = Date.now() + ms;
+  const takeOver = ["touchstart", "pointerdown", "wheel", "keydown"] as const;
+  let raf = 0;
+  const stop = () => {
+    window.cancelAnimationFrame(raf);
+    takeOver.forEach((type) => window.removeEventListener(type, stop, { capture: true }));
+  };
+  const tick = () => {
+    if (Date.now() >= deadline) return stop();
+    align();
+    raf = window.requestAnimationFrame(tick);
+  };
+  takeOver.forEach((type) => window.addEventListener(type, stop, { capture: true, passive: true }));
+  raf = window.requestAnimationFrame(tick);
+  return stop;
+}
+
+export function keepScrollTop(top: number) {
+  return keepAligned(() => {
+    const scroller = pageScroller();
+    if (scroller && Math.abs(scroller.scrollTop - top) > 1) scroller.scrollTop = top;
+  });
+}

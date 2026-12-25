@@ -1,0 +1,53 @@
+// Where the user was on the calendar when they opened a job.
+export type CalendarPlace = {
+  month: string;
+  day: string;
+  pageTop: number;
+  jobId: string;
+  // How far below the top of the day editor the job sat.
+  jobTop: number;
+};
+
+const PLACE_KEY = "vf_calendar_place_v1";
+const RETURN_KEY = "vf_calendar_return_v1";
+
+export function saveCalendarPlace(place: CalendarPlace) {
+  try {
+    window.sessionStorage.setItem(PLACE_KEY, JSON.stringify(place));
+    window.sessionStorage.removeItem(RETURN_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+// Called by the contract's Back button, which loads the calendar again.
+export function markCalendarReturn() {
+  try {
+    window.sessionStorage.setItem(RETURN_KEY, "1");
+  } catch {
+    // ignore
+  }
+}
+
+// Null unless the user is coming back from a job, so opening the calendar from
+// the menu starts on today.
+export function readCalendarReturn(): CalendarPlace | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    const wentBack = nav?.type === "back_forward" && new URL(nav.name).pathname === "/calendar";
+    if (!wentBack && !window.sessionStorage.getItem(RETURN_KEY)) return null;
+    return JSON.parse(window.sessionStorage.getItem(PLACE_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
+
+export function clearCalendarPlace() {
+  try {
+    window.sessionStorage.removeItem(PLACE_KEY);
+    window.sessionStorage.removeItem(RETURN_KEY);
+  } catch {
+    // ignore
+  }
+}
