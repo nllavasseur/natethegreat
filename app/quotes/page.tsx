@@ -20,6 +20,7 @@ import {
   DEFAULT_QUOTES_RANGE,
   QUOTES_RANGES,
   isInQuotesRange,
+  isPastEstimateAppointment,
   isWiderQuotesRange,
   rangeCutoffMs,
   readQuotesRange,
@@ -233,6 +234,23 @@ function readDraftStore(): Record<string, DraftEntry> {
   } catch {
     return {};
   }
+}
+
+// On 2026-12-24 a bulk clear of past appointments stamped old estimates as
+// updated at this moment. The remote dates were reset to each estimate's created
+// date; do the same for copies on this device so they don't outrank the remote.
+const BULK_CLEAR_START_MS = Date.parse("2026-12-24T19:00:21Z");
+const BULK_CLEAR_END_MS = Date.parse("2026-12-24T19:00:24Z");
+
+function withoutBulkClearDates(store: Record<string, DraftEntry>) {
+  return Object.fromEntries(
+    Object.entries(store).map(([id, d]) => {
+      const ts = Number(d?.updatedAt);
+      const affected =
+        d?.status === "estimate" && !d.scheduledAt && d.createdAt > 0 && ts >= BULK_CLEAR_START_MS && ts <= BULK_CLEAR_END_MS;
+      return [id, affected ? { ...d, updatedAt: d.createdAt } : d];
+    })
+  );
 }
 
  function writeDraftStore(store: Record<string, DraftEntry>) {
@@ -763,7 +781,7 @@ export default function QuotesPage() {
           const id = String((d as any)?.id || "");
           if (!id) return d;
           const cached = statusCache[id];
-          if (!cached || !cached.status) return d;
+          if (!cached || !cached.status || cached.status === d.status) return d;
           const ts = getTs(d);
           if (Number(cached.ts) > ts)
             return {
@@ -786,7 +804,7 @@ export default function QuotesPage() {
 
       // Parse the local draft store once per load and share it across the
       // early-seed path, the merge, and the latest-store patch below.
-      const localStore = readDraftStore();
+      const localStore = withoutBulkClearDates(readDraftStore());
 
       window.setTimeout(() => {
         if (cancelled) return;
@@ -1073,32 +1091,12 @@ export default function QuotesPage() {
 
       if (rangeChanged()) return;
 
-      // Auto-unschedule estimates whose scheduled day has already passed.
-      try {
-        const todayStart = new Date();
-        todayStart.setHours(0, 0, 0, 0);
-        const expiredIds: string[] = [];
-        scheduledPatched = (Array.isArray(scheduledPatched) ? scheduledPatched : []).map((d: any) => {
-          if (String(d?.status || "") !== "estimate") return d;
-          const s = String(d?.scheduledAt || "").trim();
-          if (!s) return d;
-          const ms = new Date(s).getTime();
-          if (!Number.isFinite(ms) || ms >= todayStart.getTime()) return d;
-          const id = String(d?.id || "");
-          // This writes to the remote draft, so never act on a local copy whose
-          // remote version was not loaded for the current range.
-          if (sinceMs != null && !remoteIds.has(id)) return d;
-          if (id) expiredIds.push(id);
-          return { ...d, scheduledAt: null, estimateAssignee: null, updatedAt: Date.now() };
-        });
-        for (const id of expiredIds) {
-          try {
-            setDraftScheduledAt(id, null);
-          } catch {
-          }
-        }
-      } catch {
-      }
+      // Show estimates whose scheduled day has passed as unscheduled. Never save
+      // this: any draft write restamps updated_at, which made months-old
+      // estimates count as recently updated.
+      scheduledPatched = scheduledPatched.map((d) =>
+        isPastEstimateAppointment(d) ? ({ ...d, scheduledAt: null, estimateAssignee: null } as any) : d
+      );
 
       // Never blank a populated list on a suspiciously empty merge — keep
       // the current data visible instead of flashing empty mid-interaction.

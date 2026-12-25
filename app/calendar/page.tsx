@@ -11,6 +11,7 @@ import {
   fetchCanonicalQuoteSummariesByIds,
   upsertCanonicalQuote
 } from "@/lib/canonicalStore";
+import { isPastEstimateAppointment } from "@/lib/quotesRange";
 import { getCalendarDraftsSession, setCalendarDraftsSession } from "@/lib/sessionDraftsCache";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 import { createPortal } from "react-dom";
@@ -2576,7 +2577,7 @@ export default function CalendarPage() {
     });
 
     const allScheduled = draftsPatched.map((d) => {
-      if ((d as any).calendarHidden) {
+      if ((d as any).calendarHidden || isPastEstimateAppointment(d)) {
         return {
           ...d,
           startDate: "",

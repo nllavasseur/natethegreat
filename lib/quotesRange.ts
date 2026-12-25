@@ -61,7 +61,14 @@ export function isInQuotesRange(draft: any, cutoffMs: number | null) {
   if (cutoffMs == null) return true;
   if (String(draft?.status ?? "").trim().toLowerCase() === "sold") return true;
   if (Number(draft?.updatedAt) >= cutoffMs || Number(draft?.createdAt) >= cutoffMs) return true;
+  return scheduledAtMs(draft) >= startOfToday().getTime();
+}
+
+function scheduledAtMs(draft: any) {
   const scheduled = String(draft?.scheduledAt ?? "").trim();
-  if (!scheduled) return false;
-  return Date.parse(scheduled.length === 10 ? `${scheduled}T12:00:00` : scheduled) >= startOfToday().getTime();
+  return Date.parse(scheduled.length === 10 ? `${scheduled}T12:00:00` : scheduled);
+}
+
+export function isPastEstimateAppointment(draft: any) {
+  return draft?.status === "estimate" && scheduledAtMs(draft) < startOfToday().getTime();
 }
