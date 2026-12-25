@@ -5,7 +5,7 @@ import NextImage from "next/image";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select } from "@/components/ui";
-import { IconRefresh } from "@/components/icons";
+import { IconChevronRight, IconPhoto, IconRefresh } from "@/components/icons";
 import { openInMaps } from "@/lib/maps";
 import { money } from "@/lib/money";
 import { searchMaterials } from "@/lib/search";
@@ -7620,9 +7620,9 @@ function EstimatesPageInner() {
   const canNavigate = String(projectAddress || "").trim().length > 0;
 
   return (
-    <div className="min-h-[100dvh] space-y-4 pb-[calc(env(safe-area-inset-bottom)+64px)]">
+    <div className="vf-sharp min-h-[100dvh] space-y-4 pb-[calc(env(safe-area-inset-bottom)+120px)]">
       {portalReady && photoViewerSrc ? createPortal(
-        <div className="fixed inset-0 z-[90] grid place-items-center p-3" data-no-swipe="true">
+        <div className="vf-sharp fixed inset-0 z-[90] grid place-items-center p-3" data-no-swipe="true">
           <div
             className="absolute inset-0 bg-[rgba(0,0,0,.78)]"
             onClick={() => setPhotoViewerSrc(null)}
@@ -7747,22 +7747,26 @@ function EstimatesPageInner() {
       <div className="flex items-center justify-between gap-3">
         <div>
           <div className="text-xl font-black tracking-tight">Estimate</div>
-          <div className="text-sm text-[var(--muted)]">Build the quote, generate a printable contract.</div>
+          <div className="text-[12px] text-[var(--muted)] capitalize">{selectedStyle?.name ? `${selectedStyle.name} · ` : ""}{totalLf.toFixed(0)} LF</div>
+        </div>
+        <div className="text-right">
+          <div className="text-xl font-black tracking-tight">{money(grandTotal)}</div>
+          <div className="text-[12px] text-[var(--muted)]">Total</div>
         </div>
       </div>
 
-      <GlassCard className="p-0">
+      <GlassCard className="p-0 overflow-hidden">
         <div className="p-4">
-          <div className="grid md:grid-cols-2 gap-3">
-            <div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2 md:col-span-1">
               <div className="text-[11px] text-[var(--muted)] mb-1">Estimate name</div>
               <Input value={estimateName} onChange={(e) => setEstimateName(e.target.value)} placeholder="Estimate name" />
             </div>
-            <div>
+            <div className="col-span-2 md:col-span-1">
               <div className="text-[11px] text-[var(--muted)] mb-1">Customer</div>
               <Input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Customer name" />
             </div>
-            <div>
+            <div className="col-span-2 md:col-span-1">
               <div className="text-[11px] text-[var(--muted)] mb-1">Address</div>
               <Input value={projectAddress} onChange={(e) => setProjectAddress(e.target.value)} placeholder="Project address" />
             </div>
@@ -7782,14 +7786,19 @@ function EstimatesPageInner() {
               <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" />
             </div>
 
-            <div className="md:col-span-2">
-              <div className="text-[11px] text-[var(--muted)] mb-1">Split with neighbors</div>
-              <div className="flex items-center gap-2">
+            <div className="col-span-2 border-t border-[rgba(255,255,255,.14)] pt-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-extrabold">Split with neighbors</div>
+                  {splitWithNeighborsEnabled ? (
+                    <div className="text-[11px] text-[var(--muted)]">Assign each segment to an individual party or mark it shared.</div>
+                  ) : null}
+                </div>
                 <SecondaryButton
                   type="button"
                   data-no-swipe="true"
                   aria-pressed={splitWithNeighborsEnabled}
-                  className={(splitWithNeighborsEnabled ? "!bg-[rgba(60,140,255,.24)] !border-[rgba(60,140,255,.70)] !text-[rgba(235,245,255,.98)] " : "") + "px-3 py-2"}
+                  className={(splitWithNeighborsEnabled ? "!bg-[rgba(60,140,255,.24)] !border-[rgba(60,140,255,.70)] !text-[rgba(235,245,255,.98)] " : "") + "shrink-0 w-16 px-3 py-2"}
                   onClick={() => {
                     const next = !splitWithNeighborsEnabled;
                     setSplitWithNeighborsEnabled(next);
@@ -7813,17 +7822,13 @@ function EstimatesPageInner() {
                     }
                   }}
                 >
-                  {splitWithNeighborsEnabled ? "Enabled" : "Disabled"}
+                  {splitWithNeighborsEnabled ? "On" : "Off"}
                 </SecondaryButton>
-
-                {splitWithNeighborsEnabled ? (
-                  <div className="text-[11px] text-[var(--muted)]">Assign each segment to an individual party or mark it shared.</div>
-                ) : null}
               </div>
             </div>
 
             {splitWithNeighborsEnabled ? (
-              <div className="md:col-span-2 rounded-2xl border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] p-3">
+              <div className="col-span-2 rounded-2xl border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] p-3">
                 <div className="text-[11px] text-[var(--muted)] mb-2">Parties</div>
                 <div className="grid gap-2">
                   {(parties.length ? parties : [{ id: makeId("party"), name: String(customerName || "") }]).map((p, idx) => (
@@ -7933,9 +7938,33 @@ function EstimatesPageInner() {
 
       <SectionTitle title="Project photo" />
       <GlassCard className="p-4">
-        <div className="grid md:grid-cols-12 gap-3">
-          <div className="md:col-span-5">
-            <div className="text-[11px] text-[var(--muted)] mb-2">Upload</div>
+        {projectPhotoUrl || projectPhotoDataUrl ? (
+          <button
+            type="button"
+            data-no-swipe="true"
+            onClick={() => setPhotoViewerSrc(String(projectPhotoUrl || projectPhotoDataUrl || ""))}
+            className="block w-full rounded-xl overflow-hidden border border-[rgba(255,255,255,.18)]"
+          >
+            <img
+              src={String(projectPhotoUrl || projectPhotoDataUrl || "")}
+              alt="Project photo"
+              className="w-full h-[220px] object-cover"
+            />
+          </button>
+        ) : null}
+
+        <div className={projectPhotoUrl || projectPhotoDataUrl ? "mt-3 grid grid-cols-2 gap-2" : ""}>
+          <label
+            data-no-swipe="true"
+            className={
+              "flex items-center justify-center gap-2 rounded-xl border text-sm font-extrabold cursor-pointer focus-within:ring-2 focus-within:ring-[rgba(255,255,255,.55)] " +
+              (projectPhotoUrl || projectPhotoDataUrl
+                ? "px-4 py-2 border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)]"
+                : "h-24 border-dashed border-[rgba(255,255,255,.32)] bg-[rgba(0,0,0,.12)]")
+            }
+          >
+            <IconPhoto className="w-5 h-5" />
+            {projectPhotoUrl || projectPhotoDataUrl ? "Replace" : "Add project photo"}
             <input
               type="file"
               accept="image/*"
@@ -7951,72 +7980,39 @@ function EstimatesPageInner() {
                   });
                 }
               }}
-              className="block w-full text-sm text-[rgba(255,255,255,.85)] file:mr-3 file:rounded-xl file:border file:border-[rgba(255,255,255,.16)] file:bg-[rgba(255,255,255,.10)] file:px-3 file:py-2 file:text-sm file:font-extrabold file:text-white"
+              className="sr-only"
             />
+          </label>
+          {projectPhotoUrl || projectPhotoDataUrl ? (
+            <SecondaryButton
+              onClick={() => {
+                setProjectPhoto(null);
+                setProjectPhotoDataUrl(null);
+                setProjectPhotoUrl(null);
+                setProjectPhotoPath(null);
+              }}
+              data-no-swipe="true"
+            >
+              Remove
+            </SecondaryButton>
+          ) : null}
+        </div>
+      </GlassCard>
 
-            <div className="mt-2">
-              <SecondaryButton
-                onClick={() => {
-                  setProjectPhoto(null);
-                  setProjectPhotoDataUrl(null);
-                  setProjectPhotoUrl(null);
-                  setProjectPhotoPath(null);
-                }}
-                disabled={!projectPhoto && !projectPhotoUrl && !projectPhotoDataUrl}
-                data-no-swipe="true"
-                className="w-full"
-              >
-                Clear photo
-              </SecondaryButton>
-            </div>
+      <SectionTitle
+        title="Fence segments"
+        right={<PrimaryButton onClick={addSegment} className="px-3 py-2 text-[12px]">Add segment</PrimaryButton>}
+      />
+      <GlassCard className="p-3">
+        {segments.length ? (
+          <div className="grid grid-cols-12 gap-2 px-2 text-[11px] text-[var(--muted)]">
+            <div className="col-span-3">Segment</div>
+            <div className="col-span-2">Feet</div>
+            <div className="col-span-5">Options</div>
           </div>
-
-          <div className="md:col-span-7">
-            <div className="text-[11px] text-[var(--muted)] mb-1">Photo</div>
-            <div className="rounded-2xl border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] overflow-hidden">
-              {projectPhotoUrl || projectPhotoDataUrl ? (
-                <button
-                  type="button"
-                  data-no-swipe="true"
-                  onClick={() => setPhotoViewerSrc(String(projectPhotoUrl || projectPhotoDataUrl || ""))}
-                  className="block w-full text-left"
-                >
-                  <img
-                    src={String(projectPhotoUrl || projectPhotoDataUrl || "")}
-                    alt="Project photo"
-                    className="w-full h-[260px] object-cover"
-                  />
-                </button>
-              ) : (
-                <div className="h-[260px] flex items-center justify-center text-sm text-[var(--muted)]">
-                  Drop in a photo to save with this customer
-                </div>
-              )}
-            </div>
-
-            <div className="mt-2 grid grid-cols-1 gap-2">
-              <SecondaryButton
-                onClick={() => {
-                  const src = projectPhotoUrl || projectPhotoDataUrl;
-                  if (!src) return;
-                  setPhotoViewerSrc(src);
-                }}
-                disabled={!projectPhotoUrl && !projectPhotoDataUrl}
-                data-no-swipe="true"
-              >
-                View photo
-              </SecondaryButton>
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-4">
-          <SecondaryButton onClick={addSegment} className="w-full">Add segment</SecondaryButton>
-        </div>
-
-        <div className="mt-4">
-          <div className="text-[11px] text-[var(--muted)]">Segments</div>
-        </div>
+        ) : (
+          <div className="py-2 text-center text-sm text-[var(--muted)]">Add a segment for each run of fence.</div>
+        )}
 
         <div className="mt-2 grid gap-2">
           {segments.map((seg) => (
@@ -8048,9 +8044,8 @@ function EstimatesPageInner() {
               })()}
             >
               <div className="grid grid-cols-12 gap-2 items-end">
-                <div className="col-span-4">
-                  <div className="text-[11px] text-[var(--muted)] mb-1">Segment</div>
-                  <Select value={seg.label} onChange={(e) => patchSegment(seg.id, { label: e.target.value })}>
+                <div className="col-span-3">
+                  <Select aria-label="Segment" className="!px-2" value={seg.label} onChange={(e) => patchSegment(seg.id, { label: e.target.value })}>
                     {segmentOptions().map((opt) => (
                       <option key={opt} value={opt}>
                         {opt}
@@ -8059,9 +8054,9 @@ function EstimatesPageInner() {
                   </Select>
                 </div>
 
-                <div className="col-span-3">
-                  <div className="text-[11px] text-[var(--muted)] mb-1">Length (ft)</div>
+                <div className="col-span-2">
                   <Input
+                    aria-label="Length in feet"
                     type="tel"
                     inputMode="decimal"
                     maxLength={3}
@@ -8075,11 +8070,11 @@ function EstimatesPageInner() {
                       const raw = String((e.target as HTMLInputElement).value ?? "").trim();
                       if (raw === "") patchSegment(seg.id, { length: 0 });
                     }}
-                    className="text-center"
+                    className="text-center !px-1"
                   />
                 </div>
 
-                <div className="col-span-3 flex gap-2">
+                <div className="col-span-5 flex gap-2">
                   <SecondaryButton
                     type="button"
                     data-no-swipe="true"
@@ -8125,14 +8120,14 @@ function EstimatesPageInner() {
                       return undefined;
                     })()}
                     className={
-                      "w-full min-w-0 px-2 py-2 text-[14px] leading-none transition-none active:bg-[rgba(31,200,120,.22)] active:border-[rgba(31,200,120,.40)]"
+                      "w-full min-w-0 h-[42px] px-0.5 py-0 text-[11px] whitespace-nowrap leading-none transition-none active:bg-[rgba(31,200,120,.22)] active:border-[rgba(31,200,120,.40)]"
                     }
                   >
                     {(() => {
                       const cur = (seg as any).gateType as ("none" | "walk" | "double" | undefined);
                       const legacy = Boolean((seg as any).gate);
                       const effective: "none" | "walk" | "double" = cur ?? (legacy ? "walk" : "none");
-                      return effective === "walk" ? "🚪 W" : effective === "double" ? "🚪 D" : "🚪";
+                      return effective === "walk" ? "Walk" : effective === "double" ? "Double" : "Gate";
                     })()}
                   </SecondaryButton>
                   <SecondaryButton
@@ -8152,15 +8147,15 @@ function EstimatesPageInner() {
                         : undefined
                     }
                     className={
-                      "w-full min-w-0 px-2 py-2 text-[14px] leading-none transition-none active:bg-[rgba(255,214,10,.34)] active:border-[rgba(255,214,10,.65)]"
+                      "w-full min-w-0 h-[42px] px-0.5 py-0 text-[11px] whitespace-nowrap leading-none transition-none active:bg-[rgba(255,214,10,.34)] active:border-[rgba(255,214,10,.65)]"
                     }
                   >
-                    🗑
+                    Tear out
                   </SecondaryButton>
                 </div>
 
                 <div className="col-span-2">
-                  <SecondaryButton onClick={() => deleteSegment(seg.id)} className="w-full px-2 py-2 text-[12px]">
+                  <SecondaryButton onClick={() => deleteSegment(seg.id)} className="w-full h-[42px] px-2 py-0 text-[12px]" aria-label="Delete segment">
                     ✕
                   </SecondaryButton>
                 </div>
@@ -8252,7 +8247,7 @@ function EstimatesPageInner() {
           ))}
 
       {measureOpen ? (
-        <div className="fixed inset-0 z-[60] grid place-items-center p-4" data-no-swipe="true">
+        <div className="vf-sharp fixed inset-0 z-[60] grid place-items-center p-4" data-no-swipe="true">
           <div className="absolute inset-0 bg-[rgba(0,0,0,.55)]" onClick={() => setMeasureOpen(false)} />
           <div className="relative w-full max-w-[980px]">
             <GlassCard className="p-4 max-h-[90dvh] overflow-y-auto">
@@ -8420,16 +8415,16 @@ function EstimatesPageInner() {
             {s.key === "additional" && rows.length === 0 ? (
               <div className="flex items-center justify-between mb-2 mt-4">
                 <h2 className="text-sm font-extrabold tracking-tight">{s.label}</h2>
-                <PrimaryButton onClick={() => addItem(s.key)}>Add</PrimaryButton>
+                <PrimaryButton onClick={() => addItem(s.key)} className="px-3 py-2 text-[12px]">Add service</PrimaryButton>
               </div>
             ) : (
               <SectionTitle
                 title={s.label}
                 right={
                   s.key === "materials" || s.key === "labor"
-                    ? null
+                    ? <span className="text-[12px] text-[var(--muted)]">{totalLf.toFixed(0)} LF</span>
                     : s.key === "additional"
-                      ? <PrimaryButton onClick={() => addItem(s.key)}>Add</PrimaryButton>
+                      ? <PrimaryButton onClick={() => addItem(s.key)} className="px-3 py-2 text-[12px]">Add service</PrimaryButton>
                       : <SecondaryButton onClick={() => addItem(s.key)}>Add</SecondaryButton>
                 }
               />
@@ -8447,12 +8442,12 @@ function EstimatesPageInner() {
                               key={c.id}
                               className={
                                 "rounded-2xl border p-2 bg-[rgba(255,255,255,.05)] " +
-                                (c.id === activeComboCardId
+                                (c.id === activeComboCardId && comboCards.length > 1
                                   ? ""
                                   : "border-[rgba(255,255,255,.12)]")
                               }
                               style={(() => {
-                                if (c.id !== activeComboCardId) return undefined;
+                                if (c.id !== activeComboCardId || comboCards.length <= 1) return undefined;
                                 if (Boolean((c as any).shared)) return { borderColor: "rgba(255,214,10,.55)", backgroundColor: "rgba(255,214,10,.08)" };
                                 const accent = comboCardAccent(idx);
                                 if (!accent) return { borderColor: "rgba(255,214,10,.55)", backgroundColor: "rgba(255,214,10,.08)" };
@@ -8468,7 +8463,7 @@ function EstimatesPageInner() {
                                 >
                                   <div className="text-sm font-black">{`Card ${idx + 1}`}</div>
                                   <div className="text-[11px] text-[var(--muted)] truncate">
-                                    {String(c.fenceType || "").toUpperCase()}
+                                    <span className="capitalize">{String(c.fenceType || "")}</span>
                                     {c.selectedStyle?.name ? ` · ${c.selectedStyle.name}` : ""}
                                   </div>
                                 </button>
@@ -8560,7 +8555,7 @@ function EstimatesPageInner() {
                               ) : null}
                             </div>
                           ))}
-                          <PrimaryButton
+                          <SecondaryButton
                             data-no-swipe="true"
                             onClick={() => {
                               const id =
@@ -8584,11 +8579,11 @@ function EstimatesPageInner() {
                             }}
                             className="px-3 py-2 text-[12px]"
                           >
-                            Combo
-                          </PrimaryButton>
+                            Add combo card
+                          </SecondaryButton>
                         </div>
 
-                        <div className="mt-2 text-[11px] text-[var(--muted)]">Use Combo to add a second tile, then assign segments to each card below.</div>
+                        <div className="mt-2 text-[11px] text-[var(--muted)]">Mixing fence styles? Add a combo card, then assign segments to each card.</div>
                       </div>
 
                       <div className="rounded-2xl border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] p-3">
@@ -8615,19 +8610,16 @@ function EstimatesPageInner() {
                           onClick={() => setStylePickerIdx(true)}
                           className="w-full text-left rounded-xl px-3 py-2 text-[16px] md:text-sm bg-[rgba(255,255,255,.08)] border border-[rgba(255,255,255,.14)] outline-none focus:ring-2 focus:ring-[rgba(138,90,43,.55)]"
                         >
-                          <div className={selectedStyle ? "font-extrabold" : "text-[var(--muted)]"}>{selectedStyle?.name || "Style"}</div>
-                          <div className="mt-2">
-                            <div className="w-full h-36 rounded-xl overflow-hidden border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)]">
-                              {selectedStyle?.thumb ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={selectedStyle.thumb}
-                                  alt=""
-                                  className="h-full w-full object-cover object-center"
-                                />
-                              ) : null}
-                            </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={selectedStyle ? "font-extrabold capitalize" : "text-[var(--muted)]"}>{selectedStyle?.name || "Choose a style"}</span>
+                            <IconChevronRight className="w-4 h-4 shrink-0 text-[var(--muted)]" />
                           </div>
+                          {selectedStyle?.thumb ? (
+                            <div className="mt-2 w-full h-36 rounded-xl overflow-hidden border border-[rgba(255,255,255,.14)]">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={selectedStyle.thumb} alt="" className="h-full w-full object-cover object-center" />
+                            </div>
+                          ) : null}
                         </button>
 
                         <div className={"mt-2 flex items-center justify-between gap-2 flex-nowrap min-h-[36px] " + (!tapReady ? "pointer-events-none" : "")}
@@ -8650,8 +8642,8 @@ function EstimatesPageInner() {
                       </div>
 
                       {selectedStyle ? (
-                        <div className="rounded-2xl border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] p-3">
-                          <div className="text-[11px] font-extrabold text-[var(--muted)] mb-2">Takeoff</div>
+                        <div className="border-t border-[rgba(255,255,255,.14)] pt-3">
+                          <div className="text-sm font-black mb-2">Takeoff</div>
                           {totalLf <= 0 ? (
                             <div className="text-sm text-[var(--muted)]">
                               Add segment lengths to generate the material list.
@@ -8917,7 +8909,7 @@ function EstimatesPageInner() {
                                   {(Array.isArray(takeoffManualItems) ? takeoffManualItems : []).map((m, mi) => (
                                     <div
                                       key={String((m as any).id || mi)}
-                                      className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-2 py-2"
+                                      className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-3 py-3"
                                     >
                                       <div className="flex items-center justify-between gap-2">
                                         <div className="text-sm font-extrabold truncate min-w-0">{String((m as any).name || "")}</div>
@@ -8933,8 +8925,8 @@ function EstimatesPageInner() {
                                         </div>
                                       </div>
                                       <div className="mt-1 grid grid-cols-12 gap-2 items-end">
-                                        <div className="col-span-4">
-                                          <div className="text-[11px] text-[var(--muted)] mb-1">Qty</div>
+                                        <div className="col-span-6">
+                                          <div className="text-[11px] text-[var(--muted)] mb-1">{`Qty${(m as any).unit ? ` (${(m as any).unit})` : ""}`}</div>
                                           <Input
                                             type="text"
                                             inputMode="decimal"
@@ -8954,8 +8946,8 @@ function EstimatesPageInner() {
                                             }}
                                           />
                                         </div>
-                                        <div className="col-span-4">
-                                          <div className="text-[11px] text-[var(--muted)] mb-1">Unit Price</div>
+                                        <div className="col-span-6">
+                                          <div className="text-[11px] text-[var(--muted)] mb-1">Unit price</div>
                                           <Input
                                             type="text"
                                             inputMode="decimal"
@@ -8975,12 +8967,6 @@ function EstimatesPageInner() {
                                             }}
                                           />
                                         </div>
-                                        <div className="col-span-4">
-                                          <div className="text-[11px] text-[var(--muted)] mb-1">Total</div>
-                                          <div className="rounded-xl px-3 py-2 text-[16px] md:text-sm bg-[rgba(255,255,255,.06)] border border-[rgba(255,255,255,.12)] text-right font-black">
-                                            {money(Number((m as any).lineTotal) || 0)}
-                                          </div>
-                                        </div>
                                       </div>
                                     </div>
                                   ))}
@@ -8992,10 +8978,11 @@ function EstimatesPageInner() {
                                   {(Array.isArray(takeoffPerPanelAddonItems) ? takeoffPerPanelAddonItems : []).map((m, mi) => (
                                     <div
                                       key={String((m as any).id || `addon-${mi}`)}
-                                      className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-2 py-2"
+                                      className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-3 py-3"
                                       style={(() => {
                                         const idx = comboCards.findIndex((c) => c.id === activeComboCardId);
-                                        const isSharedCard = Boolean(comboCards[idx]?.shared);
+                                        if (comboCards.length <= 1) return undefined;
+                                    const isSharedCard = Boolean(comboCards[idx]?.shared);
                                         if (isSharedCard) return undefined;
                                         const accent = comboCardAccent(idx);
                                         if (!accent) return undefined;
@@ -9010,8 +8997,8 @@ function EstimatesPageInner() {
                                         <div className="text-sm font-black">{money(Number((m as any).lineTotal) || 0)}</div>
                                       </div>
                                       <div className="mt-1 grid grid-cols-12 gap-2 items-end">
-                                        <div className="col-span-4">
-                                          <div className="text-[11px] text-[var(--muted)] mb-1">Qty</div>
+                                        <div className="col-span-6">
+                                          <div className="text-[11px] text-[var(--muted)] mb-1">{`Qty${(m as any).unit ? ` (${(m as any).unit})` : ""}`}</div>
                                           <div className="grid gap-1">
                                             <div className="flex items-center gap-2">
                                               <div className="flex-1 min-w-0">
@@ -9065,7 +9052,7 @@ function EstimatesPageInner() {
                                                   <SecondaryButton
                                                     type="button"
                                                     data-no-swipe="true"
-                                                    className="px-2 py-2"
+                                                    className="px-3 py-3"
                                                     aria-label="Reset quantity"
                                                     title="Reset quantity"
                                                     onClick={() => {
@@ -9098,19 +9085,12 @@ function EstimatesPageInner() {
                                                 );
                                               })()}
                                             </div>
-                                            <div className="text-[11px] text-[var(--muted)]">{String((m as any).unit || "")}</div>
                                           </div>
                                         </div>
-                                        <div className="col-span-4">
-                                          <div className="text-[11px] text-[var(--muted)] mb-1">Unit Price</div>
+                                        <div className="col-span-6">
+                                          <div className="text-[11px] text-[var(--muted)] mb-1">Unit price</div>
                                           <div className="rounded-xl px-3 py-2 text-[16px] md:text-sm bg-[rgba(255,255,255,.06)] border border-[rgba(255,255,255,.12)] text-right font-black">
                                             {money(Number((m as any).unitPrice) || 0)}
-                                          </div>
-                                        </div>
-                                        <div className="col-span-4">
-                                          <div className="text-[11px] text-[var(--muted)] mb-1">Total</div>
-                                          <div className="rounded-xl px-3 py-2 text-[16px] md:text-sm bg-[rgba(255,255,255,.06)] border border-[rgba(255,255,255,.12)] text-right font-black">
-                                            {money(Number((m as any).lineTotal) || 0)}
                                           </div>
                                         </div>
                                       </div>
@@ -9122,7 +9102,7 @@ function EstimatesPageInner() {
                               {generatedMaterials.map((m) => (
                                 <div
                                   key={m.name}
-                                  className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-2 py-2"
+                                  className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-3 py-3"
                                   style={(() => {
                                     const feeNames = new Set(["Disposal", "Delivery", "Equipment Fees"]);
                                     const hasFenceBuilder = comboCards.some((c) => String((c as any)?.selectedStyle?.name || "").trim().toLowerCase() === "fence builder");
@@ -9132,6 +9112,7 @@ function EstimatesPageInner() {
                                     if (shared) return undefined;
                                     if (ids.length !== 1) return undefined;
                                     const idx = comboCards.findIndex((c) => c.id === ids[0]);
+                                    if (comboCards.length <= 1) return undefined;
                                     const isSharedCard = Boolean(comboCards[idx]?.shared);
                                     if (isSharedCard) return undefined;
                                     const accent = comboCardAccent(idx);
@@ -9147,8 +9128,8 @@ function EstimatesPageInner() {
                                     <div className="text-sm font-black">{money(m.lineTotal)}</div>
                                   </div>
                                   <div className="mt-1 grid grid-cols-12 gap-2 items-end">
-                                    <div className="col-span-4">
-                                      <div className="text-[11px] text-[var(--muted)] mb-1">Qty</div>
+                                    <div className="col-span-6">
+                                      <div className="text-[11px] text-[var(--muted)] mb-1">{`Qty${(m as any).unit ? ` (${(m as any).unit})` : ""}`}</div>
                                       <div className="grid gap-1">
                                         <div className="flex items-center gap-2">
                                           <div className="flex-1 min-w-0">
@@ -9212,7 +9193,7 @@ function EstimatesPageInner() {
                                               <SecondaryButton
                                                 type="button"
                                                 data-no-swipe="true"
-                                                className="px-2 py-2"
+                                                className="px-3 py-3"
                                                 aria-label="Reset quantity"
                                                 title="Reset quantity"
                                                 onClick={() => {
@@ -9245,11 +9226,10 @@ function EstimatesPageInner() {
                                             );
                                           })()}
                                         </div>
-                                        <div className="text-[11px] text-[var(--muted)]">{String(m.unit || "")}</div>
                                       </div>
                                     </div>
-                                    <div className="col-span-4">
-                                      <div className="text-[11px] text-[var(--muted)] mb-1">Unit Price</div>
+                                    <div className="col-span-6">
+                                      <div className="text-[11px] text-[var(--muted)] mb-1">Unit price</div>
                                       <Input
                                         type="tel"
                                         inputMode="decimal"
@@ -9301,12 +9281,6 @@ function EstimatesPageInner() {
                                         }}
                                       />
                                     </div>
-                                    <div className="col-span-4">
-                                      <div className="text-[11px] text-[var(--muted)] mb-1">Total</div>
-                                      <div className="rounded-xl px-3 py-2 text-[16px] md:text-sm bg-[rgba(255,255,255,.06)] border border-[rgba(255,255,255,.12)] text-right font-black">
-                                        {money(m.lineTotal)}
-                                      </div>
-                                    </div>
                                   </div>
                                 </div>
                               ))}
@@ -9338,10 +9312,10 @@ function EstimatesPageInner() {
                                 <div className="text-[11px] font-bold text-[rgba(31,200,120,.95)] px-1">{priceSheetSyncNote}</div>
                               ) : null}
 
-                              <div className="rounded-xl border border-[rgba(255,214,10,.35)] bg-[rgba(255,214,10,.10)] px-3 py-2">
+                              <div className="border-t border-[rgba(255,255,255,.30)] px-3 pt-3">
                                 <div className="flex items-center justify-between gap-2">
-                                  <div className="text-sm font-extrabold">Materials &amp; Expenses Total</div>
-                                  <div className="text-sm font-black">
+                                  <div className="text-sm font-extrabold">Materials &amp; expenses total</div>
+                                  <div className="text-base font-black">
                                     {money(takeoffMaterialsAndExpensesTotal)}
                                   </div>
                                 </div>
@@ -9355,37 +9329,25 @@ function EstimatesPageInner() {
 
                     </>
                   ) : s.key === "labor" ? (
-                    <div className="rounded-2xl border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] p-3">
-                      <div className="flex justify-end mb-2">
-                        <div className="text-[11px] text-[var(--muted)]">LF {totalLf.toFixed(0)}</div>
-                      </div>
+                    <div>
                       <div className="grid gap-2">
-                        <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] p-3">
-                          <div className="grid md:grid-cols-12 gap-2 items-end">
-                            <div className="md:col-span-5">
-                              <div className="text-[11px] text-[var(--muted)] mb-1">Fence removal ($6/LF)</div>
-                              <div className="text-[11px] text-[var(--muted)]">Tap 🗑 on segments to include them.</div>
+                        <div className="flex items-center justify-between gap-3 px-3 py-2">
+                          <div>
+                            <div className="text-sm font-extrabold">Fence removal</div>
+                            <div className="text-[11px] text-[var(--muted)]">
+                              {removalLf > 0 ? `${removalLf.toFixed(0)} LF at $5/LF` : "$5/LF. Tap Tear out on a segment to include it."}
                             </div>
-                            <div className="md:col-span-4">
-                              <div className="text-[11px] text-[var(--muted)] mb-1">Removal total</div>
-                              <div className="rounded-xl px-3 py-2 text-[16px] md:text-sm bg-[rgba(255,255,255,.06)] border border-[rgba(255,255,255,.12)] text-right font-black">
-                                {money(removalTotal)}
-                              </div>
-                              <div className="mt-1 text-[11px] text-[var(--muted)]">Removal LF {removalLf.toFixed(0)}</div>
-                            </div>
-                            <div className="md:col-span-3" />
                           </div>
+                          <div className="text-sm font-black">{money(removalTotal)}</div>
                         </div>
 
                         <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] p-3">
                           <div className="grid md:grid-cols-12 gap-2">
-                            <div className="md:col-span-5">
-                              <div className="text-[11px] text-[var(--muted)] mb-1">Item</div>
-                              <div className="rounded-xl px-3 py-2 text-[16px] md:text-sm bg-[rgba(255,255,255,.06)] border border-[rgba(255,255,255,.12)] font-extrabold">
-                                Days labor
-                              </div>
+                            <div className="md:col-span-12 flex items-center justify-between gap-3">
+                              <div className="text-sm font-extrabold">Days labor</div>
+                              <div className="text-sm font-black">{money(laborDaysTotal)}</div>
                             </div>
-                            <div className="md:col-span-4">
+                            <div className="md:col-span-12">
                               <div className="text-[11px] text-[var(--muted)] mb-1">Days</div>
                               <Select value={String(laborDays)} onChange={(e) => setLaborDays(Number(e.target.value))}>
                                 {Array.from({ length: 41 }).map((_, i) => {
@@ -9435,29 +9397,24 @@ function EstimatesPageInner() {
                                 </div>
                               </div>
                             </div>
-                            <div className="md:col-span-3">
-                              <div className="text-[11px] text-[var(--muted)] mb-1">Total</div>
-                              <div className="rounded-xl px-3 py-2 text-[16px] md:text-sm bg-[rgba(255,255,255,.06)] border border-[rgba(255,255,255,.12)] text-right font-black">
-                                {money(laborDaysTotal)}
-                              </div>
-                            </div>
                           </div>
                         </div>
 
-                        <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] p-3">
+                        <div>
                           <SecondaryButton
+                            aria-pressed={toughDigEnabled}
                             onClick={() => setToughDigEnabled((v) => !v)}
                             data-no-swipe="true"
                             className={
                               (toughDigEnabled
                                 ? "!bg-[rgba(255,214,10,.34)] !border-[rgba(255,214,10,.65)] hover:!bg-[rgba(255,214,10,.34)] "
                                 : "") +
-                              "w-full px-3 py-2 text-[12px] transition-none active:bg-[rgba(255,214,10,.34)] active:border-[rgba(255,214,10,.65)]"
+                              "w-full flex items-center justify-between gap-3 px-3 py-3 text-sm transition-none active:bg-[rgba(255,214,10,.34)] active:border-[rgba(255,214,10,.65)]"
                             }
                           >
-                            Tough dig (adds 5%)
+                            <span>Tough dig (adds 5%)</span>
+                            <span>{money(toughDigItem.lineTotal)}</span>
                           </SecondaryButton>
-                          <div className="mt-1 text-[11px] text-[var(--muted)]">{money(toughDigItem.lineTotal)}</div>
 
                           {splitWithNeighborsEnabled && toughDigEnabled ? (() => {
                             const idx = items.findIndex((it) => String((it as any)?.section || "") === "labor" && String((it as any)?.name || "") === "Tough dig (5%)");
@@ -9553,20 +9510,21 @@ function EstimatesPageInner() {
                           })() : null}
                         </div>
 
-                        <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] p-3">
+                        <div>
                           <SecondaryButton
+                            aria-pressed={gradeEnabled}
                             onClick={() => setGradeEnabled((v) => !v)}
                             data-no-swipe="true"
                             className={
                               (gradeEnabled
                                 ? "!bg-[rgba(255,214,10,.34)] !border-[rgba(255,214,10,.65)] hover:!bg-[rgba(255,214,10,.34)] "
                                 : "") +
-                              "w-full px-3 py-2 text-[12px] transition-none active:bg-[rgba(255,214,10,.34)] active:border-[rgba(255,214,10,.65)]"
+                              "w-full flex items-center justify-between gap-3 px-3 py-3 text-sm transition-none active:bg-[rgba(255,214,10,.34)] active:border-[rgba(255,214,10,.65)]"
                             }
                           >
-                            Steep grade (adds 5%)
+                            <span>Steep grade (adds 5%)</span>
+                            <span>{money(gradeSurchargeItem.lineTotal)}</span>
                           </SecondaryButton>
-                          <div className="mt-1 text-[11px] text-[var(--muted)]">{money(gradeSurchargeItem.lineTotal)}</div>
 
                           {splitWithNeighborsEnabled && gradeEnabled ? (() => {
                             const idx = items.findIndex((it) => String((it as any)?.section || "") === "labor" && String((it as any)?.name || "") === "Steep grade (5%)");
@@ -10175,11 +10133,11 @@ function EstimatesPageInner() {
 
       <SectionTitle title="Notes" />
       <GlassCard className="p-4">
-        <div className="text-[11px] text-[var(--muted)] mb-1">Notes</div>
         <textarea
+          aria-label="Notes"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder=""
+          placeholder="Gate codes, access, special requests"
           className={
             "w-full min-h-[120px] rounded-xl px-3 py-2 text-[16px] md:text-sm " +
             "bg-[rgba(255,255,255,.08)] border border-[rgba(255,255,255,.14)] " +
@@ -10188,7 +10146,7 @@ function EstimatesPageInner() {
         />
 
         <div className="mt-3 flex items-center justify-between gap-3">
-          <div className="text-[11px] text-[var(--muted)]">Pre-install photos</div>
+          <div className="text-sm font-extrabold">Pre-install photos</div>
           <SecondaryButton
             data-no-swipe="true"
             onClick={() => {
@@ -10325,7 +10283,7 @@ function EstimatesPageInner() {
       </GlassCard>
 
       {portalReady && notePhotoIdx != null && preInstallPhotos[notePhotoIdx] ? createPortal(
-        <div className="fixed inset-0 z-[70] grid place-items-center p-4" data-no-swipe="true">
+        <div className="vf-sharp fixed inset-0 z-[70] grid place-items-center p-4" data-no-swipe="true">
           <div
             className="absolute inset-0 bg-[rgba(0,0,0,.45)]"
             onClick={() => setNotePhotoIdx(null)}
@@ -10379,7 +10337,7 @@ function EstimatesPageInner() {
 
       {portalReady && stylePickerIdx
         ? createPortal(
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" data-no-swipe="true">
+          <div className="vf-sharp fixed inset-0 z-[60] flex items-center justify-center p-4" data-no-swipe="true">
             <div
               className="absolute inset-0 bg-[rgba(0,0,0,.45)]"
               onClick={() => setStylePickerIdx(false)}
@@ -10504,7 +10462,7 @@ function EstimatesPageInner() {
 
                 {portalReady && stylePreview
                   ? createPortal(
-                    <div className="fixed inset-0 z-[70]" data-no-swipe="true">
+                    <div className="vf-sharp fixed inset-0 z-[70]" data-no-swipe="true">
                       <div
                         className="absolute inset-0 z-[70] bg-[rgba(0,0,0,.75)]"
                         onClick={() => setStylePreview(null)}
@@ -10624,7 +10582,7 @@ function EstimatesPageInner() {
 
       {portalReady && materialsDetailsOpen
         ? createPortal(
-          <div className="fixed inset-0 z-[60] grid place-items-center p-4" data-no-swipe="true">
+          <div className="vf-sharp fixed inset-0 z-[60] grid place-items-center p-4" data-no-swipe="true">
             <div
               className="absolute inset-0 bg-[rgba(0,0,0,.45)]"
               onClick={() => setMaterialsDetailsOpen(false)}
@@ -10656,7 +10614,7 @@ function EstimatesPageInner() {
                 <div className="max-h-[80dvh] overflow-y-auto">
                 <div className="mt-3 grid grid-cols-1 lg:grid-cols-2 gap-3">
                   {(selectedFenceType === "wood" || selectedFenceType === "aluminum") ? (
-                    <div className="lg:col-span-2 rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                    <div className="lg:col-span-2 rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                       <div className="text-[11px] text-[var(--muted)] mb-2">Concrete mix</div>
                       <div className="grid grid-cols-2 gap-2">
                         <button
@@ -10690,7 +10648,7 @@ function EstimatesPageInner() {
                   ) : null}
                   {selectedFenceType === "wood" && String(selectedStyle?.name || "").trim().toLowerCase() === "fence builder" ? (
                     <>
-                      <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                      <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                         <div className="text-[11px] text-[var(--muted)] mb-2">Posts + Layout</div>
 
                         {(() => {
@@ -10826,7 +10784,7 @@ function EstimatesPageInner() {
                         })()}
                       </div>
 
-                      <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                      <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                         <div className="text-[11px] text-[var(--muted)] mb-2">Fence Builder</div>
 
                         {(() => {
@@ -11234,7 +11192,7 @@ function EstimatesPageInner() {
                       </div>
                     </>
                   ) : selectedFenceType === "aluminum" ? (
-                  <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                  <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                     <div className="text-[11px] text-[var(--muted)] mb-2">Aluminum details</div>
 
                       <div className="grid grid-cols-2 gap-3">
@@ -11773,7 +11731,7 @@ function EstimatesPageInner() {
                       </div>
                     </div>
                   ) : selectedFenceType === "vinyl" ? (
-                    <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                    <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                       <div className="text-[11px] text-[var(--muted)] mb-2">Vinyl details</div>
 
                       <div className="grid grid-cols-2 gap-3">
@@ -11870,7 +11828,7 @@ function EstimatesPageInner() {
                         {selectedStyle ? `${selectedStyle.name}` : "Select a style"}
                       </div>
 
-                      <div className="mt-3 rounded-xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-2">
+                      <div className="mt-3 rounded-xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-2">
                         <div className="text-[11px] text-[var(--muted)] mb-2">Hardware</div>
                         <div className="grid gap-2">
                           {[
@@ -12029,7 +11987,7 @@ function EstimatesPageInner() {
                   ) : null}
 
                   {selectedStyleKind === "wood_four_rail_poplar" ? (
-                    <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                    <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                       <div className="text-[11px] text-[var(--muted)] mb-2">Four rail poplar</div>
 
                       <div>
@@ -12098,7 +12056,7 @@ function EstimatesPageInner() {
                   ) : null}
 
                   {selectedStyleKind === "wood_4_rail_wire_mesh" ? (
-                    <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                    <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                       <div className="text-[11px] text-[var(--muted)] mb-2">4 rail wire mesh</div>
 
                       <div>
@@ -12172,7 +12130,7 @@ function EstimatesPageInner() {
                     .replaceAll("/", ":")
                     .replaceAll("-", " ")
                     .replace(/\s+/g, " ") === "5:4 2 rail mesh" ? (
-                      <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                      <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                         <div className="text-[11px] text-[var(--muted)] mb-2">5:4 2 rail mesh</div>
 
                         <div className="grid grid-cols-2 gap-3">
@@ -12227,7 +12185,7 @@ function EstimatesPageInner() {
                     .replaceAll("/", ":")
                     .replaceAll("-", " ")
                     .replace(/\s+/g, " ") !== "5:4 2 rail mesh" ? (
-                      <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                      <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                         <div className="text-[11px] text-[var(--muted)] mb-2">Wire mesh</div>
 
                         <div className="grid grid-cols-2 gap-3">
@@ -12338,7 +12296,7 @@ function EstimatesPageInner() {
 
                   {selectedFenceType === "wood" ? (
                     <>
-                      <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3 lg:col-span-2">
+                      <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3 lg:col-span-2">
                         <div className="flex items-center justify-between gap-2">
                           <div className="text-[11px] text-[var(--muted)] mb-2">Per-panel add-ons</div>
                           <SecondaryButton
@@ -12597,7 +12555,7 @@ function EstimatesPageInner() {
                       </div>
 
                       {useHorizontalCedarTakeoff || selectedStyleKind === "wood_scalloped" || selectedStyleKind === "wood_standard" ? (
-                        <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.58)] p-3">
+                        <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                           <div className="text-[11px] text-[var(--muted)] mb-2">Height</div>
                           <Select
                             value={String(
@@ -12643,7 +12601,7 @@ function EstimatesPageInner() {
                       {selectedFenceType === "wood" &&
                       String(selectedStyle?.name || "").trim().toLowerCase() !== "fence builder" &&
                       selectedStyleKind !== "wood_split_rail" ? (
-                        <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                        <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                           <div className="text-[11px] text-[var(--muted)] mb-2">Wood material set</div>
                           <div>
                             <div className="text-[11px] text-[var(--muted)] mb-1">Material set</div>
@@ -12685,7 +12643,7 @@ function EstimatesPageInner() {
                       ) : null}
 
                       {String(selectedStyle?.name || "").trim().toLowerCase() !== "fence builder" && selectedStyleKind !== "wood_split_rail" ? (
-                      <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                      <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                         <div className="text-[11px] text-[var(--muted)] mb-2">Posts</div>
                         <div className="grid grid-cols-3 gap-3">
                         <div>
@@ -12742,8 +12700,7 @@ function EstimatesPageInner() {
                       <div className="mt-3">
                         <div className="text-[11px] text-[var(--muted)] mb-2">Extra posts</div>
                         <div className="grid grid-cols-2 gap-3 items-end">
-                          <div className="flex items-center justify-between">
-                            <div className="text-sm font-extrabold">Extra posts</div>
+                          <div>
                             <div className="flex items-center gap-2">
                               <PrimaryButton
                                 type="button"
@@ -12784,7 +12741,7 @@ function EstimatesPageInner() {
                       {selectedFenceType === "wood" && String(selectedStyle?.name || "").trim().toLowerCase() !== "fence builder" ? (
                         <>
                           {useHorizontalCedarTakeoff ? (
-                            <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                            <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                               <div className="text-[11px] text-[var(--muted)] mb-2">Rails & board profile</div>
                               <div className="grid grid-cols-2 gap-3">
                                 <div>
@@ -12842,7 +12799,7 @@ function EstimatesPageInner() {
                               </div>
                             </div>
                           ) : selectedStyleKind === "wood_split_rail" ? null : (
-                            <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                            <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                               <div className="text-[11px] text-[var(--muted)] mb-2">Rails & pickets</div>
                               <div className="grid grid-cols-2 gap-3">
                                 <div>
@@ -12952,7 +12909,7 @@ function EstimatesPageInner() {
                             selectedStyleKind === "wood_picture_framed_lattice" ||
                             selectedStyleKind === "wood_board_on_board_fence"
                           ) ? (
-                            <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                            <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                               <div className="text-[11px] text-[var(--muted)] mb-2">Trim</div>
 
                               <div className="grid grid-cols-2 gap-3">
@@ -13010,7 +12967,7 @@ function EstimatesPageInner() {
                           ) : null}
 
                           {useHorizontalCedarTakeoff ? (
-                            <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3 lg:col-span-2">
+                            <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3 lg:col-span-2">
                               <div className="grid grid-cols-3 gap-2">
                                 <div>
                                   <div className="text-[11px] text-[var(--muted)] mb-1">Verticals</div>
@@ -13075,7 +13032,7 @@ function EstimatesPageInner() {
                       ) : null}
 
                       {selectedFenceType === "wood" && selectedStyleKind === "wood_split_rail" ? (
-                        <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                        <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                           <div className="text-[11px] text-[var(--muted)] mb-1">Split rail material</div>
                           <Select
                             value={materialsDetails.splitRailMaterial}
@@ -13091,7 +13048,7 @@ function EstimatesPageInner() {
                   ) : null}
 
                   {selectedFenceType === "aluminum" ? (
-                    <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                    <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                       <div className="text-[11px] text-[var(--muted)] mb-2">Hardware</div>
                       <div>
                         <div className="text-[11px] text-[var(--muted)] mb-1">Rail end bracket packs (3 per pack @ $4.50 ea)</div>
@@ -13137,7 +13094,7 @@ function EstimatesPageInner() {
                   String(selectedStyle?.name || "").trim().toLowerCase() !== "fence builder" &&
                   selectedStyleKind !== "wood_wire_mesh" &&
                   selectedStyleKind !== "wood_split_rail" ? (
-                    <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3 lg:col-span-2">
+                    <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3 lg:col-span-2">
                       <div className="text-[11px] text-[var(--muted)] mb-2">Caps & arbor</div>
                       <div className="grid grid-cols-3 gap-3">
                         <div>
@@ -13234,7 +13191,7 @@ function EstimatesPageInner() {
                   ) : null}
 
                   {selectedStyleKind === "wood_split_rail" ? (
-                    <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                    <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                       <div className="text-[11px] text-[var(--muted)] mb-2">Split rail details</div>
 
                       <div className="grid grid-cols-2 gap-3">
@@ -13361,7 +13318,7 @@ function EstimatesPageInner() {
                   ) : null}
 
                   {selectedFenceType === "wood" && String(selectedStyle?.name || "").trim().toLowerCase() !== "fence builder" ? (
-                    <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.72)] p-3">
+                    <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                       <div className="text-[11px] text-[var(--muted)] mb-2">Hardware</div>
                       <div>
                         <div className="text-[11px] text-[var(--muted)] mb-1">Heavy duty double gate flip latch ($30.98)</div>
@@ -13471,7 +13428,7 @@ function EstimatesPageInner() {
                   ) : null}
 
                   {selectedStyleKind === "wood_shadowbox" ? (
-                    <div className="rounded-2xl border border-[rgba(183,119,41,.62)] bg-[rgba(138,90,43,.58)] p-3">
+                    <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                       <div className="text-[11px] text-[var(--muted)] mb-2">Shadowbox details</div>
                       <div>
                         <div className="text-[11px] text-[var(--muted)] mb-1">1x4 material</div>
@@ -13505,7 +13462,7 @@ function EstimatesPageInner() {
       <SectionTitle title="Totals" />
       <GlassCard className="p-4">
         <div className="flex items-baseline justify-between gap-3 pb-2 mb-2 border-b border-[rgba(255,255,255,.12)]">
-          <div className={"text-sm font-extrabold truncate " + (selectedStyle?.name ? "" : "text-[var(--muted)]")}>{selectedStyle?.name ?? "Fence style"}</div>
+          <div className={"text-sm font-extrabold truncate capitalize " + (selectedStyle?.name ? "" : "text-[var(--muted)]")}>{selectedStyle?.name ?? "No style chosen"}</div>
           <div className="text-[11px] text-[var(--muted)] whitespace-nowrap">{totalLf.toFixed(0)} LF</div>
         </div>
         <div className="grid gap-2 text-sm">
@@ -13549,8 +13506,8 @@ function EstimatesPageInner() {
           ) : null}
 
           <div className="h-px bg-[rgba(255,255,255,.12)] my-1" />
-          <div className="flex justify-between text-base">
-            <span className="font-black">TOTAL</span>
+          <div className="flex items-baseline justify-between text-xl">
+            <span className="font-black">Total</span>
             <span className="font-black">{money(grandTotal)}</span>
           </div>
         </div>
@@ -13579,8 +13536,8 @@ function EstimatesPageInner() {
       ) : null}
       </GlassCard>
 
-      <div className="flex justify-end">
-        <SecondaryButton onClick={generateContract}>Generate Contract</SecondaryButton>
+      <div>
+        <PrimaryButton onClick={generateContract} className="w-full py-3">Generate contract</PrimaryButton>
       </div>
 
       {portalReady
@@ -13588,7 +13545,7 @@ function EstimatesPageInner() {
           <>
             {(!takeoffError && (generatedMaterials?.length || 0) === 0 && takeoffDiagnostics) || takeoffError || saveError || saveNotice ? (
               <div
-                className="fixed left-0 right-0 z-50 transform-gpu will-change-transform isolate px-4"
+                className="vf-sharp fixed left-0 right-0 z-50 transform-gpu will-change-transform isolate px-4"
                 style={{ bottom: "calc(env(safe-area-inset-bottom) + 112px)" }}
                 aria-label="Estimate notices"
               >
@@ -13603,6 +13560,7 @@ function EstimatesPageInner() {
                           return "No takeoff yet.";
                         })()}
                       </div>
+                      {debugTotals ? (<>
                       <div className="mt-1 text-[11px] font-extrabold text-[rgba(255,244,200,.92)]">
                         {`segments=${takeoffDiagnostics.eligibleSegments} styledCards=${takeoffDiagnostics.perCard.filter((p) => p.hasStyle).length} active=${takeoffDiagnostics.activeId.slice(0, 6)}`}
                       </div>
@@ -13615,6 +13573,7 @@ function EstimatesPageInner() {
                           })
                           .join(" ")}
                       </div>
+                      </>) : null}
                     </div>
                   ) : null}
                   {takeoffError ? (
@@ -13637,7 +13596,7 @@ function EstimatesPageInner() {
             ) : null}
 
             <nav
-              className="fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate"
+              className="vf-sharp fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate"
               aria-label="Estimate actions"
               onPointerDown={(e) => {
                 e.stopPropagation();
@@ -13647,8 +13606,8 @@ function EstimatesPageInner() {
               }}
             >
               <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
-                <div className="backdrop-blur-ios bg-[rgba(20,30,24,.55)] border border-[var(--stroke)] shadow-glass rounded-2xl p-3">
-                  <div className="mx-auto w-full max-w-[560px] flex items-center justify-between gap-3">
+                <div className="backdrop-blur-ios bg-[rgba(24,32,22,.92)] border border-[var(--stroke)] shadow-glass rounded-2xl p-3">
+                  <div className="mx-auto w-full max-w-[560px] grid grid-cols-[1fr_1.3fr_1fr] gap-2">
                     <PrimaryButton
                       type="button"
                       data-no-swipe="true"
@@ -13658,7 +13617,7 @@ function EstimatesPageInner() {
                       onClick={save}
                       disabled={saving || savingAsNew}
                       style={{ touchAction: "manipulation" }}
-                      className="shrink-0"
+                      className="w-full px-2 whitespace-nowrap"
                     >
                       {saving ? "Saving…" : "Save"}
                     </PrimaryButton>
@@ -13671,7 +13630,7 @@ function EstimatesPageInner() {
                       onClick={saveAsNew}
                       disabled={saving || savingAsNew}
                       style={{ touchAction: "manipulation" }}
-                      className="shrink-0"
+                      className="w-full px-2 whitespace-nowrap"
                     >
                       {savingAsNew ? "Saving…" : saveAsNewJustSaved ? "Saved" : "Save as new"}
                     </SecondaryButton>
@@ -13684,7 +13643,7 @@ function EstimatesPageInner() {
                       onClick={resetEstimate}
                       disabled={saving || savingAsNew}
                       style={{ touchAction: "manipulation" }}
-                      className="shrink-0"
+                      className="w-full px-2 whitespace-nowrap"
                     >
                       Reset
                     </SecondaryButton>

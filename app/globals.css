@@ -74,3 +74,35 @@ body{
     backdrop-filter: none;
   }
 }
+
+/* Estimates: same palette with crisp edges, solid panels and calmer type. */
+.vf-sharp{
+  --card: rgba(60, 71, 39, .82);
+  --stroke: rgba(255,255,255,.18);
+  --muted: rgba(255,255,255,.72);
+  font-variant-numeric: tabular-nums;
+}
+/* Pop-ups cover the page, so nothing should show through them. */
+.vf-sharp.fixed{ --card: rgb(60, 71, 39); }
+.vf-sharp .rounded-2xl{ border-radius: 6px; }
+.vf-sharp .rounded-xl{ border-radius: 4px; }
+.vf-sharp .rounded-lg{ border-radius: 3px; }
+.vf-sharp .font-black{ font-weight: 700; }
+.vf-sharp .font-extrabold{ font-weight: 600; }
+.vf-sharp .shadow-glass{ box-shadow: 0 1px 2px rgba(0,0,0,.22), 0 6px 16px rgba(0,0,0,.10); }
+.vf-sharp h2{
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.vf-sharp :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), select, textarea){
+  background-color: rgba(0,0,0,.20);
+  border-color: rgba(255,255,255,.20);
+}
+.vf-sharp :is(input, textarea)::placeholder{ color: rgba(255,255,255,.42); }
+.vf-sharp :is(input, select, textarea):focus{
+  border-color: rgba(255,255,255,.55);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.55);
+}
+.vf-sharp button:disabled{ opacity: .45; }
