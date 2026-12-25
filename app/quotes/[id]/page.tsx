@@ -8,6 +8,7 @@ import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/compo
 import { fetchDraft } from "@/lib/draftsStore";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
 import type { QuoteItem } from "@/lib/types";
+import { openInMaps } from "@/lib/maps";
 import { money } from "@/lib/money";
 import { computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
 
@@ -895,8 +896,7 @@ export default function QuoteDetailPage() {
                   disabled={!canNavigate}
                   onClick={() => {
                     if (!canNavigate) return;
-                    const q = encodeURIComponent(String(draft.projectAddress || "").trim());
-                    window.location.href = `https://www.google.com/maps/search/?api=1&query=${q}`;
+                    openInMaps(String(draft.projectAddress || ""));
                   }}
                 >
                   Navigate

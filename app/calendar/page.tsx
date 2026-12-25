@@ -12,6 +12,7 @@ import {
   upsertCanonicalQuote
 } from "@/lib/canonicalStore";
 import { startChangePolling } from "@/lib/changePolling";
+import { openInMaps } from "@/lib/maps";
 import { isPastEstimateAppointment } from "@/lib/quotesRange";
 import { getCalendarDraftsSession, setCalendarDraftsSession } from "@/lib/sessionDraftsCache";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
@@ -3999,11 +4000,7 @@ export default function CalendarPage() {
                     const address = String((j as any).projectAddress || (j as any).address || "");
                     const canCall = Boolean(phone);
                     const canNav = Boolean(address);
-                    const openNav = () => {
-                      if (!address) return;
-                      const q = encodeURIComponent(address);
-                      window.open(`https://maps.apple.com/?q=${q}`, "_blank", "noopener,noreferrer");
-                    };
+                    const openNav = () => openInMaps(address);
                     const openCall = () => {
                       if (!phone) return;
                       const p = phone.replace(/[^0-9+]/g, "");

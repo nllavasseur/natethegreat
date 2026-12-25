@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select } from "@/components/ui";
 import { IconRefresh } from "@/components/icons";
+import { openInMaps } from "@/lib/maps";
 import { money } from "@/lib/money";
 import { computeGateAwareMaterialsBreakdown, computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
 import { fetchDraft, upsertDraft, uploadDraftPhoto } from "@/lib/draftsStore";
@@ -7912,8 +7913,7 @@ function EstimatesPageInner() {
                 disabled={!canNavigate}
                 onClick={() => {
                   if (!canNavigate) return;
-                  const q = encodeURIComponent(String(projectAddress || "").trim());
-                  window.location.href = `https://www.google.com/maps/search/?api=1&query=${q}`;
+                  openInMaps(String(projectAddress || ""));
                 }}
               >
                 Navigate
