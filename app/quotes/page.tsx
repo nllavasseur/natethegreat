@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import { money } from "@/lib/money";
 import { computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
@@ -75,6 +75,12 @@ type DraftEntry = {
   jobTaskHidden?: Record<string, boolean>;
   jobCustomTasks?: Array<{ id: string; label: string; done?: boolean; createdAt?: number }>;
 };
+
+type StatusPage = NonNullable<DraftEntry["status"]> | "all";
+const STATUS_PAGES: StatusPage[] = ["all", "estimate", "pending", "sold", "complete", "void"];
+// Matches the list card's horizontal padding (p-4) on both sides, so the next
+// page starts exactly at the card edge.
+const PAGE_GAP_PX = 32;
 
 const QUOTES_DRAFTS_CACHE_KEY = "vf_quotes_drafts_cache_v1";
 const QUOTES_DELETED_TOMBSTONES_KEY = "vf_quotes_deleted_tombstones_v1";
@@ -266,7 +272,7 @@ export default function QuotesPage() {
   const [drafts, setDrafts] = useState<DraftEntry[]>(() => getQuotesDraftsSession<DraftEntry[]>() ?? []);
   const draftsRef = useRef<DraftEntry[]>(getQuotesDraftsSession<DraftEntry[]>() ?? []);
   const [tapReady, setTapReady] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<DraftEntry["status"] | "all">("all");
+  const [statusFilter, setStatusFilter] = useState<StatusPage>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [quotesLoading, setQuotesLoading] = useState(false);
   const requestLoadRef = useRef<(() => void) | null>(null);
@@ -1790,452 +1796,283 @@ export default function QuotesPage() {
     return counts;
   }, [cards]);
 
-  const filteredCards = useMemo(() => {
-    const q = String(searchQuery || "").trim().toLowerCase();
-    const recency = (c: any) => {
-      const u = Number((c as any).updatedAt ?? 0);
-      const cr = Number((c as any).createdAt ?? 0);
-      const ut = Number.isFinite(u) ? u : 0;
-      const ct = Number.isFinite(cr) ? cr : 0;
-      return Math.max(ut, ct);
-    };
-    const parseIsoMs = (iso: string) => {
-      const s = String(iso || "").trim();
-      if (!s) return Number.POSITIVE_INFINITY;
-      const ms = Date.parse(s);
-      return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
-    };
-    const parseDayMs = (day: string) => {
-      const s = String(day || "").trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return Number.POSITIVE_INFINITY;
-      const ms = Date.parse(`${s}T12:00:00`);
-      return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
-    };
+  // Built per page on first use, so a swipe only computes the page it reveals.
+  const stacksForPage = useMemo(() => {
+    const cardsForPage = (page: StatusPage) => {
+      const q = String(searchQuery || "").trim().toLowerCase();
+      const recency = (c: any) => {
+        const u = Number((c as any).updatedAt ?? 0);
+        const cr = Number((c as any).createdAt ?? 0);
+        const ut = Number.isFinite(u) ? u : 0;
+        const ct = Number.isFinite(cr) ? cr : 0;
+        return Math.max(ut, ct);
+      };
+      const parseIsoMs = (iso: string) => {
+        const s = String(iso || "").trim();
+        if (!s) return Number.POSITIVE_INFINITY;
+        const ms = Date.parse(s);
+        return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
+      };
+      const parseDayMs = (day: string) => {
+        const s = String(day || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return Number.POSITIVE_INFINITY;
+        const ms = Date.parse(`${s}T12:00:00`);
+        return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY;
+      };
 
-    const byStatus = statusFilter === "all"
-      ? cards.filter((c) => {
-          const s = String((c as any).status ?? "estimate").trim().toLowerCase() as any;
-          return s !== "complete" && s !== "void";
-        })
-      : cards.filter((c) => String((c as any).status ?? "estimate").trim().toLowerCase() === statusFilter);
+      const byStatus = page === "all"
+        ? cards.filter((c) => {
+            const s = String((c as any).status ?? "estimate").trim().toLowerCase() as any;
+            return s !== "complete" && s !== "void";
+          })
+        : cards.filter((c) => String((c as any).status ?? "estimate").trim().toLowerCase() === page);
 
-    const withSearch = (() => {
-      if (!q) return byStatus;
-      const tokens = q.split(/\s+/).filter(Boolean);
-      const qDigits = q.replace(/\D/g, "");
-      return byStatus.filter((c) => {
-        const hay = [
-          c.id,
-          c.title,
-          c.estimateTitle,
-          c.customerName,
-          c.projectAddress,
-          c.style,
-          c.styleLabel,
-          String((c as any).material || ""),
-          String((c as any).phoneNumber || ""),
-          c.status,
-          String((c as any).scheduledAt || ""),
-          String((c as any).startDate || ""),
-          String((c as any).endDate || ""),
-          String((c as any).installDate || "")
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        // Every whitespace-separated token must match somewhere.
-        if (tokens.every((t) => hay.includes(t))) return true;
-        // Digits-only fallback so phone formats like (555) 123-4567 match 5551234567.
-        if (qDigits.length >= 3 && hay.replace(/\D/g, "").includes(qDigits)) return true;
-        return false;
-      });
-    })();
+      const withSearch = (() => {
+        if (!q) return byStatus;
+        const tokens = q.split(/\s+/).filter(Boolean);
+        const qDigits = q.replace(/\D/g, "");
+        return byStatus.filter((c) => {
+          const hay = [
+            c.id,
+            c.title,
+            c.estimateTitle,
+            c.customerName,
+            c.projectAddress,
+            c.style,
+            c.styleLabel,
+            String((c as any).material || ""),
+            String((c as any).phoneNumber || ""),
+            c.status,
+            String((c as any).scheduledAt || ""),
+            String((c as any).startDate || ""),
+            String((c as any).endDate || ""),
+            String((c as any).installDate || "")
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          // Every whitespace-separated token must match somewhere.
+          if (tokens.every((t) => hay.includes(t))) return true;
+          // Digits-only fallback so phone formats like (555) 123-4567 match 5551234567.
+          if (qDigits.length >= 3 && hay.replace(/\D/g, "").includes(qDigits)) return true;
+          return false;
+        });
+      })();
 
-    const indexed = withSearch.map((c, idx) => ({ c, idx }));
+      const indexed = withSearch.map((c, idx) => ({ c, idx }));
 
-    if (statusFilter === "all") {
-      indexed.sort((a, b) => {
-        const ar = recency(a.c);
-        const br = recency(b.c);
-        if (ar !== br) return br - ar;
-        return a.idx - b.idx;
-      });
-      return indexed.map((x) => x.c);
-    }
-
-    if (statusFilter === "estimate") {
-      const scheduled: Array<{ c: any; idx: number }> = [];
-      const unscheduled: Array<{ c: any; idx: number }> = [];
-
-      for (const it of indexed) {
-        const iso = String((it.c as any).scheduledAt || "").trim();
-        if (iso) scheduled.push(it);
-        else unscheduled.push(it);
+      if (page === "all") {
+        indexed.sort((a, b) => {
+          const ar = recency(a.c);
+          const br = recency(b.c);
+          if (ar !== br) return br - ar;
+          return a.idx - b.idx;
+        });
+        return indexed.map((x) => x.c);
       }
 
-      scheduled.sort((a, b) => {
-        const am = parseIsoMs(String((a.c as any).scheduledAt || ""));
-        const bm = parseIsoMs(String((b.c as any).scheduledAt || ""));
-        if (am !== bm) return am - bm;
-        const ar = recency(a.c);
-        const br = recency(b.c);
-        if (ar !== br) return br - ar;
-        return a.idx - b.idx;
-      });
+      if (page === "estimate") {
+        const scheduled: Array<{ c: any; idx: number }> = [];
+        const unscheduled: Array<{ c: any; idx: number }> = [];
 
-      unscheduled.sort((a, b) => {
-        const ar = recency(a.c);
-        const br = recency(b.c);
-        if (ar !== br) return br - ar;
-        return a.idx - b.idx;
-      });
+        for (const it of indexed) {
+          const iso = String((it.c as any).scheduledAt || "").trim();
+          if (iso) scheduled.push(it);
+          else unscheduled.push(it);
+        }
 
-      return [...scheduled, ...unscheduled].map((x) => x.c);
-    }
+        scheduled.sort((a, b) => {
+          const am = parseIsoMs(String((a.c as any).scheduledAt || ""));
+          const bm = parseIsoMs(String((b.c as any).scheduledAt || ""));
+          if (am !== bm) return am - bm;
+          const ar = recency(a.c);
+          const br = recency(b.c);
+          if (ar !== br) return br - ar;
+          return a.idx - b.idx;
+        });
 
-    if (statusFilter === "sold") {
-      indexed.sort((a, b) => {
-        const am = parseDayMs(String((a.c as any).installDate || (a.c as any).startDate || ""));
-        const bm = parseDayMs(String((b.c as any).installDate || (b.c as any).startDate || ""));
-        if (am !== bm) return am - bm;
-        const ar = recency(a.c);
-        const br = recency(b.c);
-        if (ar !== br) return br - ar;
-        return a.idx - b.idx;
-      });
-      return indexed.map((x) => x.c);
-    }
+        unscheduled.sort((a, b) => {
+          const ar = recency(a.c);
+          const br = recency(b.c);
+          if (ar !== br) return br - ar;
+          return a.idx - b.idx;
+        });
 
-    if (statusFilter === "void") {
-      indexed.sort((a, b) => {
-        const ad = Number((a.c as any).deletedAt ?? 0);
-        const bd = Number((b.c as any).deletedAt ?? 0);
-        const aDel = Number.isFinite(ad) ? ad : 0;
-        const bDel = Number.isFinite(bd) ? bd : 0;
-        if (aDel !== bDel) return bDel - aDel;
-        const ar = recency(a.c);
-        const br = recency(b.c);
-        if (ar !== br) return br - ar;
-        return a.idx - b.idx;
-      });
-      return indexed.map((x) => x.c);
-    }
-
-    if (statusFilter === "pending" || statusFilter === "complete") {
-      indexed.sort((a, b) => {
-        const ar = recency(a.c);
-        const br = recency(b.c);
-        if (ar !== br) return br - ar;
-        return a.idx - b.idx;
-      });
-      return indexed.map((x) => x.c);
-    }
-
-    return withSearch;
-  }, [cards, searchQuery, statusFilter]);
-
-  const customerStacks = useMemo(() => {
-    const normalizeKey = (raw: unknown) => String(raw || "").trim().replace(/\s+/g, " ");
-    const keyFor = (q: any) => {
-      const customer = normalizeKey((q as any).customerName);
-      return customer ? customer.toLowerCase() : "";
-    };
-
-    const displayNameFor = (q: any) => {
-      const customer = normalizeKey((q as any).customerName);
-      return customer || "(No customer name)";
-    };
-
-    const order: Array<{ key: string; label: string; cards: any[] }> = [];
-    const byKey = new Map<string, { key: string; label: string; cards: any[] }>();
-    for (const c of filteredCards as any[]) {
-      const key = keyFor(c) || `__no_customer__:${String((c as any).id || "")}`;
-      const existing = byKey.get(key);
-      if (existing) {
-        existing.cards.push(c);
-        continue;
+        return [...scheduled, ...unscheduled].map((x) => x.c);
       }
-      const entry = { key, label: displayNameFor(c), cards: [c] };
-      byKey.set(key, entry);
-      order.push(entry);
+
+      if (page === "sold") {
+        indexed.sort((a, b) => {
+          const am = parseDayMs(String((a.c as any).installDate || (a.c as any).startDate || ""));
+          const bm = parseDayMs(String((b.c as any).installDate || (b.c as any).startDate || ""));
+          if (am !== bm) return am - bm;
+          const ar = recency(a.c);
+          const br = recency(b.c);
+          if (ar !== br) return br - ar;
+          return a.idx - b.idx;
+        });
+        return indexed.map((x) => x.c);
+      }
+
+      if (page === "void") {
+        indexed.sort((a, b) => {
+          const ad = Number((a.c as any).deletedAt ?? 0);
+          const bd = Number((b.c as any).deletedAt ?? 0);
+          const aDel = Number.isFinite(ad) ? ad : 0;
+          const bDel = Number.isFinite(bd) ? bd : 0;
+          if (aDel !== bDel) return bDel - aDel;
+          const ar = recency(a.c);
+          const br = recency(b.c);
+          if (ar !== br) return br - ar;
+          return a.idx - b.idx;
+        });
+        return indexed.map((x) => x.c);
+      }
+
+      if (page === "pending" || page === "complete") {
+        indexed.sort((a, b) => {
+          const ar = recency(a.c);
+          const br = recency(b.c);
+          if (ar !== br) return br - ar;
+          return a.idx - b.idx;
+        });
+        return indexed.map((x) => x.c);
+      }
+
+      return withSearch;
+    };
+
+    const buildStacks = (page: StatusPage) => {
+      const normalizeKey = (raw: unknown) => String(raw || "").trim().replace(/\s+/g, " ");
+      const keyFor = (q: any) => {
+        const customer = normalizeKey((q as any).customerName);
+        return customer ? customer.toLowerCase() : "";
+      };
+
+      const displayNameFor = (q: any) => {
+        const customer = normalizeKey((q as any).customerName);
+        return customer || "(No customer name)";
+      };
+
+      const order: Array<{ key: string; label: string; cards: any[] }> = [];
+      const byKey = new Map<string, { key: string; label: string; cards: any[] }>();
+      for (const c of cardsForPage(page) as any[]) {
+        const key = keyFor(c) || `__no_customer__:${String((c as any).id || "")}`;
+        const existing = byKey.get(key);
+        if (existing) {
+          existing.cards.push(c);
+          continue;
+        }
+        const entry = { key, label: displayNameFor(c), cards: [c] };
+        byKey.set(key, entry);
+        order.push(entry);
+      }
+      return order;
+    };
+
+    const cache = new Map<StatusPage, ReturnType<typeof buildStacks>>();
+    return (page: StatusPage) => {
+      const stacks = cache.get(page) ?? buildStacks(page);
+      cache.set(page, stacks);
+      return stacks;
+    };
+  }, [cards, searchQuery]);
+
+  const swipeTrackRef = useRef<HTMLDivElement | null>(null);
+  const tabRowRef = useRef<HTMLDivElement | null>(null);
+  const swipeRef = useRef<{ x: number; y: number; dx: number; engaged: boolean; to: StatusPage | null; top: number } | null>(null);
+  const swipeTimerRef = useRef(0);
+  const swipeSuppressClickUntilRef = useRef(0);
+  const [swipePeek, setSwipePeek] = useState<{ page: StatusPage; side: 1 | -1; top: number } | null>(null);
+  const [swipeTarget, setSwipeTarget] = useState<StatusPage | null>(null);
+  const highlightedTab = swipeTarget ?? statusFilter;
+
+  useEffect(() => () => window.clearTimeout(swipeTimerRef.current), []);
+
+  useEffect(() => {
+    const row = tabRowRef.current;
+    const tab = row?.querySelector<HTMLElement>("[aria-pressed='true']");
+    if (!row || !tab) return;
+    const offset = tab.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    row.scrollTo({ left: row.scrollLeft + offset - (row.clientWidth - tab.offsetWidth) / 2, behavior: "smooth" });
+  }, [highlightedTab]);
+
+  // Moved directly on the element: re-rendering this page on every pointer
+  // move would make the drag stutter on long lists.
+  const moveTrack = (dx: number, animate: boolean) => {
+    const track = swipeTrackRef.current;
+    if (!track) return;
+    track.style.transition = animate ? "transform 220ms ease-out" : "none";
+    track.style.transform = dx || animate ? `translateX(${dx}px)` : "";
+  };
+
+  // How far to scroll back so the tab row is on screen after a swipe.
+  const hiddenAboveList = () => {
+    const nav = document.querySelector("nav[aria-label='Top navigation']");
+    const navBottom = Math.max(0, nav?.getBoundingClientRect().bottom ?? 0);
+    const rowTop = tabRowRef.current?.getBoundingClientRect().top ?? navBottom;
+    // 60px keeps the search bar visible and the tabs clear of the iPhone status bar.
+    return Math.max(0, navBottom + 60 - rowTop);
+  };
+
+  const onSwipeDown = (e: React.PointerEvent) => {
+    if (!e.isPrimary || swipeTimerRef.current || openStatusId) return;
+    swipeRef.current = { x: e.clientX, y: e.clientY, dx: 0, engaged: false, to: null, top: 0 };
+  };
+
+  const onSwipeMove = (e: React.PointerEvent) => {
+    const sw = swipeRef.current;
+    if (!sw || !e.isPrimary) return;
+    const dx = e.clientX - sw.x;
+    if (!sw.engaged) {
+      // Engage only on a clearly horizontal gesture; vertical scroll stays native.
+      if (Math.abs(dx) <= 10 || Math.abs(dx) <= Math.abs(e.clientY - sw.y)) return;
+      sw.engaged = true;
+      sw.top = hiddenAboveList();
     }
-    return order;
-  }, [filteredCards]);
+    const side = dx < 0 ? 1 : -1;
+    const to = STATUS_PAGES[STATUS_PAGES.indexOf(statusFilter) + side] ?? null;
+    if (to !== sw.to) {
+      sw.to = to;
+      setSwipePeek(to ? { page: to, side, top: sw.top } : null);
+    }
+    sw.dx = dx;
+    moveTrack(to ? dx : dx * 0.25, false);
+  };
 
-  return (
-    <div style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 136px)" }}>
-      {diagEnabled ? (
-        <div className="px-4 pt-3">
-          <div className="max-w-[980px] mx-auto">
-            <div className="rounded-2xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] px-3 py-2 text-[12px] text-[rgba(255,255,255,.88)]">
-              <div className="font-black">Diagnostics</div>
-              <div className="mt-1 grid gap-1">
-                <div>supabaseConfigured: {String(Boolean(remoteDiag?.supabaseConfigured ?? supabaseConfigured))}</div>
-                <div>workspaceId: {String(remoteDiag?.workspaceId ?? resolveWorkspaceId() ?? "")}</div>
-                {remoteDiag?.canonicalQuotes ? (
-                  <div>
-                    quotes: {remoteDiag.canonicalQuotes.ok ? "ok" : "fail"} ({remoteDiag.canonicalQuotes.count})
-                    {remoteDiag.canonicalQuotes.error ? ` — ${remoteDiag.canonicalQuotes.error}` : ""}
-                  </div>
-                ) : null}
-                {remoteDiag?.quotesEntries ? (
-                  <div>
-                    quotes_entries: {remoteDiag.quotesEntries.ok ? "ok" : "fail"} ({remoteDiag.quotesEntries.count})
-                    {remoteDiag.quotesEntries.error ? ` — ${remoteDiag.quotesEntries.error}` : ""}
-                  </div>
-                ) : null}
-                {remoteDiag?.draftsIndex ? (
-                  <div>
-                    drafts index: {remoteDiag.draftsIndex.ok ? "ok" : "fail"} ({remoteDiag.draftsIndex.count})
-                    {typeof remoteDiag.draftsIndex.gapFilled === "number" ? ` · gap-filled ${remoteDiag.draftsIndex.gapFilled}` : ""}
-                    {remoteDiag.draftsIndex.error ? ` — ${remoteDiag.draftsIndex.error}` : ""}
-                  </div>
-                ) : null}
-                {remoteDiag?.draftsFallback ? (
-                  <div>
-                    drafts fallback: {remoteDiag.draftsFallback.ok ? "ok" : "fail"} ({remoteDiag.draftsFallback.count})
-                    {remoteDiag.draftsFallback.error ? ` — ${remoteDiag.draftsFallback.error}` : ""}
-                  </div>
-                ) : null}
-                {remoteDiag?.jobTasks ? (
-                  <div>
-                    job_tasks: {remoteDiag.jobTasks.ok ? "ok" : "fail"} ({remoteDiag.jobTasks.count})
-                    {remoteDiag.jobTasks.error ? ` — ${remoteDiag.jobTasks.error}` : ""}
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
-      {scheduleForId ? (
-        <div
-          className="fixed inset-0 z-50 grid place-items-center p-4"
-          data-no-swipe="true"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-          }}
-          onClick={(e) => {
-            e.stopPropagation();
-          }}
-        >
-          <div
-            className="absolute inset-0 bg-[rgba(0,0,0,.45)]"
-            onClick={() => {
-              setScheduleForId(null);
-              setScheduleDate("");
-              setScheduleTime("");
-              setScheduleAssignee("");
-            }}
-          />
-          <div
-            className="relative w-full max-w-[420px]"
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-          >
-            <GlassCard className="p-4 overflow-hidden">
-              <div className="flex items-center justify-between gap-3">
-                <div className="text-sm font-black">Schedule estimate</div>
-                <SecondaryButton
-                  onClick={() => {
-                    setScheduleForId(null);
-                    setScheduleDate("");
-                    setScheduleTime("");
-                    setScheduleAssignee("");
-                  }}
-                >
-                  Close
-                </SecondaryButton>
-              </div>
+  const onSwipeEnd = (e: React.PointerEvent) => {
+    const sw = swipeRef.current;
+    if (!sw || !e.isPrimary) return;
+    swipeRef.current = null;
+    if (!sw.engaged) return;
+    swipeSuppressClickUntilRef.current = Date.now() + 350;
 
-              <div className="mt-3 grid gap-2">
-                <div className="text-[11px] text-[var(--muted)]">Date &amp; time</div>
-                <div className="grid gap-2 sm:grid-cols-2 items-end">
-                  <div className="min-w-0">
-                    <div className="text-[11px] text-[var(--muted)] mb-1">Date</div>
-                    <input
-                      type="date"
-                      value={scheduleDate}
-                      onChange={(e) => setScheduleDate(e.target.value)}
-                      className="block box-border w-full max-w-full min-w-0 rounded-full px-2.5 py-1.5 text-[12px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
-                      style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[11px] text-[var(--muted)] mb-1">Time</div>
-                    <input
-                      type="time"
-                      value={scheduleTime}
-                      onChange={(e) => setScheduleTime(e.target.value)}
-                      className="block box-border w-full max-w-full min-w-0 rounded-full px-2.5 py-1.5 text-[12px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
-                      style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
-                    />
-                  </div>
-                </div>
-              </div>
+    const threshold = Math.min(90, Math.max(56, window.innerWidth * 0.22));
+    const to = e.type !== "pointercancel" && Math.abs(sw.dx) >= threshold ? sw.to : null;
+    const width = (swipeTrackRef.current?.offsetWidth ?? window.innerWidth) + PAGE_GAP_PX;
+    setSwipeTarget(to);
+    moveTrack(to ? (sw.dx < 0 ? -width : width) : 0, true);
+    swipeTimerRef.current = window.setTimeout(() => {
+      swipeTimerRef.current = 0;
+      // globals.css makes <body> the scroller on some browsers, not the window.
+      const scroller = document.body.scrollTop > 0 ? document.body : document.scrollingElement;
+      const y = (scroller?.scrollTop ?? 0) - sw.top;
+      // Swap the page, reset the track and fix the scroll before the next paint.
+      flushSync(() => {
+        if (to) setStatusFilter(to);
+        setSwipePeek(null);
+        setSwipeTarget(null);
+      });
+      moveTrack(0, false);
+      if (to && sw.top && scroller) scroller.scrollTop = y;
+    }, 220);
+  };
 
-              <div className="mt-3 grid gap-2">
-                <div className="text-[11px] text-[var(--muted)]">Assigned to</div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    data-no-swipe="true"
-                    onClick={() => setScheduleAssignee("nate")}
-                    className={
-                      "rounded-full border px-3 py-2 text-[12px] font-black transition " +
-                      (scheduleAssignee === "nate"
-                        ? "border-[rgba(64,156,255,.65)] bg-[rgba(64,156,255,.22)]"
-                        : "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] hover:bg-[rgba(255,255,255,.14)]")
-                    }
-                  >
-                    Nate
-                  </button>
-                  <button
-                    type="button"
-                    data-no-swipe="true"
-                    onClick={() => setScheduleAssignee("cam")}
-                    className={
-                      "rounded-full border px-3 py-2 text-[12px] font-black transition " +
-                      (scheduleAssignee === "cam"
-                        ? "border-[rgba(255,214,10,.70)] bg-[rgba(255,214,10,.22)]"
-                        : "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] hover:bg-[rgba(255,255,255,.14)]")
-                    }
-                  >
-                    Cam
-                  </button>
-                  <button
-                    type="button"
-                    data-no-swipe="true"
-                    onClick={() => setScheduleAssignee("")}
-                    className={
-                      "rounded-full border px-3 py-2 text-[12px] font-black transition " +
-                      (!scheduleAssignee
-                        ? "border-[rgba(255,255,255,.28)] bg-[rgba(255,255,255,.14)]"
-                        : "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] hover:bg-[rgba(255,255,255,.14)]")
-                    }
-                    title="Unassigned"
-                  >
-                    —
-                  </button>
-                </div>
-              </div>
-
-              <div className="mt-4 flex items-center justify-between gap-2">
-                <SecondaryButton
-                  onClick={() => {
-                    setDraftScheduledAt(scheduleForId, null);
-                    setScheduleForId(null);
-                    setScheduleDate("");
-                    setScheduleTime("");
-                    setScheduleAssignee("");
-                  }}
-                >
-                  Clear
-                </SecondaryButton>
-                <PrimaryButton
-                  onClick={() => {
-                    const id = scheduleForId;
-                    if (!id) return;
-                    const d = String(scheduleDate || "").trim();
-                    const t = String(scheduleTime || "").trim();
-                    if (!d || !t) return;
-                    // Treat date+time as local time; store as ISO.
-                    const dt = new Date(`${d}T${t}`);
-                    if (!Number.isFinite(dt.getTime())) return;
-                    setDraftScheduledAt(id, dt.toISOString(), (scheduleAssignee ? (scheduleAssignee as any) : null) as any);
-                    setScheduleForId(null);
-                    setScheduleDate("");
-                    setScheduleTime("");
-                    setScheduleAssignee("");
-                  }}
-                >
-                  Save
-                </PrimaryButton>
-              </div>
-            </GlassCard>
-          </div>
-        </div>
-      ) : null}
-
-      <SectionTitle title="Recent quotes" />
-      <GlassCard className="p-4">
-        <div className="mb-3 grid gap-2">
-          <div className="flex items-center gap-2">
-            <input
-              value={searchQuery}
-              onChange={(e) => changeSearch(e.target.value)}
-              placeholder="Search name, address, phone, style…"
-              className="block box-border flex-1 max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
-              style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
-            />
-            {quotesLoading ? (
-              <div className="shrink-0 text-[10px] font-black text-[var(--muted)] animate-pulse whitespace-nowrap">Syncing…</div>
-            ) : null}
-            <button
-              type="button"
-              data-no-swipe="true"
-              onClick={() => requestLoadRef.current?.()}
-              disabled={quotesLoading}
-              aria-label="Refresh"
-              title="Refresh"
-              className="shrink-0 rounded-full border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] hover:bg-[rgba(255,255,255,.16)] w-9 h-9 grid place-items-center text-[15px] font-black disabled:opacity-40"
-            >
-              <span className={quotesLoading ? "inline-block animate-spin" : "inline-block"}>↻</span>
-            </button>
-          </div>
-          <div className="flex items-center gap-2 overflow-x-auto pb-1" style={{ WebkitOverflowScrolling: "touch" }}>
-            <div
-              data-no-swipe="true"
-              className="relative shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-extrabold whitespace-nowrap bg-[rgba(64,156,255,.30)] border-[rgba(64,156,255,.55)] focus-within:ring-2 focus-within:ring-[rgba(255,255,255,.5)]"
-            >
-              <span aria-hidden="true">{QUOTES_RANGES.find((r) => r.key === activeRange)?.label} ▾</span>
-              <select
-                aria-label="Date range"
-                value={activeRange}
-                onChange={(e) => chooseRange(e.target.value as QuotesRangeKey)}
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-[16px] text-black"
-              >
-                {QUOTES_RANGES.map((r) => (
-                  <option key={r.key} value={r.key}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {(["all", "estimate", "pending", "sold", "complete", "void"] as Array<DraftEntry["status"] | "all">).map((s) => (
-              <button
-                key={s}
-                type="button"
-                data-no-swipe="true"
-                onClick={() => setStatusFilter(s)}
-                className={
-                  "shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-extrabold whitespace-nowrap transition " +
-                  (statusFilter === s
-                    ? filterPillClass(s)
-                    : "border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] text-[rgba(255,255,255,.75)] hover:bg-[rgba(255,255,255,.10)]")
-                }
-              >
-                {filterLabel(s)} · {statusCounts[String(s)] ?? 0}
-              </button>
-            ))}
-          </div>
-          {searchQuery.trim() && activeRange !== "all" ? (
-            <SecondaryButton
-              data-no-swipe="true"
-              onClick={() => {
-                setSearchAllDates(true);
-                applyRange("all");
-              }}
-            >
-              Search all dates
-            </SecondaryButton>
-          ) : null}
-        </div>
-        <div className={"mt-1 grid gap-2 " + (!tapReady ? "pointer-events-none" : "")}
-          aria-busy={!tapReady}
-        >
-          {filteredCards.length === 0 ? (
+  const renderStacks = (page: StatusPage, limit?: number) => {
+    const stacks = stacksForPage(page).slice(0, limit);
+    return (
+        <>
+          {stacks.length === 0 ? (
             <div className="text-sm text-[var(--muted)]">
               {quotesLoading && cards.length === 0
                 ? "Loading quotes…"
@@ -2246,7 +2083,7 @@ export default function QuotesPage() {
                 : "No quotes match your search or filter."}
             </div>
           ) : null}
-          {customerStacks.map((stack) => {
+          {stacks.map((stack) => {
             const expanded = Boolean(expandedCustomerStacks[stack.key]);
             const hasScheduled = stack.cards.some(
               (c) => (c as any).status === "estimate" && Boolean(String((c as any).scheduledAt || "").trim())
@@ -2310,7 +2147,7 @@ export default function QuotesPage() {
                     </div>
 
                     <div className="flex items-center justify-center">
-                      {statusFilter === "sold" && stackStatus === "sold" && stackStartDate ? (
+                      {page === "sold" && stackStatus === "sold" && stackStartDate ? (
                         <div className="rounded-full border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] px-2 py-1 text-[11px] font-extrabold text-white whitespace-nowrap">
                           {stackStartDate}
                         </div>
@@ -2472,7 +2309,7 @@ export default function QuotesPage() {
                         ? (["sold"] as DraftEntry["status"][])
                         : (["estimate", "pending", "sold", "complete", "void"] as DraftEntry["status"][])
                       )
-                        .filter((s) => (q.status === "complete" ? statusFilter === "complete" : true))
+                        .filter((s) => (q.status === "complete" ? page === "complete" : true))
                         .map((s) => (
                         <button
                           key={s}
@@ -2698,6 +2535,311 @@ export default function QuotesPage() {
               </div>
             );
           })}
+        </>
+    );
+  };
+
+  return (
+    <div style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 136px)" }}>
+      {diagEnabled ? (
+        <div className="px-4 pt-3">
+          <div className="max-w-[980px] mx-auto">
+            <div className="rounded-2xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] px-3 py-2 text-[12px] text-[rgba(255,255,255,.88)]">
+              <div className="font-black">Diagnostics</div>
+              <div className="mt-1 grid gap-1">
+                <div>supabaseConfigured: {String(Boolean(remoteDiag?.supabaseConfigured ?? supabaseConfigured))}</div>
+                <div>workspaceId: {String(remoteDiag?.workspaceId ?? resolveWorkspaceId() ?? "")}</div>
+                {remoteDiag?.canonicalQuotes ? (
+                  <div>
+                    quotes: {remoteDiag.canonicalQuotes.ok ? "ok" : "fail"} ({remoteDiag.canonicalQuotes.count})
+                    {remoteDiag.canonicalQuotes.error ? ` — ${remoteDiag.canonicalQuotes.error}` : ""}
+                  </div>
+                ) : null}
+                {remoteDiag?.quotesEntries ? (
+                  <div>
+                    quotes_entries: {remoteDiag.quotesEntries.ok ? "ok" : "fail"} ({remoteDiag.quotesEntries.count})
+                    {remoteDiag.quotesEntries.error ? ` — ${remoteDiag.quotesEntries.error}` : ""}
+                  </div>
+                ) : null}
+                {remoteDiag?.draftsIndex ? (
+                  <div>
+                    drafts index: {remoteDiag.draftsIndex.ok ? "ok" : "fail"} ({remoteDiag.draftsIndex.count})
+                    {typeof remoteDiag.draftsIndex.gapFilled === "number" ? ` · gap-filled ${remoteDiag.draftsIndex.gapFilled}` : ""}
+                    {remoteDiag.draftsIndex.error ? ` — ${remoteDiag.draftsIndex.error}` : ""}
+                  </div>
+                ) : null}
+                {remoteDiag?.draftsFallback ? (
+                  <div>
+                    drafts fallback: {remoteDiag.draftsFallback.ok ? "ok" : "fail"} ({remoteDiag.draftsFallback.count})
+                    {remoteDiag.draftsFallback.error ? ` — ${remoteDiag.draftsFallback.error}` : ""}
+                  </div>
+                ) : null}
+                {remoteDiag?.jobTasks ? (
+                  <div>
+                    job_tasks: {remoteDiag.jobTasks.ok ? "ok" : "fail"} ({remoteDiag.jobTasks.count})
+                    {remoteDiag.jobTasks.error ? ` — ${remoteDiag.jobTasks.error}` : ""}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {scheduleForId ? (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center p-4"
+          data-no-swipe="true"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+          }}
+        >
+          <div
+            className="absolute inset-0 bg-[rgba(0,0,0,.45)]"
+            onClick={() => {
+              setScheduleForId(null);
+              setScheduleDate("");
+              setScheduleTime("");
+              setScheduleAssignee("");
+            }}
+          />
+          <div
+            className="relative w-full max-w-[420px]"
+            onClick={(e) => {
+              e.stopPropagation();
+            }}
+          >
+            <GlassCard className="p-4 overflow-hidden">
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-sm font-black">Schedule estimate</div>
+                <SecondaryButton
+                  onClick={() => {
+                    setScheduleForId(null);
+                    setScheduleDate("");
+                    setScheduleTime("");
+                    setScheduleAssignee("");
+                  }}
+                >
+                  Close
+                </SecondaryButton>
+              </div>
+
+              <div className="mt-3 grid gap-2">
+                <div className="text-[11px] text-[var(--muted)]">Date &amp; time</div>
+                <div className="grid gap-2 sm:grid-cols-2 items-end">
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-[var(--muted)] mb-1">Date</div>
+                    <input
+                      type="date"
+                      value={scheduleDate}
+                      onChange={(e) => setScheduleDate(e.target.value)}
+                      className="block box-border w-full max-w-full min-w-0 rounded-full px-2.5 py-1.5 text-[12px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
+                      style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-[var(--muted)] mb-1">Time</div>
+                    <input
+                      type="time"
+                      value={scheduleTime}
+                      onChange={(e) => setScheduleTime(e.target.value)}
+                      className="block box-border w-full max-w-full min-w-0 rounded-full px-2.5 py-1.5 text-[12px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
+                      style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-3 grid gap-2">
+                <div className="text-[11px] text-[var(--muted)]">Assigned to</div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-no-swipe="true"
+                    onClick={() => setScheduleAssignee("nate")}
+                    className={
+                      "rounded-full border px-3 py-2 text-[12px] font-black transition " +
+                      (scheduleAssignee === "nate"
+                        ? "border-[rgba(64,156,255,.65)] bg-[rgba(64,156,255,.22)]"
+                        : "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] hover:bg-[rgba(255,255,255,.14)]")
+                    }
+                  >
+                    Nate
+                  </button>
+                  <button
+                    type="button"
+                    data-no-swipe="true"
+                    onClick={() => setScheduleAssignee("cam")}
+                    className={
+                      "rounded-full border px-3 py-2 text-[12px] font-black transition " +
+                      (scheduleAssignee === "cam"
+                        ? "border-[rgba(255,214,10,.70)] bg-[rgba(255,214,10,.22)]"
+                        : "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] hover:bg-[rgba(255,255,255,.14)]")
+                    }
+                  >
+                    Cam
+                  </button>
+                  <button
+                    type="button"
+                    data-no-swipe="true"
+                    onClick={() => setScheduleAssignee("")}
+                    className={
+                      "rounded-full border px-3 py-2 text-[12px] font-black transition " +
+                      (!scheduleAssignee
+                        ? "border-[rgba(255,255,255,.28)] bg-[rgba(255,255,255,.14)]"
+                        : "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] hover:bg-[rgba(255,255,255,.14)]")
+                    }
+                    title="Unassigned"
+                  >
+                    —
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-4 flex items-center justify-between gap-2">
+                <SecondaryButton
+                  onClick={() => {
+                    setDraftScheduledAt(scheduleForId, null);
+                    setScheduleForId(null);
+                    setScheduleDate("");
+                    setScheduleTime("");
+                    setScheduleAssignee("");
+                  }}
+                >
+                  Clear
+                </SecondaryButton>
+                <PrimaryButton
+                  onClick={() => {
+                    const id = scheduleForId;
+                    if (!id) return;
+                    const d = String(scheduleDate || "").trim();
+                    const t = String(scheduleTime || "").trim();
+                    if (!d || !t) return;
+                    // Treat date+time as local time; store as ISO.
+                    const dt = new Date(`${d}T${t}`);
+                    if (!Number.isFinite(dt.getTime())) return;
+                    setDraftScheduledAt(id, dt.toISOString(), (scheduleAssignee ? (scheduleAssignee as any) : null) as any);
+                    setScheduleForId(null);
+                    setScheduleDate("");
+                    setScheduleTime("");
+                    setScheduleAssignee("");
+                  }}
+                >
+                  Save
+                </PrimaryButton>
+              </div>
+            </GlassCard>
+          </div>
+        </div>
+      ) : null}
+
+      <SectionTitle title="Recent quotes" />
+      <GlassCard className="p-4">
+        <div className="mb-3 grid gap-2">
+          <div className="flex items-center gap-2">
+            <input
+              value={searchQuery}
+              onChange={(e) => changeSearch(e.target.value)}
+              placeholder="Search name, address, phone, style…"
+              className="block box-border flex-1 max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
+              style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
+            />
+            {quotesLoading ? (
+              <div className="shrink-0 text-[10px] font-black text-[var(--muted)] animate-pulse whitespace-nowrap">Syncing…</div>
+            ) : null}
+            <button
+              type="button"
+              data-no-swipe="true"
+              onClick={() => requestLoadRef.current?.()}
+              disabled={quotesLoading}
+              aria-label="Refresh"
+              title="Refresh"
+              className="shrink-0 rounded-full border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] hover:bg-[rgba(255,255,255,.16)] w-9 h-9 grid place-items-center text-[15px] font-black disabled:opacity-40"
+            >
+              <span className={quotesLoading ? "inline-block animate-spin" : "inline-block"}>↻</span>
+            </button>
+          </div>
+          <div ref={tabRowRef} className="flex items-center gap-2 overflow-x-auto pb-1" style={{ WebkitOverflowScrolling: "touch" }}>
+            <div
+              data-no-swipe="true"
+              className="relative shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-extrabold whitespace-nowrap bg-[rgba(64,156,255,.30)] border-[rgba(64,156,255,.55)] focus-within:ring-2 focus-within:ring-[rgba(255,255,255,.5)]"
+            >
+              <span aria-hidden="true">{QUOTES_RANGES.find((r) => r.key === activeRange)?.label} ▾</span>
+              <select
+                aria-label="Date range"
+                value={activeRange}
+                onChange={(e) => chooseRange(e.target.value as QuotesRangeKey)}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-[16px] text-black"
+              >
+                {QUOTES_RANGES.map((r) => (
+                  <option key={r.key} value={r.key}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {STATUS_PAGES.map((s) => (
+              <button
+                key={s}
+                type="button"
+                data-no-swipe="true"
+                aria-pressed={highlightedTab === s}
+                onClick={() => setStatusFilter(s)}
+                className={
+                  "shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-extrabold whitespace-nowrap transition " +
+                  (highlightedTab === s
+                    ? filterPillClass(s)
+                    : "border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] text-[rgba(255,255,255,.75)] hover:bg-[rgba(255,255,255,.10)]")
+                }
+              >
+                {filterLabel(s)} · {statusCounts[String(s)] ?? 0}
+              </button>
+            ))}
+          </div>
+          {searchQuery.trim() && activeRange !== "all" ? (
+            <SecondaryButton
+              data-no-swipe="true"
+              onClick={() => {
+                setSearchAllDates(true);
+                applyRange("all");
+              }}
+            >
+              Search all dates
+            </SecondaryButton>
+          ) : null}
+        </div>
+        <div
+          className={"-mx-4 px-4 mt-1 min-h-[45dvh] " + (!tapReady ? "pointer-events-none" : "")}
+          style={{ position: "relative", touchAction: "pan-y", overflowX: "clip", overflowY: swipePeek ? "clip" : "visible" }}
+          aria-busy={!tapReady}
+          onPointerDownCapture={onSwipeDown}
+          onPointerMoveCapture={onSwipeMove}
+          onPointerUpCapture={onSwipeEnd}
+          onPointerCancelCapture={onSwipeEnd}
+          onDragStart={(e) => e.preventDefault()}
+          onClickCapture={(e) => {
+            if (Date.now() >= swipeSuppressClickUntilRef.current) return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
+          <div ref={swipeTrackRef} className="relative">
+            <div className="grid gap-2">{renderStacks(statusFilter)}</div>
+            {swipePeek ? (
+              <div
+                aria-hidden="true"
+                className="absolute w-full grid gap-2 pointer-events-none"
+                style={{
+                  top: swipePeek.top,
+                  [swipePeek.side === 1 ? "left" : "right"]: `calc(100% + ${PAGE_GAP_PX}px)`
+                }}
+              >
+                {renderStacks(swipePeek.page, 15)}
+              </div>
+            ) : null}
+          </div>
         </div>
       </GlassCard>
 
