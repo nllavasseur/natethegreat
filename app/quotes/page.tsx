@@ -209,6 +209,7 @@ function toQuotesDraftLite(d: DraftEntry): DraftEntry {
     ...(d as any),
     id: String((d as any)?.id || ""),
     projectPhotoDataUrl: null,
+    projectPhotoInk: undefined,
     preInstallPhotos: stripDataUrlsFromPreInstall((d as any)?.preInstallPhotos),
     // The contract payload is large and unused by the list view; the detail
     // page re-reads it from the draft store / remote.

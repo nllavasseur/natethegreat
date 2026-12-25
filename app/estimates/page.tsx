@@ -13,6 +13,7 @@ import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select 
 import { IconChevronRight, IconPhoto, IconRefresh } from "@/components/icons";
 import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
 import { openInMaps } from "@/lib/maps";
+import { inkForStorage, inkFromStorage, type PhotoInk, type SavedPhotoInk } from "@/lib/photoInk";
 import { keepScrollTop, pageScroller } from "@/lib/quotesPlace";
 import { reloadSafely } from "@/lib/supabaseClient";
 import { readPhotoDimensions, type PhotoRun } from "@/lib/photoDimensions";
@@ -496,6 +497,9 @@ function EstimatesPageInner() {
   const [projectPhotoUrl, setProjectPhotoUrl] = useState<string | null>(null);
   const [projectPhotoPath, setProjectPhotoPath] = useState<string | null>(null);
   const [projectPhotoDataUrl, setProjectPhotoDataUrl] = useState<string | null>(null);
+  // What was drawn on the project photo. file is the full-size original, kept
+  // only until the page closes.
+  const [projectPhotoInk, setProjectPhotoInk] = useState<(SavedPhotoInk & { file?: File }) | null>(null);
   const [photoViewerSrc, setPhotoViewerSrc] = useState<string | null>(null);
   const [photoViewerScale, setPhotoViewerScale] = useState(1);
   const [photoViewerX, setPhotoViewerX] = useState(0);
@@ -4509,6 +4513,7 @@ function EstimatesPageInner() {
       projectPhotoUrl: projectUrlSafe || projectDataBackup,
       projectPhotoPath,
       projectPhotoDataUrl: projectDataBackup,
+      projectPhotoInk: inkForStorage(projectPhotoInk, projectUrlSafe || projectDataBackup),
       selectedFenceType,
       selectedStyle,
       materialsDetails,
@@ -4538,7 +4543,13 @@ function EstimatesPageInner() {
   function writeUnsavedSnapshot() {
     if (typeof window === "undefined") return;
     try {
-      window.localStorage.setItem(unsavedSnapshotKey, JSON.stringify(buildUnsavedSnapshot()));
+      const snapshot = buildUnsavedSnapshot();
+      try {
+        window.localStorage.setItem(unsavedSnapshotKey, JSON.stringify(snapshot));
+      } catch {
+        // Full: the estimate itself matters more than being able to erase later.
+        window.localStorage.setItem(unsavedSnapshotKey, JSON.stringify({ ...snapshot, projectPhotoInk: undefined }));
+      }
     } catch {
       // ignore
     }
@@ -4577,6 +4588,7 @@ function EstimatesPageInner() {
     parties,
     projectPhotoUrl,
     projectPhotoPath,
+    projectPhotoInk,
     selectedFenceType,
     selectedStyle,
     materialsDetails,
@@ -4691,6 +4703,7 @@ function EstimatesPageInner() {
       projectPhotoUrl: projectUrlSafe || projectDataBackup,
       projectPhotoPath,
       projectPhotoDataUrl: projectDataBackup,
+      projectPhotoInk: inkForStorage(projectPhotoInk, projectUrlSafe || projectDataBackup),
       selectedFenceType,
       selectedStyle,
       materialsDetails: normalizedMaterialsDetails,
@@ -4789,6 +4802,7 @@ function EstimatesPageInner() {
         });
         const lite = {
           ...mergedPayload,
+          projectPhotoInk: undefined,
           projectPhotoDataUrl: quotaSanitized.projectPhotoDataUrl,
           projectPhotoUrl:
             typeof mergedPayload.projectPhotoUrl === "string" && mergedPayload.projectPhotoUrl.startsWith("data:")
@@ -4928,6 +4942,7 @@ function EstimatesPageInner() {
         });
         const lite = {
           ...payload,
+          projectPhotoInk: undefined,
           projectPhotoDataUrl: quotaSanitized.projectPhotoDataUrl,
           projectPhotoUrl:
             typeof payload.projectPhotoUrl === "string" && payload.projectPhotoUrl.startsWith("data:")
@@ -5697,22 +5712,54 @@ function EstimatesPageInner() {
     return data;
   }
 
-  const [drawSource, setDrawSource] = useState<{ photo: File | string; justAdded: boolean } | null>(null);
+  const [drawSource, setDrawSource] = useState<{ photo: File | string; ink: PhotoInk | null; justAdded: boolean } | null>(null);
   const latestProjectPhotoRef = useRef<File | null>(null);
+  const projectPhotoUrlRef = useRef<string | null>(null);
+  useEffect(() => {
+    projectPhotoUrlRef.current = projectPhotoUrl;
+  }, [projectPhotoUrl]);
 
   useEffect(() => {
     if (!projectPhoto) latestProjectPhotoRef.current = null;
   }, [projectPhoto]);
 
-  async function setProjectPhotoFile(file: File) {
+  function openProjectPhoto() {
+    const photo = projectPhotoInk ? projectPhotoInk.file ?? projectPhotoInk.original : projectPhoto ?? (projectPhotoUrl || projectPhotoDataUrl);
+    if (photo) setDrawSource({ photo, ink: projectPhotoInk, justAdded: false });
+  }
+
+  // drawn: what was drawn on it, and the photo from before.
+  async function setProjectPhotoFile(file: File, drawn?: { ink: PhotoInk; original: File | string }) {
     latestProjectPhotoRef.current = file;
     setProjectPhoto(file);
-    const data = await projectPhotoForStorage(file);
+    setProjectPhotoInk(null);
+    const originalFile = drawn?.original instanceof File ? drawn.original : undefined;
+    const [data, original] = await Promise.all([
+      projectPhotoForStorage(file),
+      originalFile ? projectPhotoForStorage(originalFile) : (drawn?.original as string | undefined)
+    ]);
     if (!data || latestProjectPhotoRef.current !== file) return;
     setProjectPhotoDataUrl(data);
     setProjectPhotoUrl(data);
     setProjectPhotoPath(null);
+    if (drawn && drawn.ink.strokes.length && original) setProjectPhotoInk({ ...drawn.ink, original, file: originalFile });
   }
+
+  // Swap the original for a link once it uploads, which keeps the estimate small.
+  const inkOriginal = projectPhotoInk?.original;
+  useEffect(() => {
+    if (!draftId || !inkOriginal?.startsWith("data:")) return;
+    const blob = dataUrlToBlob(inkOriginal);
+    if (!blob) return;
+    let cancelled = false;
+    void uploadDraftPhoto({ draftId, file: blob, filename: "original.jpg", kind: "project" }).then((res) => {
+      if (cancelled || !res.ok) return;
+      setProjectPhotoInk((prev) => (prev?.original === inkOriginal ? { ...prev, original: res.url } : prev));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [draftId, inkOriginal]);
 
   function sanitizePhotosForStorage(input: {
     projectPhotoDataUrl: string | null;
@@ -6884,6 +6931,7 @@ function EstimatesPageInner() {
     setProjectPhotoUrl(null);
     setProjectPhotoPath(null);
     setProjectPhotoDataUrl(null);
+    setProjectPhotoInk(null);
     setTracePoints([]);
     setTenPercentDiscountEnabled(false);
     setOcrBusy(false);
@@ -6991,6 +7039,7 @@ function EstimatesPageInner() {
     setProjectPhotoPath(null);
     setProjectPhotoUrl(null);
     setProjectPhotoDataUrl(null);
+    setProjectPhotoInk(null);
 
     setMeasureOpen(false);
     setTracePoints([]);
@@ -7237,7 +7286,17 @@ function EstimatesPageInner() {
     const loadedUrl = typeof (d as any).projectPhotoUrl === "string" ? (d as any).projectPhotoUrl : null;
     const loadedData = typeof (d as any).projectPhotoDataUrl === "string" ? (d as any).projectPhotoDataUrl : null;
     setProjectPhotoDataUrl(loadedData && loadedData.startsWith("data:") ? loadedData : null);
-    setProjectPhotoUrl(loadedUrl || (loadedData && loadedData.startsWith("data:") ? loadedData : null));
+    const loadedPhoto = loadedUrl || (loadedData && loadedData.startsWith("data:") ? loadedData : null);
+    setProjectPhotoUrl(loadedPhoto);
+    const loadedInk = inkFromStorage((d as any).projectPhotoInk, loadedPhoto);
+    setProjectPhotoInk(loadedInk);
+    // Copies trimmed for the lists leave the strokes out; the full draft has them.
+    if (loadedPhoto && !loadedInk && storageId && storageId !== "__snapshot__") {
+      void fetchDraft({ id: storageId }).then((res) => {
+        const ink = res.ok ? inkFromStorage((res.draft as any)?.projectPhotoInk, loadedPhoto) : null;
+        if (ink && projectPhotoUrlRef.current === loadedPhoto) setProjectPhotoInk((prev) => prev ?? ink);
+      });
+    }
     setTenPercentDiscountEnabled(Boolean((d as any).tenPercentDiscountEnabled));
     // Restore combo cards (if present). Falls back to legacy single-card fields.
     const incomingCardsRaw = (d as any).comboCards;
@@ -8105,7 +8164,7 @@ function EstimatesPageInner() {
             type="button"
             data-no-swipe="true"
             aria-label="Open project photo"
-            onClick={() => setDrawSource({ photo: projectPhoto ?? String(projectPhotoUrl || projectPhotoDataUrl || ""), justAdded: false })}
+            onClick={openProjectPhoto}
             className="block w-full rounded-xl overflow-hidden border border-[rgba(255,255,255,.18)]"
           >
             <img
@@ -8120,7 +8179,7 @@ function EstimatesPageInner() {
           {projectPhotoUrl || projectPhotoDataUrl ? (
             <PrimaryButton
               data-no-swipe="true"
-              onClick={() => setDrawSource({ photo: projectPhoto ?? String(projectPhotoUrl || projectPhotoDataUrl || ""), justAdded: false })}
+              onClick={openProjectPhoto}
             >
               Draw
             </PrimaryButton>
@@ -8144,7 +8203,7 @@ function EstimatesPageInner() {
                 e.target.value = "";
                 if (!file) return;
                 void setProjectPhotoFile(file);
-                setDrawSource({ photo: file, justAdded: true });
+                setDrawSource({ photo: file, ink: null, justAdded: true });
               }}
               className="sr-only"
             />
@@ -8154,6 +8213,7 @@ function EstimatesPageInner() {
               onClick={() => {
                 setProjectPhoto(null);
                 setProjectPhotoDataUrl(null);
+                setProjectPhotoInk(null);
                 setProjectPhotoUrl(null);
                 setProjectPhotoPath(null);
               }}
@@ -8177,10 +8237,11 @@ function EstimatesPageInner() {
         ? createPortal(
           <PhotoDraw
             source={drawSource.photo}
-            onSave={(file) => {
+            ink={drawSource.ink}
+            onSave={(file, ink) => {
               setDrawSource(null);
-              void setProjectPhotoFile(file);
-              void scanProjectPhoto(file);
+              void setProjectPhotoFile(file, { ink, original: drawSource.photo });
+              if (ink.strokes.length) void scanProjectPhoto(file);
               setSaveNotice("Drawing added. Tap Save to keep it with this estimate.");
               window.setTimeout(() => setSaveNotice(null), 4000);
             }}

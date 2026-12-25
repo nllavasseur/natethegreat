@@ -2,6 +2,7 @@
 
 import React from "react";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
+import type { PhotoInk } from "@/lib/photoInk";
 
 type Point = { x: number; y: number; w: number };
 type Stroke = { color: string; erase: boolean; points: Point[] };
@@ -40,6 +41,37 @@ async function loadPhoto(source: File | string) {
   }
 }
 
+function packInk(photo: HTMLCanvasElement, strokes: Stroke[]): PhotoInk {
+  const round = (n: number) => Math.round(n * 10) / 10;
+  return {
+    width: photo.width,
+    height: photo.height,
+    strokes: strokes.map(({ color, erase, points }) => {
+      // Points closer than this add size without changing how the line looks.
+      let last: Point | null = null;
+      const kept = points.filter((p, i) => {
+        if (last && i < points.length - 1 && Math.hypot(p.x - last.x, p.y - last.y) < 1.5) return false;
+        last = p;
+        return true;
+      });
+      return { color, erase, points: kept.flatMap((p) => [round(p.x), round(p.y), round(p.w)]) };
+    })
+  };
+}
+
+function unpackInk(ink: PhotoInk, photo: HTMLCanvasElement): Stroke[] {
+  const scale = photo.width / ink.width;
+  return ink.strokes.map(({ color, erase, points }) => ({
+    color,
+    erase,
+    points: Array.from({ length: Math.floor(points.length / 3) }, (_, i) => ({
+      x: points[i * 3] * scale,
+      y: points[i * 3 + 1] * scale,
+      w: points[i * 3 + 2] * scale
+    }))
+  }));
+}
+
 // Draws the part of the stroke that point i completes, curving through midpoints.
 // The last half step waits for the next point, or for the pen to lift.
 function drawSegment(ctx: CanvasRenderingContext2D, stroke: Stroke, i: number, last = false) {
@@ -69,11 +101,15 @@ function drawSegment(ctx: CanvasRenderingContext2D, stroke: Stroke, i: number, l
 // draws and two fingers move and zoom.
 export default function PhotoDraw({
   source,
+  ink: savedInk,
   onSave,
   onClose
 }: {
+  // The photo without any drawing on it.
   source: File | string;
-  onSave: (photo: File) => void;
+  // Strokes from last time, which can still be erased or undone.
+  ink?: PhotoInk | null;
+  onSave: (photo: File, ink: PhotoInk) => void;
   // Closed without any drawing to keep.
   onClose: () => void;
 }) {
@@ -87,6 +123,7 @@ export default function PhotoDraw({
   const liveRef = React.useRef<{ id: number; stroke: Stroke } | null>(null);
   const touchesRef = React.useRef(new Map<number, { x: number; y: number }>());
   const penSeenRef = React.useRef(false);
+  const changedRef = React.useRef(false);
 
   const [status, setStatus] = React.useState<"loading" | "ready" | "failed">("loading");
   const [color, setColor] = React.useState(COLORS[0].value);
@@ -97,7 +134,10 @@ export default function PhotoDraw({
   const [saving, setSaving] = React.useState(false);
   const [saveFailed, setSaveFailed] = React.useState(false);
 
-  const syncCounts = () => setCounts({ done: strokesRef.current.length, undone: undoneRef.current.length });
+  const changed = () => {
+    changedRef.current = true;
+    setCounts({ done: strokesRef.current.length, undone: undoneRef.current.length });
+  };
 
   const redraw = () => {
     const ctx = inkRef.current?.getContext("2d");
@@ -139,6 +179,10 @@ export default function PhotoDraw({
         stageRef.current.prepend(photo);
         inkRef.current.width = photo.width;
         inkRef.current.height = photo.height;
+        if (savedInk) {
+          strokesRef.current = unpackInk(savedInk, photo);
+          setCounts({ done: strokesRef.current.length, undone: 0 });
+        }
         redraw();
         fitView();
         setStatus("ready");
@@ -246,26 +290,27 @@ export default function PhotoDraw({
     if (ctx) drawSegment(ctx, live.stroke, live.stroke.points.length - 1, true);
     strokesRef.current.push(live.stroke);
     undoneRef.current = [];
-    syncCounts();
+    changed();
   };
 
   const undo = () => {
     const s = strokesRef.current.pop();
-    if (s) undoneRef.current.push(s);
+    if (!s) return;
+    undoneRef.current.push(s);
     redraw();
-    syncCounts();
+    changed();
   };
   const redo = () => {
     const s = undoneRef.current.pop();
     if (s) strokesRef.current.push(s);
     redraw();
-    syncCounts();
+    changed();
   };
 
   const save = async () => {
     const photo = photoRef.current;
     const ink = inkRef.current;
-    if (!photo || !ink || !strokesRef.current.length) return onClose();
+    if (!photo || !ink || !changedRef.current) return onClose();
     setSaving(true);
     setSaveFailed(false);
     const out = document.createElement("canvas");
@@ -278,7 +323,7 @@ export default function PhotoDraw({
     ctx.drawImage(ink, 0, 0);
     const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/jpeg", 0.92));
     setSaving(false);
-    if (blob) onSave(new File([blob], "project-photo.jpg", { type: "image/jpeg" }));
+    if (blob) onSave(new File([blob], "project-photo.jpg", { type: "image/jpeg" }), packInk(photo, strokesRef.current));
     else setSaveFailed(true);
   };
 
@@ -289,7 +334,7 @@ export default function PhotoDraw({
   return (
     <div className="vf-sharp fixed inset-0 z-[95] flex flex-col bg-[#0c0f09] select-none" role="dialog" aria-modal="true" aria-label="Draw on photo" data-no-swipe="true" style={{ WebkitTouchCallout: "none" }}>
       <div className="flex items-center justify-between gap-2 px-3 pb-2 pt-[calc(env(safe-area-inset-top)+10px)]">
-        <SecondaryButton onClick={() => (counts.done ? setConfirmClose(true) : onClose())}>Close</SecondaryButton>
+        <SecondaryButton onClick={() => (changedRef.current ? setConfirmClose(true) : onClose())}>Close</SecondaryButton>
         <div className="text-center text-[12px] text-[var(--muted)]">
           {saveFailed ? "Couldn't save the drawing. Try again." : "Two fingers to zoom and move"}
         </div>
@@ -300,7 +345,7 @@ export default function PhotoDraw({
 
       {confirmClose ? (
         <div className="mx-3 mb-2 flex items-center justify-between gap-2 rounded-xl border border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)] px-3 py-2 text-[13px] font-extrabold">
-          <span>Throw away this drawing?</span>
+          <span>{savedInk ? "Throw away these changes?" : "Throw away this drawing?"}</span>
           <span className="flex gap-2">
             <SecondaryButton onClick={() => setConfirmClose(false)}>Keep drawing</SecondaryButton>
             <SecondaryButton className="!border-[rgba(255,80,80,.6)]" onClick={onClose}>Throw away</SecondaryButton>

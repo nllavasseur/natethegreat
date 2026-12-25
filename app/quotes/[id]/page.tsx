@@ -74,6 +74,7 @@ function stripDataUrlsFromPreInstall(input: unknown) {
 function toQuoteDetailCacheLite(d: DraftEntry): DraftEntry {
   const out: any = { ...(d as any) };
   out.projectPhotoDataUrl = null;
+  delete out.projectPhotoInk;
   out.preInstallPhotos = stripDataUrlsFromPreInstall((d as any)?.preInstallPhotos);
   out.contract = null;
   out.items = null;
