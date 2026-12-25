@@ -13,6 +13,8 @@ const nextConfig = {
   // Keep this simple + stable. Add allowedDevOrigins only if you truly need it.
   reactStrictMode: true,
   productionBrowserSourceMaps: true,
+  // Lets a page tell when it was loaded from an older cached copy (see TopBar).
+  env: { NEXT_PUBLIC_BUILD_SHA: process.env.VERCEL_GIT_COMMIT_SHA || "" },
   images: {
     remotePatterns: supabaseHost
       ? [

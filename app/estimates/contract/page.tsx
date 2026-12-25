@@ -3,6 +3,7 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { money } from "@/lib/money";
+import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
 import { DEFAULT_WORKSPACE_ID, fetchDraft, resolveWorkspaceId } from "@/lib/draftsStore";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 import { computeGateAwareMaterialsBreakdown, computeMaterialsAndExpensesTotal } from "@/lib/totals";
@@ -40,6 +41,44 @@ function snapshotMatchesDraftId(snap: any, draftId: string) {
   } catch {
     return false;
   }
+}
+
+function hasLineItems(d: any) {
+  return Boolean(d) && [d.items, d.takeoffMaterials].some((list) => Array.isArray(list) && list.length > 0);
+}
+
+// The calendar and queue keep trimmed copies of jobs that carry no line items.
+function hasContractDetail(d: any) {
+  return hasLineItems(d) || Boolean(d?.contract && Object.keys(d.contract).length > 0);
+}
+
+function draftTs(d: any) {
+  return Number(d?.updatedAt ?? d?.createdAt ?? 0) || 0;
+}
+
+async function fetchContractDraft(id: string) {
+  const remote = await fetchDraft({ id });
+  const draft = remote.ok ? remote.draft : null;
+  if (hasContractDetail(draft)) return draft;
+  const canon = await fetchCanonicalQuoteById({ quoteId: id });
+  return canon.ok && hasContractDetail(canon.quote) ? canon.quote : draft;
+}
+
+// These are served from cache, so history.back() can bring up a copy from before
+// the last deploy. Loading them again gets the current version.
+const CACHED_PAGES = ["/quotes", "/calendar", "/tasks", "/totals", "/portfolio"];
+
+function goBack() {
+  try {
+    const from = new URL(document.referrer);
+    if (from.origin === window.location.origin && CACHED_PAGES.includes(from.pathname)) {
+      window.location.replace(from.href);
+      return;
+    }
+  } catch {
+    // no referrer
+  }
+  window.history.back();
 }
 
 function buildContractFromDraft(draftId: string, draft: any): ContractData {
@@ -1456,8 +1495,7 @@ export default function EstimateContractPage() {
 
   const setDataFromDraft = React.useCallback((id: string, draft: any) => {
     try {
-      const hasLineItems = Array.isArray((draft as any)?.items) || Array.isArray((draft as any)?.takeoffMaterials) || Array.isArray((draft as any)?.segments);
-      if (!hasLineItems && (draft as any)?.contract) {
+      if (!hasLineItems(draft) && hasContractDetail(draft)) {
         const c = (draft as any).contract as ContractData;
         const estName = String(((draft as any)?.title ?? (draft as any)?.estimateName ?? (draft as any)?.name ?? "") || "").trim();
         if (estName && !String((c as any)?.estimate?.name || "").trim()) {
@@ -1478,6 +1516,24 @@ export default function EstimateContractPage() {
     } catch {
     }
   }, []);
+
+  // Shows the copy on this device first, then the saved one unless the device's
+  // copy is both complete and newer. Returns whether a full contract was shown.
+  const showDraft = React.useCallback(async (id: string, isCancelled: () => boolean) => {
+    const snap = readUnsavedSnapshot();
+    const local = snapshotMatchesDraftId(snap, id) ? snap : readDraftStore()?.[id];
+    const localTs = local === snap ? Number.MAX_SAFE_INTEGER : draftTs(local);
+    const localComplete = hasContractDetail(local);
+    if (localComplete && !isCancelled()) setDataFromDraft(id, local);
+
+    const remote = await fetchContractDraft(id).catch(() => null);
+    if (isCancelled()) return true;
+    if (remote && (!localComplete || (hasContractDetail(remote) && draftTs(remote) >= localTs))) {
+      setDataFromDraft(id, remote);
+      return hasContractDetail(remote);
+    }
+    return localComplete;
+  }, [setDataFromDraft]);
 
   const computeDocTitle = React.useCallback((d: ContractData | null) => {
     try {
@@ -1500,35 +1556,7 @@ export default function EstimateContractPage() {
     if (!draftId) return;
     let cancelled = false;
 
-    const refresh = async () => {
-      try {
-        let localTs = 0;
-
-        const snap = readUnsavedSnapshot();
-        if (snapshotMatchesDraftId(snap, draftId)) {
-          localTs = Number.MAX_SAFE_INTEGER;
-          setDataFromDraft(draftId, snap);
-        } else {
-          try {
-            const store = readDraftStore();
-            const local = store?.[draftId];
-            if (local) {
-              localTs = Number((local as any)?.updatedAt ?? (local as any)?.createdAt ?? 0) || 0;
-              setDataFromDraft(draftId, local);
-            }
-          } catch {
-          }
-        }
-
-        const remote = await fetchDraft({ id: draftId });
-        if (cancelled) return;
-        if (remote.ok && remote.draft) {
-          const remoteTs = Number((remote.draft as any)?.updatedAt ?? (remote.draft as any)?.createdAt ?? 0) || 0;
-          if (remoteTs >= localTs) setDataFromDraft(draftId, remote.draft);
-        }
-      } catch {
-      }
-    };
+    const refresh = () => showDraft(draftId, () => cancelled);
 
     const debouncedRefresh = (() => {
       let t: any = null;
@@ -1611,7 +1639,7 @@ export default function EstimateContractPage() {
       window.removeEventListener("vf-drafts-changed", onChanged);
       window.removeEventListener("storage", onStorage);
     };
-  }, [draftId]);
+  }, [draftId, showDraft]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -1635,32 +1663,7 @@ export default function EstimateContractPage() {
           }
         })();
         if (!cancelled) setDraftId(nextDraftId);
-        if (nextDraftId) {
-          let localTs = 0;
-
-          const snap = readUnsavedSnapshot();
-          if (!cancelled && snapshotMatchesDraftId(snap, nextDraftId)) {
-            localTs = Number.MAX_SAFE_INTEGER;
-            setDataFromDraft(nextDraftId, snap);
-          } else {
-          try {
-            const store = readDraftStore();
-            const local = store?.[nextDraftId];
-            if (!cancelled && local) {
-              localTs = Number((local as any)?.updatedAt ?? (local as any)?.createdAt ?? 0) || 0;
-              setDataFromDraft(nextDraftId, local);
-            }
-          } catch {
-          }
-          }
-
-          const remote = await fetchDraft({ id: nextDraftId });
-          if (!cancelled && remote.ok && remote.draft) {
-            const remoteTs = Number((remote.draft as any)?.updatedAt ?? (remote.draft as any)?.createdAt ?? 0) || 0;
-            if (remoteTs >= localTs) setDataFromDraft(nextDraftId, remote.draft);
-            return;
-          }
-        }
+        if (nextDraftId && (await showDraft(nextDraftId, () => cancelled))) return;
       } catch {
         // ignore
       }
@@ -1694,7 +1697,7 @@ export default function EstimateContractPage() {
     return () => {
       cancelled = true;
     };
-  }, [setDataFromDraft]);
+  }, [showDraft]);
 
   React.useEffect(() => {
     setPortalReady(true);
@@ -2003,7 +2006,7 @@ export default function EstimateContractPage() {
           <div className="noPrint stickyBack" aria-label="Contract actions">
             <div className="stickyBackInner">
               <div className="stickyBar">
-                <button onClick={() => window.history.back()} className="backBtnHalf">Back</button>
+                <button onClick={goBack} className="backBtnHalf">Back</button>
                 <button onClick={handleEmail} className="backBtnHalf" disabled={!estimate.customer.email}>Email</button>
                 <button onClick={handlePrint} className="backBtnHalf">Print / Save PDF</button>
               </div>
