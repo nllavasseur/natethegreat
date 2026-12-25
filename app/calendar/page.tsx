@@ -653,6 +653,12 @@ function toKey(d: Date) {
   return `${y}-${m}-${day}`;
 }
 
+// globals.css makes <body> the scroller on some browsers, where window.scrollY
+// stays 0 however far down the page is.
+function isAtPageTop() {
+  return window.scrollY <= 0 && document.body.scrollTop <= 0;
+}
+
 function pad2(n: number) {
   return String(n).padStart(2, "0");
 }
@@ -2059,6 +2065,7 @@ export default function CalendarPage() {
   const edgeFlipLastRef = React.useRef(0);
   const pullRefreshRef = React.useRef<{ y: number; armed: boolean } | null>(null);
   const [pullRefreshing, setPullRefreshing] = React.useState(false);
+  const [pullSpinnerTop, setPullSpinnerTop] = React.useState(0);
 
   // While a job is being dragged, hovering a screen edge flips the month so
   // jobs can be carried across months. Steps once per ~650ms while held.
@@ -3784,15 +3791,18 @@ export default function CalendarPage() {
       style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 136px)" }}
       onTouchStart={(e) => {
         // Only armed when the pull begins while already at the top of the page.
-        pullRefreshRef.current = { y: e.touches?.[0]?.clientY ?? 0, armed: window.scrollY <= 0 };
+        pullRefreshRef.current = { y: e.touches?.[0]?.clientY ?? 0, armed: isAtPageTop() };
       }}
       onTouchMove={(e) => {
         const s = pullRefreshRef.current;
         if (!s || !s.armed || jobDragActiveRef.current) return;
         const y = e.touches?.[0]?.clientY ?? 0;
         // Pull-to-refresh: downward swipe that began at the very top of the page.
-        if (y - s.y > 80 && window.scrollY <= 0) {
+        if (y - s.y > 80 && isAtPageTop()) {
           pullRefreshRef.current = null;
+          // Sits in the gap between the top navigation and the calendar.
+          const nav = document.querySelector("nav[aria-label='Top navigation']");
+          setPullSpinnerTop(Math.max(8, (nav?.getBoundingClientRect().bottom ?? 0) - 10));
           setPullRefreshing(true);
           try {
             window.dispatchEvent(new Event("vf-drafts-changed"));
@@ -3809,9 +3819,13 @@ export default function CalendarPage() {
       }}
     >
       {pullRefreshing ? (
-        <div className="fixed left-0 right-0 z-[80] flex justify-center pointer-events-none px-4" style={{ top: "calc(var(--vf-header-h,0px) + 8px)" }}>
-          <div className="rounded-full border border-[rgba(31,200,120,.55)] bg-[rgba(20,30,24,.85)] px-4 py-2 text-[11px] font-black shadow-glass animate-pulse">
-            Refreshing…
+        <div className="fixed left-0 right-0 z-[80] flex justify-center pointer-events-none px-4" style={{ top: pullSpinnerTop }}>
+          <div
+            role="status"
+            aria-label="Refreshing"
+            className="h-9 w-9 grid place-items-center rounded-full border border-[rgba(255,255,255,.16)] bg-[rgba(20,30,24,.92)] shadow-glass"
+          >
+            <div className="h-5 w-5 rounded-full border-[3px] border-[rgba(255,255,255,.22)] border-t-[rgba(31,200,120,.95)] animate-spin" />
           </div>
         </div>
       ) : null}
