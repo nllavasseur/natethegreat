@@ -1,15 +1,15 @@
 "use client";
 
 import React from "react";
+import { fetchLiveVersion, isOutdated } from "@/lib/appVersion";
 
-const BUILD_SHA = process.env.NEXT_PUBLIC_BUILD_SHA || "";
 const STALE_RELOAD_KEY = "vf_stale_reload_v1";
 
 // Going back to a page can bring up the browser's saved copy from before the
 // last deploy. Reload once per version to get the current one. Estimates is
 // never cached, and reloading it could interrupt an edit.
 function reloadIfStale(liveSha: string) {
-  if (!BUILD_SHA || !liveSha || liveSha === BUILD_SHA) return;
+  if (!isOutdated(liveSha)) return;
   if (window.location.pathname.startsWith("/estimates")) return;
   try {
     if (window.sessionStorage.getItem(STALE_RELOAD_KEY) === liveSha) return;
@@ -27,16 +27,10 @@ export default function TopBar() {
   React.useEffect(() => {
     let cancelled = false;
     (async () => {
-      try {
-        const res = await fetch("/api/version", { cache: "no-store" });
-        const json = (await res.json()) as any;
-        const s = typeof json?.sha === "string" ? json.sha : "";
-        if (cancelled) return;
-        setSha(s);
-        reloadIfStale(s);
-      } catch {
-        if (!cancelled) setSha("");
-      }
+      const live = await fetchLiveVersion();
+      if (cancelled) return;
+      setSha(live);
+      reloadIfStale(live);
     })();
     return () => {
       cancelled = true;

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
+import PullToRefresh from "@/components/PullToRefresh";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import { money } from "@/lib/money";
 import { computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
@@ -280,8 +281,7 @@ export default function QuotesPage() {
   );
   const [searchQuery, setSearchQuery] = useState(() => placeOnOpen.search ?? "");
   const [quotesLoading, setQuotesLoading] = useState(false);
-  const requestLoadRef = useRef<(() => void) | null>(null);
-  const loadNowRef = useRef<(() => void) | null>(null);
+  const loadNowRef = useRef<(() => Promise<void>) | null>(null);
   const [activeRange, setActiveRange] = useState<QuotesRangeKey>(DEFAULT_QUOTES_RANGE);
   const activeRangeRef = useRef<QuotesRangeKey>(DEFAULT_QUOTES_RANGE);
   const savedRangeRef = useRef<QuotesRangeKey>(DEFAULT_QUOTES_RANGE);
@@ -710,7 +710,7 @@ export default function QuotesPage() {
     const widened = isWiderQuotesRange(next, activeRangeRef.current);
     activeRangeRef.current = next;
     setActiveRange(next);
-    if (widened) loadNowRef.current?.();
+    if (widened) void loadNowRef.current?.();
   };
 
   const chooseRange = (next: QuotesRangeKey) => {
@@ -1328,8 +1328,7 @@ export default function QuotesPage() {
       };
     })();
 
-    requestLoadRef.current = requestLoad;
-    loadNowRef.current = () => void load();
+    loadNowRef.current = load;
     void load();
 
     let realtimeChannel: any = null;
@@ -2596,6 +2595,7 @@ export default function QuotesPage() {
 
   return (
     <div className="vf-sharp" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 136px)" }}>
+      <PullToRefresh onRefresh={() => loadNowRef.current?.()} />
       {diagEnabled ? (
         <div className="px-4 pt-3">
           <div className="max-w-[980px] mx-auto">
@@ -2801,20 +2801,6 @@ export default function QuotesPage() {
               className="block box-border flex-1 max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
               style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
             />
-            {quotesLoading ? (
-              <div className="shrink-0 text-[10px] font-black text-[var(--muted)] animate-pulse whitespace-nowrap">Syncing…</div>
-            ) : null}
-            <button
-              type="button"
-              data-no-swipe="true"
-              onClick={() => requestLoadRef.current?.()}
-              disabled={quotesLoading}
-              aria-label="Refresh"
-              title="Refresh"
-              className="shrink-0 rounded-full border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] hover:bg-[rgba(255,255,255,.16)] w-9 h-9 grid place-items-center text-[15px] font-black disabled:opacity-40"
-            >
-              <span className={quotesLoading ? "inline-block animate-spin" : "inline-block"}>↻</span>
-            </button>
           </div>
           <div ref={tabRowRef} className="flex items-center gap-2 overflow-x-auto pb-1" style={{ WebkitOverflowScrolling: "touch" }}>
             <div

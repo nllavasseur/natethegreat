@@ -5,6 +5,7 @@ import NextImage from "next/image";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import PhotoDimensionsReview from "@/components/PhotoDimensionsReview";
+import PullToRefresh from "@/components/PullToRefresh";
 import SwipeGallery from "@/components/SwipeGallery";
 import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select } from "@/components/ui";
 import { IconChevronRight, IconPhoto, IconRefresh } from "@/components/icons";
@@ -4438,61 +4439,101 @@ function EstimatesPageInner() {
     }
   }
 
+  // Everything on screen, for picking up where the user left off after loading a
+  // new version. Used once and read only by the next page load.
+  const resumeKey = "vf_estimate_resume_v1";
+  const [resumeOnOpen] = useState<any>(() => {
+    try {
+      return JSON.parse(window.sessionStorage.getItem(resumeKey) || "null");
+    } catch {
+      return null;
+    }
+  });
+
+  function loadNewVersion() {
+    const photoWouldBeLost =
+      Boolean(projectPhotoDataUrl) &&
+      (!projectPhotoUrl || projectPhotoUrl.startsWith("data:")) &&
+      !sanitizePhotosForStorage({ projectPhotoDataUrl, preInstallPhotos }).projectPhotoDataUrl;
+    const busy = saving || savingAsNew || photoScanBusy || preInstallPendingCount > 0;
+    try {
+      if (photoWouldBeLost || busy) throw new Error("busy");
+      const payload = buildUnsavedSnapshot();
+      window.sessionStorage.setItem(
+        resumeKey,
+        JSON.stringify({ ...payload, cloneParam, extraPostSize, takeoffManualItems, takeoffPerPanelAddons, takeoffManualDraft })
+      );
+    } catch {
+      setSaveNotice("A new version is ready. Save this estimate, then pull down again.");
+      window.setTimeout(() => setSaveNotice(null), 5000);
+      return;
+    }
+    window.location.reload();
+  }
+
+  function showUpToDate() {
+    setSaveNotice("You're on the latest version.");
+    window.setTimeout(() => setSaveNotice(null), 2000);
+  }
+
+  function buildUnsavedSnapshot() {
+    const comboPayload = {
+      comboCards,
+      activeComboCardId
+    };
+
+    const sanitized = sanitizePhotosForStorage({ projectPhotoDataUrl, preInstallPhotos });
+    const projectDataBackup = sanitized.projectPhotoDataUrl;
+    const projectUrlSafe = typeof projectPhotoUrl === "string" && projectPhotoUrl.startsWith("data:") ? null : projectPhotoUrl;
+    const preInstallForStorage = mergePreInstallForStorage(preInstallPhotos, sanitized.preInstallPhotos);
+
+    return {
+      draftId,
+      draftParam,
+      title: estimateName,
+      estimateName,
+      customerName,
+      projectAddress,
+      phoneNumber,
+      email,
+      tenPercentDiscountEnabled,
+      splitWithNeighborsEnabled,
+      parties,
+      // Keep photo state in the snapshot so navigating away/back doesn't wipe in-progress photo edits.
+      // Prefer remote URL if available; otherwise keep a small local data backup.
+      projectPhotoUrl: projectUrlSafe || projectDataBackup,
+      projectPhotoPath,
+      projectPhotoDataUrl: projectDataBackup,
+      selectedFenceType,
+      selectedStyle,
+      materialsDetails,
+      extraPosts,
+      ...comboPayload,
+      fenceBuilder,
+      materialUnitPrices,
+      takeoffUnitPriceOverrides,
+      takeoffQtyOverrides,
+      laborDays,
+      laborManualDays,
+      laborManualCost,
+      gradingPrice,
+      treeRemovalPrice,
+      toughDigEnabled,
+      gradeEnabled,
+      stumpGrindingPrice,
+      doubleGateCount: effectiveDoubleGateCount,
+      referenceLength,
+      notes,
+      preInstallPhotos: preInstallForStorage,
+      segments,
+      items
+    };
+  }
+
   function writeUnsavedSnapshot() {
     if (typeof window === "undefined") return;
     try {
-      const comboPayload = {
-        comboCards,
-        activeComboCardId
-      };
-
-      const sanitized = sanitizePhotosForStorage({ projectPhotoDataUrl, preInstallPhotos });
-      const projectDataBackup = sanitized.projectPhotoDataUrl;
-      const projectUrlSafe = typeof projectPhotoUrl === "string" && projectPhotoUrl.startsWith("data:") ? null : projectPhotoUrl;
-      const preInstallForStorage = mergePreInstallForStorage(preInstallPhotos, sanitized.preInstallPhotos);
-
-      const payload = {
-        draftId,
-        draftParam,
-        title: estimateName,
-        estimateName,
-        customerName,
-        projectAddress,
-        phoneNumber,
-        email,
-        tenPercentDiscountEnabled,
-        splitWithNeighborsEnabled,
-        parties,
-        // Keep photo state in the snapshot so navigating away/back doesn't wipe in-progress photo edits.
-        // Prefer remote URL if available; otherwise keep a small local data backup.
-        projectPhotoUrl: projectUrlSafe || projectDataBackup,
-        projectPhotoPath,
-        projectPhotoDataUrl: projectDataBackup,
-        selectedFenceType,
-        selectedStyle,
-        materialsDetails,
-        extraPosts,
-        ...comboPayload,
-        fenceBuilder,
-        materialUnitPrices,
-        takeoffUnitPriceOverrides,
-        takeoffQtyOverrides,
-        laborDays,
-        laborManualDays,
-        laborManualCost,
-        gradingPrice,
-        treeRemovalPrice,
-        toughDigEnabled,
-        gradeEnabled,
-        stumpGrindingPrice,
-        doubleGateCount: effectiveDoubleGateCount,
-        referenceLength,
-        notes,
-        preInstallPhotos: preInstallForStorage,
-        segments,
-        items
-      };
-      window.localStorage.setItem(unsavedSnapshotKey, JSON.stringify(payload));
+      window.localStorage.setItem(unsavedSnapshotKey, JSON.stringify(buildUnsavedSnapshot()));
     } catch {
       // ignore
     }
@@ -5806,21 +5847,30 @@ function EstimatesPageInner() {
 
   useEffect(() => {
     const id = draftParam;
-    if (!id) return;
+    if (!id || resumeOnOpen?.draftParam === id) return;
     void loadDraft(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftParam]);
 
   useEffect(() => {
     const id = cloneParam;
-    if (!id) return;
+    if (!id || resumeOnOpen?.cloneParam === id) return;
     // Clone-lite: copy only customer fields, segments, and additional services.
     void loadDraftForClone(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cloneParam]);
 
   useEffect(() => {
+    if (!resumeOnOpen) return;
+    window.sessionStorage.removeItem(resumeKey);
+    void loadDraft("__resume__", { source: "resume" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
     if (typeof window === "undefined") return;
+    if (resumeOnOpen && (resumeOnOpen.draftParam ?? null) === (draftParam ?? null)) return;
+    if (resumeOnOpen && !draftParam) return;
     try {
       const raw = window.localStorage.getItem(unsavedSnapshotKey);
       if (!raw) return;
@@ -6936,7 +6986,7 @@ function EstimatesPageInner() {
     setItems(additionalItems as QuoteItem[]);
   }
 
-  async function loadDraft(id: string, opts?: { source?: "snapshot" | "draft" }) {
+  async function loadDraft(id: string, opts?: { source?: "snapshot" | "draft" | "resume" }) {
     // Hold the restore flag for the whole load (including remote fetches) so the
     // debounced unsaved-snapshot writer can't persist a blank form mid-load and
     // later clobber the autofilled fields.
@@ -7008,6 +7058,8 @@ function EstimatesPageInner() {
       } catch {
         d = null;
       }
+    } else if (source === "resume") {
+      d = resumeOnOpen;
     } else {
       d = store[id] as any;
     }
@@ -7021,7 +7073,7 @@ function EstimatesPageInner() {
       return did;
     })();
 
-    const storageId = source === "snapshot" ? String(effectiveId || "") : String(id || "");
+    const storageId = source === "resume" ? "" : source === "snapshot" ? String(effectiveId || "") : String(id || "");
 
     if (storageId && storageId !== "__snapshot__") {
       try {
@@ -7100,8 +7152,8 @@ function EstimatesPageInner() {
     setMaterialsDetailsOpen(false);
     setMeasureOpen(false);
 
-    const snapDraftId = source === "snapshot" && typeof (d as any).draftId === "string" ? String((d as any).draftId) : null;
-    setDraftId(source === "snapshot" ? snapDraftId : id);
+    const snapDraftId = source !== "draft" && typeof (d as any).draftId === "string" ? String((d as any).draftId) : null;
+    setDraftId(source === "draft" ? id : snapDraftId);
     setEstimateName(String((d as any).title ?? (d as any).estimateName ?? ""));
     setCustomerName(String(d.customerName ?? ""));
     setProjectAddress(String(d.projectAddress ?? ""));
@@ -7486,7 +7538,7 @@ function EstimatesPageInner() {
         ? (((d as any).takeoffManualItems as any[]) as QuoteItem[]).filter((x) => x && typeof x === "object")
         : []
     );
-    setTakeoffManualDraft({ desc: "", qty: "", unitPrice: "" });
+    setTakeoffManualDraft((d as any).takeoffManualDraft ?? { desc: "", qty: "", unitPrice: "" });
 
     setTakeoffPerPanelAddons(
       Array.isArray((d as any).takeoffPerPanelAddons)
@@ -7679,6 +7731,7 @@ function EstimatesPageInner() {
 
   return (
     <div className="vf-sharp min-h-[100dvh] space-y-4 pb-[calc(env(safe-area-inset-bottom)+120px)]">
+      <PullToRefresh onUpdate={loadNewVersion} onCurrent={showUpToDate} />
       {portalReady && photoViewerSrc ? createPortal(
         <div className="vf-sharp fixed inset-0 z-[90] grid place-items-center p-3" data-no-swipe="true">
           <div
