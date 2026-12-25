@@ -10,7 +10,7 @@ import { money } from "@/lib/money";
 import { computeGateAwareMaterialsBreakdown, computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
 import { fetchDraft, upsertDraft, uploadDraftPhoto } from "@/lib/draftsStore";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
-import { DEFAULT_MATERIAL_UNIT_PRICES, fetchRemotePriceSheet, readLocalPriceSheet, writeLocalPriceSheet } from "@/lib/priceSheet";
+import { DEFAULT_MATERIAL_UNIT_PRICES, fetchRemotePriceSheet, readLocalPriceSheet, savePriceSheet, writeLocalPriceSheet } from "@/lib/priceSheet";
 import type { QuoteItem, SectionKey } from "@/lib/types";
 
 const sectionOptions: { key: SectionKey; label: string }[] = [
@@ -4306,6 +4306,60 @@ function EstimatesPageInner() {
       return [] as QuoteItem[];
     }
   }, [baseComboCardId, comboCards, fenceBuilder, materialUnitPrices, segments, takeoffQtyOverrides, takeoffUnitPriceOverrides]);
+
+  // Unit-price edits on this estimate that differ from the price sheet.
+  const priceSheetPendingChanges = useMemo(() => {
+    const byKey = new Map<string, { sheetKey: string; name: string; price: number; was: number }>();
+    for (const m of Array.isArray(generatedMaterials) ? generatedMaterials : []) {
+      const override = Number((takeoffUnitPriceOverrides as any)[takeoffLineKeyForItem(m)]);
+      if (!Number.isFinite(override) || override < 0) continue;
+      const name = String((m as any).name || "").trim();
+      const priceKey = typeof (m as any).priceKey === "string" ? String((m as any).priceKey).trim() : "";
+      const sheetKey = priceKey || name;
+      if (!sheetKey) continue;
+      const was = getUnitPriceFromMap({ materialUnitPrices, name, priceKey: priceKey || undefined });
+      if (Math.abs(override - was) < 0.005) continue;
+      byKey.set(sheetKey, { sheetKey, name, price: override, was });
+    }
+    return Array.from(byKey.values());
+  }, [generatedMaterials, materialUnitPrices, takeoffUnitPriceOverrides]);
+
+  const [priceSheetSyncSaving, setPriceSheetSyncSaving] = useState(false);
+  const [priceSheetSyncNote, setPriceSheetSyncNote] = useState("");
+
+  async function pushPriceChangesToSheet() {
+    const changes = priceSheetPendingChanges;
+    if (!changes.length || priceSheetSyncSaving) return;
+    setPriceSheetSyncSaving(true);
+    setPriceSheetSyncNote("");
+    try {
+      const remote = await fetchRemotePriceSheet();
+      const base = remote?.prices ?? readLocalPriceSheet()?.prices ?? {};
+      const merged: Record<string, number> = { ...base };
+      for (const c of changes) merged[c.sheetKey] = c.price;
+
+      // This draft's saved prices sit above the sheet; update them too so the
+      // new sheet price isn't shadowed by the old value.
+      const draftNext = { ...draftPricesRef.current };
+      for (const c of changes) {
+        const nk = normalizeUnitPriceKey(c.sheetKey);
+        for (const dk of Object.keys(draftNext)) {
+          if (dk === c.sheetKey || (nk && normalizeUnitPriceKey(dk) === nk)) draftNext[dk] = c.price;
+        }
+        draftNext[c.sheetKey] = c.price;
+      }
+      draftPricesRef.current = draftNext;
+
+      await savePriceSheet(merged);
+      sheetPricesRef.current = { ...merged };
+      rebuildMaterialUnitPrices();
+      setPriceSheetSyncNote(`Updated ${changes.length} price${changes.length === 1 ? "" : "s"} on the Price Sheet`);
+    } catch {
+      setPriceSheetSyncNote("Couldn't update the Price Sheet. Try again.");
+    } finally {
+      setPriceSheetSyncSaving(false);
+    }
+  }
 
   useEffect(() => {
     if ((generatedMaterials?.length || 0) > 0) {
@@ -9260,6 +9314,33 @@ function EstimatesPageInner() {
                                   </div>
                                 </div>
                               ))}
+
+                              {priceSheetPendingChanges.length ? (
+                                <div className="rounded-xl border border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.10)] px-3 py-2">
+                                  <div className="text-[12px] font-extrabold">
+                                    {priceSheetPendingChanges.length} price{priceSheetPendingChanges.length === 1 ? "" : "s"} changed from the Price Sheet
+                                  </div>
+                                  <div className="mt-1 grid gap-0.5">
+                                    {priceSheetPendingChanges.map((c) => (
+                                      <div key={c.sheetKey} className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted)] min-w-0">
+                                        <span className="truncate min-w-0">{c.name || c.sheetKey}</span>
+                                        <span className="shrink-0">{money(c.was)} → {money(c.price)}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                  <PrimaryButton
+                                    type="button"
+                                    data-no-swipe="true"
+                                    disabled={priceSheetSyncSaving}
+                                    onClick={() => void pushPriceChangesToSheet()}
+                                    className="mt-2 w-full"
+                                  >
+                                    {priceSheetSyncSaving ? "Updating…" : "Update Price Sheet"}
+                                  </PrimaryButton>
+                                </div>
+                              ) : priceSheetSyncNote ? (
+                                <div className="text-[11px] font-bold text-[rgba(31,200,120,.95)] px-1">{priceSheetSyncNote}</div>
+                              ) : null}
 
                               <div className="rounded-xl border border-[rgba(255,214,10,.35)] bg-[rgba(255,214,10,.10)] px-3 py-2">
                                 <div className="flex items-center justify-between gap-2">
