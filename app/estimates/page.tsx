@@ -4,10 +4,12 @@ import { useRouter } from "next/navigation";
 import NextImage from "next/image";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import PhotoDimensionsReview from "@/components/PhotoDimensionsReview";
 import SwipeGallery from "@/components/SwipeGallery";
 import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select } from "@/components/ui";
 import { IconChevronRight, IconPhoto, IconRefresh } from "@/components/icons";
 import { openInMaps } from "@/lib/maps";
+import { readPhotoDimensions, type PhotoRun } from "@/lib/photoDimensions";
 import { money } from "@/lib/money";
 import { searchMaterials } from "@/lib/search";
 import { computeGateAwareMaterialsBreakdown, computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
@@ -5357,6 +5359,61 @@ function EstimatesPageInner() {
     ]);
   }
 
+  // Only the latest scan may open the review; clearing or changing the photo
+  // (including opening another estimate) cancels the one in progress.
+  const photoScanFileRef = useRef<File | null>(null);
+  const [photoScanBusy, setPhotoScanBusy] = useState(false);
+  const [photoScanNote, setPhotoScanNote] = useState("");
+  const [photoScanReview, setPhotoScanReview] = useState<{ photo: string; runs: PhotoRun[] } | null>(null);
+
+  useEffect(() => {
+    if (projectPhoto === photoScanFileRef.current) return;
+    photoScanFileRef.current = null;
+    setPhotoScanBusy(false);
+    setPhotoScanNote("");
+    setPhotoScanReview(null);
+  }, [projectPhoto]);
+
+  async function scanProjectPhoto(file: File) {
+    photoScanFileRef.current = file;
+    setPhotoScanBusy(true);
+    setPhotoScanNote("");
+    setPhotoScanReview(null);
+    // Larger than the saved copy so small handwriting stays readable.
+    const photo = await fileToCompressedDataUrl(file, 2000, 0.85);
+    const result = photo ? await readPhotoDimensions(photo) : ({ ok: false, reason: "failed" } as const);
+    if (photoScanFileRef.current !== file) return;
+    setPhotoScanBusy(false);
+    if (result.ok && result.runs.length && photo) setPhotoScanReview({ photo, runs: result.runs });
+    else if (result.ok) setPhotoScanNote("No handwritten dimensions found.");
+    else if (result.reason === "failed") setPhotoScanNote("Couldn't read the dimensions. Enter them below, or add the photo again to retry.");
+  }
+
+  function applyPhotoRuns(runs: Array<{ length: number; gate: PhotoRun["gate"] }>, mode: "replace" | "add") {
+    const labels = segmentOptions();
+    const primaryPartyId = parties[0]?.id;
+    setSegments((prev) => {
+      const kept = mode === "add" ? prev : [];
+      return [
+        ...kept,
+        ...runs.map((run, i) => ({
+          id: `${Date.now()}-${i}-${Math.random().toString(16).slice(2)}`,
+          label: labels[Math.min(kept.length + i, labels.length - 1)],
+          length: run.length,
+          removed: false,
+          removal: false,
+          gate: run.gate === "walk",
+          cardId: null,
+          gateType: run.gate,
+          payerType: splitWithNeighborsEnabled ? ("individual" as const) : undefined,
+          payerPartyId: splitWithNeighborsEnabled && primaryPartyId ? primaryPartyId : undefined,
+          payerPartyIds: undefined
+        }))
+      ];
+    });
+    setPhotoScanReview(null);
+  }
+
   function patchSegment(
     id: string,
     patch: Partial<{
@@ -7973,6 +8030,7 @@ function EstimatesPageInner() {
                 const file = e.target.files?.[0] ?? null;
                 setProjectPhoto(file);
                 if (file) {
+                  void scanProjectPhoto(file);
                   fileToCompressedDataUrl(file, 1280, 0.72).then((data) => {
                     if (!data) return;
                     setProjectPhotoDataUrl(data);
@@ -7998,7 +8056,28 @@ function EstimatesPageInner() {
             </SecondaryButton>
           ) : null}
         </div>
+        {photoScanBusy || photoScanNote ? (
+          <div role="status" className="mt-3 flex items-center gap-2 text-[12px] text-[var(--muted)]">
+            {photoScanBusy ? (
+              <span className="h-4 w-4 shrink-0 rounded-full border-2 border-[rgba(255,255,255,.22)] border-t-[rgba(31,200,120,.95)] animate-spin" />
+            ) : null}
+            {photoScanBusy ? "Reading your handwritten dimensions…" : photoScanNote}
+          </div>
+        ) : null}
       </GlassCard>
+
+      {portalReady && photoScanReview
+        ? createPortal(
+          <PhotoDimensionsReview
+            photo={photoScanReview.photo}
+            runs={photoScanReview.runs}
+            hasSegments={segments.some((sg) => Number(sg.length) > 0)}
+            onApply={applyPhotoRuns}
+            onClose={() => setPhotoScanReview(null)}
+          />,
+          document.body
+        )
+        : null}
 
       <SectionTitle
         title="Fence segments"
