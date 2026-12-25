@@ -502,7 +502,7 @@ export default function TasksPage() {
   }
 
   return (
-    <div style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 88px)" }} className="max-w-full overflow-x-hidden">
+    <div style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 88px)" }} className="vf-sharp max-w-full overflow-x-hidden">
       <div className="flex items-center justify-between max-w-full">
         <SectionTitle title="Tasks" />
         <div className="flex items-center gap-2">
