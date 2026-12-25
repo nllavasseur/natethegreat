@@ -28,6 +28,7 @@ import {
   writeQuotesRange,
   type QuotesRangeKey
 } from "@/lib/quotesRange";
+import { searchItems } from "@/lib/search";
 import { getQuotesDraftsSession, setQuotesDraftsSession } from "@/lib/sessionDraftsCache";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 import type { QuoteItem } from "@/lib/types";
@@ -1798,8 +1799,31 @@ export default function QuotesPage() {
 
   // Built per page on first use, so a swipe only computes the page it reveals.
   const stacksForPage = useMemo(() => {
+    const query = searchQuery.trim();
+    // One or two letters match names only; nearly every quote has some address
+    // or style word starting with them.
+    const namesOnly = /^\p{L}{1,2}$/u.test(query);
+    // Any run of phone digits works, such as the last four.
+    const phoneDigits = /^[\d\s()+.-]{3,}$/.test(query) ? query.replace(/\D/g, "") : "";
+    const searchFields = (c: any) => {
+      if (namesOnly) return [c.customerName || c.title];
+      const phone = String(c.phoneNumber || "").replace(/\D/g, "");
+      return [
+        c.customerName,
+        c.estimateTitle,
+        c.projectAddress,
+        phoneDigits.length >= 3 && phone.includes(phoneDigits) ? query : c.phoneNumber,
+        c.styleLabel,
+        c.style,
+        c.material,
+        c.status,
+        c.scheduledAt,
+        c.startDate,
+        c.installDate
+      ];
+    };
+
     const cardsForPage = (page: StatusPage) => {
-      const q = String(searchQuery || "").trim().toLowerCase();
       const recency = (c: any) => {
         const u = Number((c as any).updatedAt ?? 0);
         const cr = Number((c as any).createdAt ?? 0);
@@ -1827,39 +1851,7 @@ export default function QuotesPage() {
           })
         : cards.filter((c) => String((c as any).status ?? "estimate").trim().toLowerCase() === page);
 
-      const withSearch = (() => {
-        if (!q) return byStatus;
-        const tokens = q.split(/\s+/).filter(Boolean);
-        const qDigits = q.replace(/\D/g, "");
-        return byStatus.filter((c) => {
-          const hay = [
-            c.id,
-            c.title,
-            c.estimateTitle,
-            c.customerName,
-            c.projectAddress,
-            c.style,
-            c.styleLabel,
-            String((c as any).material || ""),
-            String((c as any).phoneNumber || ""),
-            c.status,
-            String((c as any).scheduledAt || ""),
-            String((c as any).startDate || ""),
-            String((c as any).endDate || ""),
-            String((c as any).installDate || "")
-          ]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase();
-          // Every whitespace-separated token must match somewhere.
-          if (tokens.every((t) => hay.includes(t))) return true;
-          // Digits-only fallback so phone formats like (555) 123-4567 match 5551234567.
-          if (qDigits.length >= 3 && hay.replace(/\D/g, "").includes(qDigits)) return true;
-          return false;
-        });
-      })();
-
-      const indexed = withSearch.map((c, idx) => ({ c, idx }));
+      const indexed = byStatus.map((c, idx) => ({ c, idx }));
 
       if (page === "all") {
         indexed.sort((a, b) => {
@@ -1939,7 +1931,7 @@ export default function QuotesPage() {
         return indexed.map((x) => x.c);
       }
 
-      return withSearch;
+      return byStatus;
     };
 
     const buildStacks = (page: StatusPage) => {
@@ -1956,7 +1948,7 @@ export default function QuotesPage() {
 
       const order: Array<{ key: string; label: string; cards: any[] }> = [];
       const byKey = new Map<string, { key: string; label: string; cards: any[] }>();
-      for (const c of cardsForPage(page) as any[]) {
+      for (const c of searchItems(cardsForPage(page) as any[], query, searchFields)) {
         const key = keyFor(c) || `__no_customer__:${String((c as any).id || "")}`;
         const existing = byKey.get(key);
         if (existing) {

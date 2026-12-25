@@ -9,6 +9,7 @@ import {
   savePriceSheet,
   writeLocalPriceSheet
 } from "@/lib/priceSheet";
+import { searchMaterials } from "@/lib/search";
 
 type SheetCat = "aluminum" | "vinyl" | "wood" | "misc";
 
@@ -218,12 +219,8 @@ export default function PriceSheetPage() {
   }, []);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return rows.filter((r) => {
-      if (cat !== "all" && r.cat !== cat) return false;
-      if (!q) return true;
-      return r.name.toLowerCase().includes(q) || r.key.toLowerCase().includes(q);
-    });
+    const inCategory = rows.filter((r) => cat === "all" || r.cat === cat);
+    return searchMaterials(inCategory, query, (r) => r.name);
   }, [rows, query, cat]);
 
   const customizedCount = useMemo(() => {

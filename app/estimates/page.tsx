@@ -8,6 +8,7 @@ import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select 
 import { IconRefresh } from "@/components/icons";
 import { openInMaps } from "@/lib/maps";
 import { money } from "@/lib/money";
+import { searchMaterials } from "@/lib/search";
 import { computeGateAwareMaterialsBreakdown, computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
 import { fetchDraft, upsertDraft, uploadDraftPhoto } from "@/lib/draftsStore";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
@@ -7606,6 +7607,13 @@ function EstimatesPageInner() {
     }
   }
 
+  const searchMaterialPrices = (query: string) =>
+    searchMaterials(
+      Object.entries(materialUnitPrices).sort((a, b) => a[0].localeCompare(b[0])),
+      query,
+      ([name]) => name
+    );
+
   const phoneDigits = String(phoneNumber || "").replace(/[^0-9+]/g, "");
   const canCall = phoneDigits.length >= 7;
   const canMessage = phoneDigits.length >= 7;
@@ -8689,13 +8697,7 @@ function EstimatesPageInner() {
                                     </div>
 
                                     <div className="mt-2 max-h-[220px] overflow-auto rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.04)]">
-                                      {Object.entries(materialUnitPrices)
-                                        .filter(([k]) => {
-                                          const q = String(takeoffManualMaterialPickerQuery || "").trim().toLowerCase();
-                                          if (!q) return true;
-                                          return String(k || "").toLowerCase().includes(q);
-                                        })
-                                        .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+                                      {searchMaterialPrices(takeoffManualMaterialPickerQuery)
                                         .slice(0, 200)
                                         .map(([name, price]) => (
                                           <button
@@ -8762,13 +8764,7 @@ function EstimatesPageInner() {
 
                                       {takeoffManualDescSuggestOpen ? (
                                         <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-20 max-h-[220px] overflow-auto rounded-xl border border-[rgba(255,255,255,.12)] bg-[rgba(0,0,0,.40)] backdrop-blur">
-                                          {Object.entries(materialUnitPrices)
-                                            .filter(([k]) => {
-                                              const q = String(takeoffManualDraft.desc || "").trim().toLowerCase();
-                                              if (!q) return false;
-                                              return String(k || "").toLowerCase().includes(q);
-                                            })
-                                            .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+                                          {(String(takeoffManualDraft.desc || "").trim() ? searchMaterialPrices(takeoffManualDraft.desc) : [])
                                             .slice(0, 10)
                                             .map(([name, price]) => (
                                               <button
@@ -12381,13 +12377,7 @@ function EstimatesPageInner() {
                             </div>
 
                             <div className="mt-2 max-h-[220px] overflow-auto rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.04)]">
-                              {Object.entries(materialUnitPrices)
-                                .filter(([k]) => {
-                                  const q = String(takeoffPerPanelMaterialPickerQuery || "").trim().toLowerCase();
-                                  if (!q) return true;
-                                  return String(k || "").toLowerCase().includes(q);
-                                })
-                                .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+                              {searchMaterialPrices(takeoffPerPanelMaterialPickerQuery)
                                 .slice(0, 200)
                                 .map(([name, price]) => (
                                   <button
@@ -12454,13 +12444,7 @@ function EstimatesPageInner() {
 
                               {takeoffPerPanelDescSuggestOpen ? (
                                 <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-20 max-h-[220px] overflow-auto rounded-xl border border-[rgba(255,255,255,.12)] bg-[rgba(0,0,0,.40)] backdrop-blur">
-                                  {Object.entries(materialUnitPrices)
-                                    .filter(([k]) => {
-                                      const q = String(takeoffPerPanelDraft.desc || "").trim().toLowerCase();
-                                      if (!q) return false;
-                                      return String(k || "").toLowerCase().includes(q);
-                                    })
-                                    .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+                                  {(String(takeoffPerPanelDraft.desc || "").trim() ? searchMaterialPrices(takeoffPerPanelDraft.desc) : [])
                                     .slice(0, 10)
                                     .map(([name, price]) => (
                                       <button

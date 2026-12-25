@@ -14,6 +14,7 @@ import {
 import { startChangePolling } from "@/lib/changePolling";
 import { openInMaps } from "@/lib/maps";
 import { isPastEstimateAppointment } from "@/lib/quotesRange";
+import { searchItems } from "@/lib/search";
 import { getCalendarDraftsSession, setCalendarDraftsSession } from "@/lib/sessionDraftsCache";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 import { createPortal } from "react-dom";
@@ -2981,11 +2982,9 @@ export default function CalendarPage() {
               : "no slot";
       return { id, name, status, rawStatus, cached: cached?.status || "", hidden, cj, sd, rank: (d as any)?.queueRank, inQ, reason };
     });
-    const q = diagQuery.trim().toLowerCase();
-    const interesting = rows.filter((r) => {
-      if (q) return r.id.toLowerCase().includes(q) || r.name.toLowerCase().includes(q);
-      return r.inQ || r.cached || r.status === "sold" || r.rawStatus === "sold" || r.cj;
-    });
+    const interesting = diagQuery.trim()
+      ? searchItems(rows, diagQuery, (r) => [r.name, r.id])
+      : rows.filter((r) => r.inQ || r.cached || r.status === "sold" || r.rawStatus === "sold" || r.cj);
     return interesting.slice(0, 80);
   }, [diagOn, diagQuery, drafts, draftsPatched, soldQueue]);
 
