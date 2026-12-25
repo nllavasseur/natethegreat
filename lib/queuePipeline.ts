@@ -1,3 +1,4 @@
+import { recordStatusChange } from "@/lib/closedJobs";
 import { fetchClosedStatus, patchEntriesStatus, upsertDraft, type ClosedStatus } from "@/lib/draftsStore";
 import { deleteCanonicalJob, upsertCanonicalQuote } from "@/lib/canonicalStore";
 import { DEFAULT_WORKSPACE_ID, resolveWorkspaceId } from "@/lib/draftsStore";
@@ -299,6 +300,7 @@ export async function setStatusFromQuotes(params: {
   store[sid] = next;
   writeStore(store);
   writeQuotesStatusCache(sid, status, ts);
+  recordStatusChange(sid, status, ts);
   const remote = await safeUpsert(sid, next, true);
   try {
     // A status change re-derives placement (sold -> queue order, others -> none).

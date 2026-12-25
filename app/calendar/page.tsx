@@ -16,6 +16,7 @@ import {
 import { startChangePolling } from "@/lib/changePolling";
 import { openInMaps } from "@/lib/maps";
 import { isPastEstimateAppointment } from "@/lib/quotesRange";
+import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
 import { searchItems } from "@/lib/search";
 import { getCalendarDraftsSession, setCalendarDraftsSession } from "@/lib/sessionDraftsCache";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
@@ -469,10 +470,6 @@ function pickQueueLock(preferred: DraftEntry, fallback: DraftEntry) {
   return { queueLocked, queueLockedAt };
 }
 
-function isClosedStatus(status: unknown) {
-  return status === "complete" || status === "void";
-}
-
 // Combines two remote copies of one job. The older copy only fills in fields the
 // newer source doesn't carry; a date the newer one lists as empty was cleared.
 function overlayNewer(older: DraftEntry, newer: DraftEntry): DraftEntry {
@@ -789,7 +786,11 @@ export default function CalendarPage() {
   // Status-cache-patched view of drafts for queue/scheduling math so a
   // locally-authoritative status (e.g. just marked sold) cannot be reverted
   // by a stale remote row before the draft store catches up.
-  const draftsPatched = React.useMemo(() => applyQuotesStatusCache(drafts), [drafts]);
+  // Finished jobs never belong on the calendar, even if a copy still has a date.
+  const draftsPatched = React.useMemo(
+    () => applyQuotesStatusCache(drafts).map((d) => (isClosedStatus(d.status) ? { ...d, calendarHidden: true } : d)),
+    [drafts]
+  );
   const [blockOuts, setBlockOuts] = React.useState<BlockOut[]>([]);
   const [portalReady, setPortalReady] = React.useState(false);
   const [blockOpen, setBlockOpen] = React.useState(false);
@@ -1023,6 +1024,7 @@ export default function CalendarPage() {
       let remoteTasksErr = "";
       let remoteQuotesOk = false;
       let remoteCanonOk = false;
+      let closedJobs: ClosedJobs = new Map();
 
       // Prefer fast calendar snapshot if available; it fetches only the visible window + sold queue.
       try {
@@ -1174,6 +1176,11 @@ export default function CalendarPage() {
           remoteQuotesOk = Boolean((quotesRes as any)?.ok) && Array.isArray((quotesRes as any)?.drafts);
           remoteCanonOk = Boolean((canonQuotesRes as any)?.ok) && Array.isArray((canonQuotesRes as any)?.quotes);
 
+          closedJobs = findClosedJobs([
+            ...(remoteQuotesOk ? (quotesRes as any).drafts : []),
+            ...(remoteCanonOk ? (canonQuotesRes as any).quotes : [])
+          ]);
+
           const newestById = new Map<string, DraftEntry>();
           for (const d of [
             ...(Array.isArray(remoteList) ? remoteList : []),
@@ -1186,7 +1193,7 @@ export default function CalendarPage() {
             newestById.set(id, !prev ? d : ts(d) > ts(prev) ? overlayNewer(prev, d) : overlayNewer(d, prev));
           }
           if (newestById.size > 0) {
-            remoteList = Array.from(newestById.values());
+            remoteList = applyClosedJobs(Array.from(newestById.values()), closedJobs);
             remoteListOk = true;
           }
         } catch {
@@ -1243,7 +1250,8 @@ export default function CalendarPage() {
 
       // Re-read local store right before merge so recent local mutations (toggles, locks, moves)
       // can't be overwritten by a stale snapshot captured before the remote fetch finished.
-      const latestLocalList = (() => {
+      saveClosedJobs(closedJobs);
+      const latestLocalList = applyClosedJobs((() => {
         try {
           // If there was a recent local mutation, prefer the authoritative local draft store.
           // Calendar-specific caches can lag behind queuePipeline writes and cause UI to bounce.
@@ -1254,7 +1262,7 @@ export default function CalendarPage() {
         } catch {
         }
         return readLocalLiteList();
-      })();
+      })(), closedJobs);
 
       const merged = mergeDraftLists(latestLocalList, remoteList);
 

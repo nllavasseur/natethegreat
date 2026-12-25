@@ -19,6 +19,7 @@ import {
 import { startChangePolling } from "@/lib/changePolling";
 import { fetchJobTasks } from "@/lib/jobTasksStore";
 import { setStatusFromQuotes } from "@/lib/queuePipeline";
+import { applyClosedJobs, findClosedJobs, saveClosedJobs } from "@/lib/closedJobs";
 import { pageScroller, readQuotesPlace, saveQuotesPlace } from "@/lib/quotesPlace";
 import {
   DEFAULT_QUOTES_RANGE,
@@ -1047,11 +1048,14 @@ export default function QuotesPage() {
       } catch {
       }
 
-      const remoteList = remoteListRaw.filter((d) => !tombstones[String((d as any)?.id || "")]);
+      const closedJobs = findClosedJobs([...snapshotList, ...entriesList]);
+      saveClosedJobs(closedJobs);
+
+      const remoteList = applyClosedJobs(remoteListRaw, closedJobs).filter((d) => !tombstones[String((d as any)?.id || "")]);
 
       const remoteIds = new Set(remoteList.map((d) => String((d as any)?.id || "")));
       const byId = new Map<string, DraftEntry>();
-      for (const d of Array.isArray(localList) ? localList : []) {
+      for (const d of applyClosedJobs(localList, closedJobs)) {
         const id = String((d as any)?.id || "");
         if (!id) continue;
         // The remote copy is outside the range, so an older local copy (e.g.
@@ -1089,7 +1093,7 @@ export default function QuotesPage() {
       const mergedLite = (Array.isArray(merged) ? merged : [])
         .filter((d) => !tombstones[String((d as any)?.id || "")])
         .map((d) => toQuotesDraftLite({ ...(d as any) } as any));
-      const mergedLitePatched = applyStatusCache(mergedLite);
+      const mergedLitePatched = applyClosedJobs(applyStatusCache(mergedLite), closedJobs);
 
       let scheduledPatched = mergedLitePatched;
       try {
@@ -1190,7 +1194,7 @@ export default function QuotesPage() {
           if (!s) continue;
           const ts = getTs(d);
           const prev = nextStatusCache[id];
-          if (!prev || ts >= Number(prev.ts || 0)) nextStatusCache[id] = { status: s, ts };
+          if (!prev || closedJobs.has(id) || ts >= Number(prev.ts || 0)) nextStatusCache[id] = { status: s, ts };
         }
         writeQuotesStatusCache(nextStatusCache);
       } catch {
