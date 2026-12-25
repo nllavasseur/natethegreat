@@ -1,4 +1,5 @@
 import { DEFAULT_WORKSPACE_ID, resolveWorkspaceId } from "@/lib/draftsStore";
+import { upcomingScheduledFilter } from "@/lib/quotesRange";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
 function isMissingRelationError(e: any) {
@@ -92,7 +93,7 @@ export type CanonicalQuoteSummaryRow = {
   preinstall_count?: number | null;
 };
 
-export async function fetchCanonicalQuoteSummaries(params?: { workspaceId?: string; limit?: number }) {
+export async function fetchCanonicalQuoteSummaries(params?: { workspaceId?: string; limit?: number; sinceMs?: number | null }) {
   if (!supabaseConfigured) return { ok: false as const, reason: "supabase_not_configured" as const, quotes: [] as any[] };
 
   const workspaceId = resolveWorkspaceId(params?.workspaceId);
@@ -108,12 +109,20 @@ export async function fetchCanonicalQuoteSummaries(params?: { workspaceId?: stri
     let supportsExtended = true;
     let activeSelect = selectSummaryFull;
 
+    const sinceMs = params?.sinceMs ?? null;
+    // created_at is the row's first sync time here, not the quote's creation
+    // date, so the created-date match relies on quotes_entries instead.
+    const rangeFilter = () =>
+      [
+        `updated_at.gte.${new Date(sinceMs ?? 0).toISOString()}`,
+        "status.eq.sold",
+        ...(supportsExtended ? [upcomingScheduledFilter()] : [])
+      ].join(",");
+
     const fetchPage = async (from: number, to: number): Promise<any[]> => {
       for (;;) {
-        const res = await supabase
-          .from("vf_quotes")
-          .select(activeSelect)
-          .eq("workspace_id", workspaceId)
+        const base = supabase.from("vf_quotes").select(activeSelect).eq("workspace_id", workspaceId);
+        const res = await (sinceMs == null ? base : base.or(rangeFilter()))
           .order("updated_at", { ascending: false })
           // Deterministic tiebreaker: rows sharing updated_at must not drift
           // between pages or .range() pagination can skip them.

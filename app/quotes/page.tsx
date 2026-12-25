@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import { money } from "@/lib/money";
 import { computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
-import { DEFAULT_WORKSPACE_ID, fetchDraftIndex, fetchDrafts, fetchDraftsByIds, fetchQuotesEntries, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
+import { DEFAULT_WORKSPACE_ID, fetchDraftIndex, fetchDrafts, fetchDraftsByIds, fetchQuotesEntries, fetchQuotesEntryIds, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
 import {
   deleteCanonicalJob,
   fetchCanonicalJobsByQuoteIds,
@@ -16,6 +16,16 @@ import {
 } from "@/lib/canonicalStore";
 import { fetchJobTasks } from "@/lib/jobTasksStore";
 import { setStatusFromQuotes } from "@/lib/queuePipeline";
+import {
+  DEFAULT_QUOTES_RANGE,
+  QUOTES_RANGES,
+  isInQuotesRange,
+  isWiderQuotesRange,
+  rangeCutoffMs,
+  readQuotesRange,
+  writeQuotesRange,
+  type QuotesRangeKey
+} from "@/lib/quotesRange";
 import { getQuotesDraftsSession, setQuotesDraftsSession } from "@/lib/sessionDraftsCache";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 import type { QuoteItem } from "@/lib/types";
@@ -241,6 +251,11 @@ export default function QuotesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [quotesLoading, setQuotesLoading] = useState(false);
   const requestLoadRef = useRef<(() => void) | null>(null);
+  const loadNowRef = useRef<(() => void) | null>(null);
+  const [activeRange, setActiveRange] = useState<QuotesRangeKey>(DEFAULT_QUOTES_RANGE);
+  const activeRangeRef = useRef<QuotesRangeKey>(DEFAULT_QUOTES_RANGE);
+  const savedRangeRef = useRef<QuotesRangeKey>(DEFAULT_QUOTES_RANGE);
+  const [searchAllDates, setSearchAllDates] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [openStatusId, setOpenStatusId] = useState<string | null>(null);
@@ -661,6 +676,36 @@ export default function QuotesPage() {
     }
   }
 
+  const applyRange = (next: QuotesRangeKey) => {
+    const widened = isWiderQuotesRange(next, activeRangeRef.current);
+    activeRangeRef.current = next;
+    setActiveRange(next);
+    if (widened) loadNowRef.current?.();
+  };
+
+  const chooseRange = (next: QuotesRangeKey) => {
+    savedRangeRef.current = next;
+    writeQuotesRange(next);
+    setSearchAllDates(false);
+    applyRange(next);
+  };
+
+  const changeSearch = (next: string) => {
+    setSearchQuery(next);
+    if (searchAllDates && !next.trim()) {
+      setSearchAllDates(false);
+      applyRange(savedRangeRef.current);
+    }
+  };
+
+  // Must stay above the load effect so the first fetch uses the saved range.
+  useEffect(() => {
+    const saved = readQuotesRange();
+    savedRangeRef.current = saved;
+    activeRangeRef.current = saved;
+    setActiveRange(saved);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     const getTs = (d: any) => Number(d?.updatedAt ?? d?.createdAt) || 0;
@@ -686,6 +731,13 @@ export default function QuotesPage() {
       }
       loadInFlightRef.current = true;
       setQuotesLoading(true);
+      const range = activeRangeRef.current;
+      const sinceMs = rangeCutoffMs(range);
+      const rangeChanged = () => {
+        if (activeRangeRef.current === range) return false;
+        loadQueuedRef.current = true;
+        return true;
+      };
 
       try {
       try {
@@ -795,18 +847,23 @@ export default function QuotesPage() {
       // Fetch the light remote sources in parallel; merge dedupes by id + newest ts.
       // The drafts table holds full payloads (contract/items/photos) so it is
       // only fetched as a fallback when the canonical summary fetch fails.
-      const [canonRes, snapRes, draftIdxRes] = await Promise.allSettled([
-        withTimeout(fetchCanonicalQuoteSummaries({ limit: remoteLimit }) as any, 20000),
-        withTimeout(fetchQuotesEntries({ limit: remoteLimit }) as any, 20000),
-        withTimeout(fetchDraftIndex({ limit: remoteLimit + 1000 }) as any, 15000)
+      const [canonRes, snapRes, draftIdxRes, entryIdxRes] = await Promise.allSettled([
+        withTimeout(fetchCanonicalQuoteSummaries({ limit: remoteLimit, sinceMs }) as any, 20000),
+        withTimeout(fetchQuotesEntries({ limit: remoteLimit, sinceMs }) as any, 20000),
+        withTimeout(fetchDraftIndex({ limit: remoteLimit + 1000 }) as any, 15000),
+        sinceMs == null ? Promise.resolve(null) : withTimeout(fetchQuotesEntryIds() as any, 15000)
       ]);
+      if (rangeChanged()) return;
 
       const canon = canonRes.status === "fulfilled" ? (canonRes.value as any) : null;
       const snap = snapRes.status === "fulfilled" ? (snapRes.value as any) : null;
       const draftIdx = draftIdxRes.status === "fulfilled" ? (draftIdxRes.value as any) : null;
       const draftIndexIds: string[] = draftIdx?.ok && Array.isArray(draftIdx?.ids) ? (draftIdx.ids as string[]) : [];
 
-      const canonicalOk = Boolean(canon?.ok && Array.isArray(canon?.quotes) && canon.quotes.length > 0);
+      const entryIdx = entryIdxRes.status === "fulfilled" ? (entryIdxRes.value as any) : null;
+      const entryIds: Set<string> | null = entryIdx?.ok ? new Set<string>(entryIdx.ids as string[]) : null;
+
+      const canonicalOk = Boolean(canon?.ok && Array.isArray(canon?.quotes) && (canon.quotes.length > 0 || sinceMs != null));
       if (canonicalOk) {
         snapshotList = (canon.quotes as DraftEntry[]) || [];
       }
@@ -866,16 +923,21 @@ export default function QuotesPage() {
         }));
       }
 
-      remoteListRaw = mergeRemote(mergeRemote(snapshotList, entriesList), draftsList);
+      const createdAtById = new Map(entriesList.filter((d) => d.createdAt).map((d) => [d.id, d.createdAt]));
+      remoteListRaw = mergeRemote(mergeRemote(snapshotList, entriesList), draftsList).map((d) => ({
+        ...d,
+        createdAt: createdAtById.get(d.id) ?? d.createdAt
+      }));
 
       // Gap-fill: vf_quotes / quotes_entries are trigger-fed snapshots and can
       // miss drafts written before the sync existed. The drafts table is the
       // source of truth, so fetch its (light) id index unconditionally and pull
-      // full payloads only for ids missing from the snapshot sources.
+      // full payloads only for ids missing from the snapshot sources. With a
+      // date range, ids outside it are known through entryIds, not missing.
       try {
-        if (draftIndexIds.length) {
+        if (draftIndexIds.length && (sinceMs == null || entryIds)) {
           const known = new Set(remoteListRaw.map((d) => String((d as any)?.id || "")));
-          const missingIds = draftIndexIds.filter((id) => id && !known.has(id));
+          const missingIds = draftIndexIds.filter((id) => id && !known.has(id) && !entryIds?.has(id));
           if (missingIds.length) {
             const extra = (await withTimeout(fetchDraftsByIds({ ids: missingIds }) as any, 20000).catch(() => null)) as any;
             if (extra?.ok && Array.isArray(extra?.drafts) && extra.drafts.length) {
@@ -901,10 +963,14 @@ export default function QuotesPage() {
 
       const remoteList = remoteListRaw.filter((d) => !tombstones[String((d as any)?.id || "")]);
 
+      const remoteIds = new Set(remoteList.map((d) => String((d as any)?.id || "")));
       const byId = new Map<string, DraftEntry>();
       for (const d of Array.isArray(localList) ? localList : []) {
         const id = String((d as any)?.id || "");
         if (!id) continue;
+        // The remote copy is outside the range, so an older local copy (e.g.
+        // still marked sold) is stale and must not stand in for it.
+        if (sinceMs != null && canonicalOk && entryIds?.has(id) && !remoteIds.has(id) && getTs(d) < sinceMs) continue;
         byId.set(id, d as any);
       }
       for (const d of Array.isArray(remoteList) ? remoteList : []) {
@@ -1005,6 +1071,8 @@ export default function QuotesPage() {
       } catch {
       }
 
+      if (rangeChanged()) return;
+
       // Auto-unschedule estimates whose scheduled day has already passed.
       try {
         const todayStart = new Date();
@@ -1017,6 +1085,9 @@ export default function QuotesPage() {
           const ms = new Date(s).getTime();
           if (!Number.isFinite(ms) || ms >= todayStart.getTime()) return d;
           const id = String(d?.id || "");
+          // This writes to the remote draft, so never act on a local copy whose
+          // remote version was not loaded for the current range.
+          if (sinceMs != null && !remoteIds.has(id)) return d;
           if (id) expiredIds.push(id);
           return { ...d, scheduledAt: null, estimateAssignee: null, updatedAt: Date.now() };
         });
@@ -1193,6 +1264,7 @@ export default function QuotesPage() {
     })();
 
     requestLoadRef.current = requestLoad;
+    loadNowRef.current = () => void load();
     void load();
 
     let realtimeChannel: any = null;
@@ -1322,6 +1394,7 @@ export default function QuotesPage() {
               ? {
                   ...d,
                   status,
+                  updatedAt: Date.now(),
                   calendarHidden: status === "sold" ? false : status === "void" ? true : d.calendarHidden,
                   scheduledAt: status === "estimate" ? (d as any).scheduledAt : null,
                   estimateAssignee: status === "estimate" ? (d as any).estimateAssignee : null,
@@ -1523,7 +1596,8 @@ export default function QuotesPage() {
   }
 
   const cards = useMemo(() => {
-    return drafts.map((d) => {
+    const cutoffMs = rangeCutoffMs(activeRange);
+    return drafts.filter((d) => isInQuotesRange(d, cutoffMs)).map((d) => {
       const items = Array.isArray(d.items) ? d.items : [];
 
       const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
@@ -1703,7 +1777,7 @@ export default function QuotesPage() {
         createdAt
       };
     });
-  }, [drafts]);
+  }, [drafts, activeRange]);
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = { all: 0, estimate: 0, pending: 0, sold: 0, complete: 0, void: 0 };
@@ -2089,7 +2163,7 @@ export default function QuotesPage() {
           <div className="flex items-center gap-2">
             <input
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => changeSearch(e.target.value)}
               placeholder="Search name, address, phone, style…"
               className="block box-border flex-1 max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
               style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
@@ -2110,6 +2184,24 @@ export default function QuotesPage() {
             </button>
           </div>
           <div className="flex items-center gap-2 overflow-x-auto pb-1" style={{ WebkitOverflowScrolling: "touch" }}>
+            <div
+              data-no-swipe="true"
+              className="relative shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-extrabold whitespace-nowrap bg-[rgba(64,156,255,.30)] border-[rgba(64,156,255,.55)] focus-within:ring-2 focus-within:ring-[rgba(255,255,255,.5)]"
+            >
+              <span aria-hidden="true">{QUOTES_RANGES.find((r) => r.key === activeRange)?.label} ▾</span>
+              <select
+                aria-label="Date range"
+                value={activeRange}
+                onChange={(e) => chooseRange(e.target.value as QuotesRangeKey)}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-[16px] text-black"
+              >
+                {QUOTES_RANGES.map((r) => (
+                  <option key={r.key} value={r.key}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </div>
             {(["all", "estimate", "pending", "sold", "complete", "void"] as Array<DraftEntry["status"] | "all">).map((s) => (
               <button
                 key={s}
@@ -2127,13 +2219,28 @@ export default function QuotesPage() {
               </button>
             ))}
           </div>
+          {searchQuery.trim() && activeRange !== "all" ? (
+            <SecondaryButton
+              data-no-swipe="true"
+              onClick={() => {
+                setSearchAllDates(true);
+                applyRange("all");
+              }}
+            >
+              Search all dates
+            </SecondaryButton>
+          ) : null}
         </div>
         <div className={"mt-1 grid gap-2 " + (!tapReady ? "pointer-events-none" : "")}
           aria-busy={!tapReady}
         >
           {filteredCards.length === 0 ? (
             <div className="text-sm text-[var(--muted)]">
-              {cards.length === 0
+              {quotesLoading && cards.length === 0
+                ? "Loading quotes…"
+                : cards.length === 0 && activeRange !== "all"
+                ? "No quotes in this date range."
+                : cards.length === 0
                 ? "No saved quotes yet. Save an estimate to see it here."
                 : "No quotes match your search or filter."}
             </div>

@@ -1,3 +1,4 @@
+import { upcomingScheduledFilter } from "@/lib/quotesRange";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
 export const LEGACY_WORKSPACE_ID = "b0fbbfe6-9ee1-4e1b-bb9a-cb51ef240df7";
@@ -237,7 +238,7 @@ type QuotesEntryRow = {
   job_task_snooze?: any;
 };
 
-export async function fetchQuotesEntries(params?: { workspaceId?: string; limit?: number }) {
+export async function fetchQuotesEntries(params?: { workspaceId?: string; limit?: number; sinceMs?: number | null }) {
   if (!supabaseConfigured) return { ok: false as const, reason: "supabase_not_configured" as const, drafts: [] as any[] };
   const workspaceId = resolveWorkspaceId(params?.workspaceId);
   const defaultWorkspaceId = String(DEFAULT_WORKSPACE_ID || "").trim();
@@ -249,15 +250,25 @@ export async function fetchQuotesEntries(params?: { workspaceId?: string; limit?
     const selectCols =
       "draft_id,updated_at,created_at_ms,updated_at_ms,status,calendar_hidden,scheduled_iso,scheduled_at,install_date,start_date,labor_days,queue_rank,estimate_assignee,customer_name,title,phone_number,project_address,selected_style_name,project_photo_url,preinstall_count,totals,job_tasks,job_task_snooze";
 
+    const sinceMs = params?.sinceMs ?? null;
+    const rangeFilter =
+      sinceMs == null
+        ? null
+        : [
+            `updated_at.gte.${new Date(sinceMs).toISOString()}`,
+            `updated_at_ms.gte.${sinceMs}`,
+            `created_at_ms.gte.${sinceMs}`,
+            "status.eq.sold",
+            upcomingScheduledFilter()
+          ].join(",");
+
     const PAGE = 1000;
     const fetchForWorkspace = async (wid: string) => {
       // Paginate past Supabase's per-request row cap so large workspaces load fully.
       const rows: QuotesEntryRow[] = [];
       for (let from = 0; rows.length < take; from += PAGE) {
-        const res = await supabase
-          .from("quotes_entries")
-          .select(selectCols)
-          .eq("workspace_id", wid)
+        const base = supabase.from("quotes_entries").select(selectCols).eq("workspace_id", wid);
+        const res = await (rangeFilter ? base.or(rangeFilter) : base)
           .order("updated_at", { ascending: false })
           // Deterministic tiebreaker: rows sharing updated_at (or with NULL
           // updated_at) must not drift between pages or .range() can skip them.
@@ -465,6 +476,19 @@ export async function fetchDrafts(params?: { workspaceId?: string; limit?: numbe
 }
 
 export async function fetchDraftIndex(params?: { workspaceId?: string; limit?: number }) {
+  return fetchIdIndex("drafts", params);
+}
+
+// Strict: a partial list would make callers treat the absent ids as unsynced.
+export async function fetchQuotesEntryIds(params?: { workspaceId?: string; limit?: number }) {
+  return fetchIdIndex("quotes_entries", { ...params, strict: true });
+}
+
+async function fetchIdIndex(
+  table: "drafts" | "quotes_entries",
+  params?: { workspaceId?: string; limit?: number; strict?: boolean }
+) {
+  const strict = Boolean(params?.strict);
   if (!supabaseConfigured) return { ok: false as const, reason: "supabase_not_configured" as const, ids: [] as string[] };
   const workspaceId = resolveWorkspaceId(params?.workspaceId);
   const defaultWorkspaceId = String(DEFAULT_WORKSPACE_ID || "").trim();
@@ -478,13 +502,13 @@ export async function fetchDraftIndex(params?: { workspaceId?: string; limit?: n
       const ids: string[] = [];
       for (let from = 0; ids.length < take; from += PAGE) {
         const { data, error } = await supabase
-          .from("drafts")
+          .from(table)
           .select("draft_id")
           .eq("workspace_id", wid)
           .order("draft_id", { ascending: true })
           .range(from, Math.min(from + PAGE, take) - 1);
         if (error) {
-          if (ids.length > 0) break;
+          if (ids.length > 0 && !strict) break;
           throw error;
         }
         const page = (data ?? []) as any[];
@@ -507,7 +531,10 @@ export async function fetchDraftIndex(params?: { workspaceId?: string; limit?: n
 
     const [primaryIds, ...fallbackIdLists] = await Promise.all([
       fetchForWorkspace(workspaceId),
-      ...fallbackWorkspaces.map((wid) => fetchForWorkspace(wid).catch(() => [] as string[]))
+      ...fallbackWorkspaces.map((wid) => fetchForWorkspace(wid).catch((e) => {
+        if (strict) throw e;
+        return [] as string[];
+      }))
     ]);
 
     const seen = new Set<string>();
