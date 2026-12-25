@@ -3642,14 +3642,15 @@ function EstimatesPageInner() {
 
       const panels = lf > 0 ? Math.ceil(lf / panelW) : 0;
       const postsBase = panels > 0 ? panels + 1 : 0;
-      const posts = Math.max(0, postsBase + gatePostsAdd + (Number(extraPosts) || 0));
+      const gatePosts = walkGatePostsAdd + doubleGates * 2;
+      const posts = Math.max(0, postsBase + gatePosts + (Number(extraPosts) || 0));
 
       const corner = Math.max(0, Math.floor(Number(materialsDetails.vinylCornerPosts) || 0));
       const end = Math.max(0, Math.floor(Number(materialsDetails.vinylEndPosts) || 0));
       const blank = Math.max(0, Math.floor(Number(materialsDetails.vinylBlankPosts) || 0));
       const threeWay = Math.max(0, Math.floor(Number(materialsDetails.vinylThreeWayPosts) || 0));
-      const stiffeners = Math.max(0, Math.floor(Number(materialsDetails.vinylPostStiffeners) || 0));
-      const gatePosts = Math.max(0, Math.floor(Number(gatePostsAdd) || 0));
+      // Two for every gate, plus any added by hand.
+      const stiffeners = (walkGates + doubleGates) * 2 + Math.max(0, Math.floor(Number(materialsDetails.vinylPostStiffeners) || 0));
       const line = Math.max(0, posts - (corner + end + blank + threeWay + gatePosts));
 
       const style = vinylStyleKey(selectedStyle.name, materialsDetails.vinylTop);
@@ -12299,7 +12300,7 @@ function EstimatesPageInner() {
                         </div>
 
                         <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] p-2">
-                          <div className="text-[11px] text-[var(--muted)] mb-1">Post stiffeners</div>
+                          <div className="text-[11px] text-[var(--muted)] mb-1">Extra post stiffeners (2 per gate are already included)</div>
                           <div className="grid grid-cols-3 gap-2">
                             <PrimaryButton
                               type="button"
