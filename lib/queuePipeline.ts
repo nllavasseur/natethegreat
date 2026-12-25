@@ -1,4 +1,4 @@
-import { patchEntriesStatus, upsertDraft } from "@/lib/draftsStore";
+import { fetchClosedStatus, patchEntriesStatus, upsertDraft, type ClosedStatus } from "@/lib/draftsStore";
 import { deleteCanonicalJob, upsertCanonicalQuote } from "@/lib/canonicalStore";
 import { DEFAULT_WORKSPACE_ID, resolveWorkspaceId } from "@/lib/draftsStore";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
@@ -158,10 +158,27 @@ type RemoteUpsertResult = {
   draftOk: boolean;
   canonicalReason?: string;
   draftReason?: string;
+  closed?: ClosedStatus;
 };
 
-async function safeUpsert(id: string, data: any): Promise<RemoteUpsertResult> {
+async function safeUpsert(id: string, data: any, statusChange = false): Promise<RemoteUpsertResult> {
   const sid = String(id);
+
+  // A queue edit carries the whole job, including "sold". If another device has
+  // completed or voided it, take that status instead of reopening the job.
+  if (data?.status === "sold" && !statusChange) {
+    const closed = await fetchClosedStatus({ id: sid });
+    if (closed) {
+      const store = readStore();
+      if (store[sid]) {
+        store[sid] = { ...store[sid], ...closed };
+        writeStore(store);
+      }
+      writeQuotesStatusCache(sid, closed.status, now());
+      return { ok: true, canonicalOk: true, draftOk: true, closed };
+    }
+  }
+
   let canonicalOk = false;
   let draftOk = false;
   let canonicalReason = "";
@@ -177,14 +194,14 @@ async function safeUpsert(id: string, data: any): Promise<RemoteUpsertResult> {
   }
 
   try {
-    let res = await upsertDraft({ id: sid, data });
+    let res = await upsertDraft({ id: sid, data, statusChange });
     if (!(res as any)?.ok) {
       // The full draft payload can be large enough to drop on a slow network;
       // one retry catches transient failures before falling back to the
       // lightweight projection write below.
       try {
         await new Promise((r) => setTimeout(r, 600));
-        res = await upsertDraft({ id: sid, data });
+        res = await upsertDraft({ id: sid, data, statusChange });
       } catch {
       }
     }
@@ -282,7 +299,7 @@ export async function setStatusFromQuotes(params: {
   store[sid] = next;
   writeStore(store);
   writeQuotesStatusCache(sid, status, ts);
-  const remote = await safeUpsert(sid, next);
+  const remote = await safeUpsert(sid, next, true);
   try {
     // A status change re-derives placement (sold -> queue order, others -> none).
     // Any lingering vf_jobs row would pin the quote to a stale fixed date,
@@ -291,7 +308,7 @@ export async function setStatusFromQuotes(params: {
   } catch {
   }
   notifyDraftsChanged();
-  return { ok: true as const, draft: next, remoteOk: remote.ok, remote };
+  return { ok: true as const, draft: { ...next, ...remote.closed }, remoteOk: remote.ok, remote };
 }
 
 export async function adjustLaborDays(params: { id: string; delta: number; fallback?: QueueDraft }) {
@@ -311,7 +328,7 @@ export async function adjustLaborDays(params: { id: string; delta: number; fallb
   writeStore(store);
   const remote = await safeUpsert(sid, next);
   notifyDraftsChanged();
-  return { ok: true as const, draft: next, remoteOk: remote.ok, remote };
+  return { ok: true as const, draft: { ...next, ...remote.closed }, remoteOk: remote.ok, remote };
 }
 
 export async function resetLaborDays(params: { id: string; fallback?: QueueDraft }) {
@@ -326,7 +343,7 @@ export async function resetLaborDays(params: { id: string; fallback?: QueueDraft
   writeStore(store);
   const remote = await safeUpsert(sid, next);
   notifyDraftsChanged();
-  return { ok: true as const, draft: next, remoteOk: remote.ok, remote };
+  return { ok: true as const, draft: { ...next, ...remote.closed }, remoteOk: remote.ok, remote };
 }
 
 export async function setHoldDate(params: { id: string; iso?: string; fallback?: QueueDraft }) {
@@ -338,7 +355,7 @@ export async function setHoldDate(params: { id: string; iso?: string; fallback?:
   writeStore(store);
   const remote = await safeUpsert(sid, next);
   notifyDraftsChanged();
-  return { ok: true as const, draft: next, remoteOk: remote.ok, remote };
+  return { ok: true as const, draft: { ...next, ...remote.closed }, remoteOk: remote.ok, remote };
 }
 
 export async function setQueueLocked(params: {
@@ -373,7 +390,7 @@ export async function setQueueLocked(params: {
   writeStore(store);
   const remote = await safeUpsert(sid, next);
   notifyDraftsChanged();
-  return { ok: true as const, draft: next, remoteOk: remote.ok, remote };
+  return { ok: true as const, draft: { ...next, ...remote.closed }, remoteOk: remote.ok, remote };
 }
 
 export async function toggleWeekendAllowed(params: { id: string; which: "sat" | "sun"; fallback?: QueueDraft }) {
@@ -392,7 +409,7 @@ export async function toggleWeekendAllowed(params: { id: string; which: "sat" | 
   writeStore(store);
   const remote = await safeUpsert(sid, next);
   notifyDraftsChanged();
-  return { ok: true as const, draft: next, remoteOk: remote.ok, remote };
+  return { ok: true as const, draft: { ...next, ...remote.closed }, remoteOk: remote.ok, remote };
 }
 
 function isHold(d: QueueDraft) {
@@ -497,7 +514,11 @@ export async function moveSoldJobRelative(params: { id: string; dir: -1 | 1; sol
   writeStore(store);
   notifyDraftsChanged();
   try {
-    void Promise.all(rebuilt.map((d) => safeUpsert(String((d as any).id), (store as any)[String((d as any).id)] ?? d)));
+    void Promise.all(rebuilt.map((d) => safeUpsert(String((d as any).id), (store as any)[String((d as any).id)] ?? d))).then(
+      (results) => {
+        if (results.some((r) => r.closed)) notifyDraftsChanged();
+      }
+    );
   } catch {
   }
   return { ok: true as const };
@@ -575,7 +596,11 @@ export async function moveSoldJobToPosition(params: { id: string; targetPos: num
   writeStore(store);
   notifyDraftsChanged();
   try {
-    void Promise.all(rebuilt.map((d) => safeUpsert(String((d as any).id), (store as any)[String((d as any).id)] ?? d)));
+    void Promise.all(rebuilt.map((d) => safeUpsert(String((d as any).id), (store as any)[String((d as any).id)] ?? d))).then(
+      (results) => {
+        if (results.some((r) => r.closed)) notifyDraftsChanged();
+      }
+    );
   } catch {
   }
   return { ok: true as const };

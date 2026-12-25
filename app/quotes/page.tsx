@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import { money } from "@/lib/money";
 import { computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
-import { DEFAULT_WORKSPACE_ID, fetchDraftIndex, fetchDrafts, fetchDraftsByIds, fetchQuotesEntries, fetchQuotesEntryIds, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
+import { DEFAULT_WORKSPACE_ID, fetchDraftIndex, fetchDrafts, fetchDraftsByIds, fetchQuotesEntries, fetchQuotesEntryIds, patchEntriesStatus, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
 import {
   deleteCanonicalJob,
   fetchCanonicalJobsByQuoteIds,
@@ -14,6 +14,7 @@ import {
   upsertCanonicalQuote,
   upsertCanonicalJob
 } from "@/lib/canonicalStore";
+import { startChangePolling } from "@/lib/changePolling";
 import { fetchJobTasks } from "@/lib/jobTasksStore";
 import { setStatusFromQuotes } from "@/lib/queuePipeline";
 import {
@@ -1334,6 +1335,8 @@ export default function QuotesPage() {
         }, 120000)
       : null;
 
+    const stopPolling = startChangePolling(() => requestLoad());
+
     const onChanged = () => {
       requestLoad();
     };
@@ -1342,6 +1345,7 @@ export default function QuotesPage() {
     return () => {
       cancelled = true;
       if (pollId) window.clearInterval(pollId);
+      stopPolling();
       document.removeEventListener("visibilitychange", onVisibility);
       try {
         if (realtimeChannel) supabase.removeChannel(realtimeChannel);
@@ -1436,10 +1440,9 @@ export default function QuotesPage() {
         installDate: undefined
       };
 
-      try {
-        void upsertDraft({ id, data: nextDraft });
-      } catch {
-      }
+      void upsertDraft({ id, data: nextDraft });
+      void patchEntriesStatus({ id, status: "void", calendarHidden: true });
+      void deleteCanonicalJob({ quoteId: id });
 
       setDrafts((prev) => {
         const updated = (Array.isArray(prev) ? prev : []).map((d) => (d.id === id ? toQuotesDraftLite(nextDraft as any) : d));

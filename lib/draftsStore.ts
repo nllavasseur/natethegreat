@@ -80,7 +80,59 @@ function draftUpdatedAtMs(d: any) {
   return Number.isFinite(v) && v > 0 ? v : 0;
 }
 
-export async function upsertDraft(params: { id: string; data: any; workspaceId?: string }) {
+// Fields the drafts update guard refuses to drop. Calendar and list copies are
+// trimmed and lack them, which would make the database reject the whole save.
+const GUARDED_DRAFT_FIELDS = [
+  "items",
+  "takeoffMaterials",
+  "takeoffManualItems",
+  "totals",
+  "photos",
+  "preInstallPhotos",
+  "projectPhotoUrl",
+  "projectPhotoDataUrl",
+  "contract",
+  "fenceBuilder",
+  "jobTasks"
+];
+
+function isBlankField(v: any) {
+  return v == null || v === "" || (Array.isArray(v) && v.length === 0);
+}
+
+export type ClosedStatus = { status: "complete" | "void"; calendarHidden: boolean; updatedAt: number };
+
+// Another device may have completed or voided this job since we last synced.
+// Returns that status when it is the newest one saved remotely.
+export async function fetchClosedStatus(params: { id: string; workspaceId?: string }): Promise<ClosedStatus | null> {
+  if (!supabaseConfigured) return null;
+  const workspaceId = resolveWorkspaceId(params.workspaceId);
+  try {
+    const [entry, quote] = await Promise.all([
+      supabase
+        .from("quotes_entries")
+        .select("status,calendar_hidden,updated_at,updated_at_ms")
+        .eq("workspace_id", workspaceId)
+        .eq("draft_id", params.id)
+        .limit(1),
+      supabase
+        .from("vf_quotes")
+        .select("status,calendar_hidden,updated_at")
+        .eq("workspace_id", workspaceId)
+        .eq("id", params.id)
+        .limit(1)
+    ]);
+    const newest = [...((entry.data ?? []) as any[]), ...((quote.data ?? []) as any[])]
+      .map((r) => ({ ...r, ts: Number(r.updated_at_ms) || Date.parse(String(r.updated_at || "")) || 0 }))
+      .sort((a, b) => b.ts - a.ts)[0];
+    if (newest?.status !== "complete" && newest?.status !== "void") return null;
+    return { status: newest.status, calendarHidden: Boolean(newest.calendar_hidden), updatedAt: newest.ts };
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertDraft(params: { id: string; data: any; workspaceId?: string; statusChange?: boolean }) {
   if (!supabaseConfigured) return { ok: false as const, reason: "supabase_not_configured" as const };
   const workspaceId = resolveWorkspaceId(params.workspaceId);
 
@@ -147,6 +199,11 @@ export async function upsertDraft(params: { id: string; data: any; workspaceId?:
               if ((incoming as any).photos == null && (remoteDraft as any).photos != null) merged.photos = (remoteDraft as any).photos;
               if ((incoming as any).preInstallPhotos == null && (remoteDraft as any).preInstallPhotos != null)
                 merged.preInstallPhotos = (remoteDraft as any).preInstallPhotos;
+              if (!allowDestructiveUpdate) {
+                for (const f of GUARDED_DRAFT_FIELDS) {
+                  if (isBlankField(merged[f]) && !isBlankField((remoteDraft as any)[f])) merged[f] = (remoteDraft as any)[f];
+                }
+              }
               nextDraft = merged;
             }
           } catch {
@@ -156,6 +213,13 @@ export async function upsertDraft(params: { id: string; data: any; workspaceId?:
       } catch {
         // ignore safety check failures; still attempt upsert
       }
+    }
+
+    // Only an explicit status change may reopen a job; any other edit made from
+    // a stale "sold" copy keeps the completed/voided status.
+    if (nextDraft?.status === "sold" && !params.statusChange) {
+      const closed = await fetchClosedStatus({ id: params.id, workspaceId });
+      if (closed) nextDraft = { ...nextDraft, status: closed.status, calendarHidden: closed.calendarHidden };
     }
 
     const payload: DraftRow = {
@@ -176,6 +240,7 @@ export async function upsertDraft(params: { id: string; data: any; workspaceId?:
 // URIs, contracts) and its upsert can silently fail. The calendar and quotes
 // pages actually read the lightweight projection tables, so a status change
 // must land there too or a sold job can vanish from the queue on next sync.
+// vf_quotes is included because the calendar also reads sold jobs from it.
 export async function patchEntriesStatus(params: {
   id: string;
   status: string;
@@ -197,13 +262,18 @@ export async function patchEntriesStatus(params: {
   if (params.queueRank !== undefined) patch.queue_rank = params.queueRank;
 
   let wrote = false;
-  for (const table of ["calendar_entries", "quotes_entries"]) {
+  const { updated_at_ms: _ms, ...quotePatch } = patch;
+  for (const [table, idColumn, values] of [
+    ["calendar_entries", "draft_id", patch],
+    ["quotes_entries", "draft_id", patch],
+    ["vf_quotes", "id", quotePatch]
+  ] as const) {
     try {
       const { error } = await supabase
         .from(table)
-        .update(patch)
+        .update(values)
         .eq("workspace_id", workspaceId)
-        .eq("draft_id", params.id);
+        .eq(idColumn, params.id);
       if (!error) wrote = true;
     } catch {
       // best-effort per table

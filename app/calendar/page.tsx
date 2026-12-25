@@ -11,6 +11,7 @@ import {
   fetchCanonicalQuoteSummariesByIds,
   upsertCanonicalQuote
 } from "@/lib/canonicalStore";
+import { startChangePolling } from "@/lib/changePolling";
 import { isPastEstimateAppointment } from "@/lib/quotesRange";
 import { getCalendarDraftsSession, setCalendarDraftsSession } from "@/lib/sessionDraftsCache";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
@@ -116,6 +117,7 @@ type BlockOut = {
   endIso: string;
   description: string;
   createdAt: number;
+  unsynced?: boolean;
 };
 
 const BLOCKOUTS_REMOTE_ID = "vf_calendar_blockouts_v1";
@@ -325,20 +327,52 @@ function mergeBlockOutLists(localList: BlockOut[], remoteList: BlockOut[]) {
   return Array.from(byId.values());
 }
 
-async function upsertBlockOutsRemote(list: BlockOut[]) {
+const BLOCKOUTS_DELETED_KEY = "vf_calendar_blockouts_deleted_v1";
+
+function readDeletedBlockOuts(): Record<string, number> {
+  if (typeof window === "undefined") return {};
   try {
-    await upsertDraft({
-      id: BLOCKOUTS_REMOTE_ID,
-      data: {
-        id: BLOCKOUTS_REMOTE_ID,
-        kind: "calendar_blockouts",
-        blockOuts: Array.isArray(list) ? list : [],
-        updatedAt: Date.now()
-      }
-    });
+    return JSON.parse(window.localStorage.getItem(BLOCKOUTS_DELETED_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+function deleteBlockOutLocal(id: string) {
+  const next = readBlockOutStore().filter((b) => b.id !== id);
+  writeBlockOutStore(next);
+  try {
+    window.localStorage.setItem(BLOCKOUTS_DELETED_KEY, JSON.stringify({ ...readDeletedBlockOuts(), [id]: Date.now() }));
   } catch {
     // ignore
   }
+  return next;
+}
+
+// Blockouts and tasks are each one shared document. Every save re-reads it and
+// applies only this device's changes, so it can't erase the other person's.
+let sharedListSaves: Promise<void> = Promise.resolve();
+function queueSharedListSave(save: () => Promise<void>) {
+  sharedListSaves = sharedListSaves.then(save).catch(() => {});
+}
+
+function saveBlockOutsRemote() {
+  queueSharedListSave(async () => {
+    const res = await fetchDraft({ id: BLOCKOUTS_REMOTE_ID });
+    if (!res.ok) return;
+    const deletedIds = { ...((res.draft as any)?.deletedIds ?? {}), ...readDeletedBlockOuts() };
+    const unsynced = readBlockOutStore().filter((b) => b.unsynced);
+    const blockOuts = mergeBlockOutLists(unsynced, (res.draft as any)?.blockOuts ?? [])
+      .filter((b) => !deletedIds[b.id])
+      .map(({ unsynced: _unsynced, ...b }) => b);
+    const saved = await upsertDraft({
+      id: BLOCKOUTS_REMOTE_ID,
+      data: { id: BLOCKOUTS_REMOTE_ID, kind: "calendar_blockouts", blockOuts, deletedIds, updatedAt: Date.now() }
+    });
+    if (!saved.ok) return;
+    const sent = new Set(unsynced.map((b) => b.id));
+    writeBlockOutStore(readBlockOutStore().map((b) => (sent.has(b.id) ? { ...b, unsynced: undefined } : b)));
+  });
 }
 
 function readTaskStore(): CalendarTask[] {
@@ -371,20 +405,22 @@ function writeTaskStore(list: CalendarTask[]) {
   }
 }
 
-async function upsertTasksRemote(list: CalendarTask[]) {
-  try {
+function saveTasksRemote() {
+  queueSharedListSave(async () => {
+    const res = await fetchDraft({ id: TASKS_REMOTE_ID });
+    if (!res.ok) return;
+    const tasks = mergeTaskLists(readTaskStore(), (res.draft as any)?.tasks ?? []);
     await upsertDraft({
       id: TASKS_REMOTE_ID,
-      data: {
-        id: TASKS_REMOTE_ID,
-        kind: "calendar_tasks",
-        tasks: Array.isArray(list) ? list : [],
-        updatedAt: Date.now()
-      }
+      data: { id: TASKS_REMOTE_ID, kind: "calendar_tasks", tasks, updatedAt: Date.now() }
     });
-  } catch {
-    // ignore
-  }
+  });
+}
+
+function hasUnsharedTasks(localList: CalendarTask[], remoteList: CalendarTask[]) {
+  const ts = (t: CalendarTask) => Number(t.updatedAt ?? t.createdAt) || 0;
+  const remoteTs = new Map(remoteList.map((t) => [String(t.id), ts(t)]));
+  return localList.some((t) => ts(t) > (remoteTs.get(t.id) ?? -1));
 }
 
 function mergeTaskLists(localList: CalendarTask[], remoteList: CalendarTask[]) {
@@ -424,6 +460,22 @@ function pickQueueLock(preferred: DraftEntry, fallback: DraftEntry) {
   const known = preferred.queueLocked != null || preferred.queueLockedAt != null;
   const { queueLocked, queueLockedAt } = known ? preferred : fallback;
   return { queueLocked, queueLockedAt };
+}
+
+function isClosedStatus(status: unknown) {
+  return status === "complete" || status === "void";
+}
+
+// Combines two remote copies of one job. The older copy only fills in fields the
+// newer source doesn't carry; a date the newer one lists as empty was cleared.
+function overlayNewer(older: DraftEntry, newer: DraftEntry): DraftEntry {
+  const out: any = { ...older };
+  for (const [k, v] of Object.entries(newer)) {
+    const clearsDate =
+      k === "holdDate" || k === "scheduledAt" || (!(older as any).canonicalJob && (k === "startDate" || k === "installDate"));
+    if (v !== undefined || clearsDate) out[k] = v;
+  }
+  return { ...out, ...pickQueueLock(newer, older) };
 }
 
 function mergeDraftLists(local: DraftEntry[], remote: DraftEntry[]) {
@@ -956,6 +1008,7 @@ export default function CalendarPage() {
       let remoteList: DraftEntry[] = [];
       let remoteListOk = false;
       let remoteBlocks: BlockOut[] = [];
+      let remoteDeletedBlocks: Record<string, number> = {};
       let remoteTasks: CalendarTask[] = [];
       let remoteBlocksOk = false;
       let remoteTasksOk = false;
@@ -1019,7 +1072,7 @@ export default function CalendarPage() {
                 ...(base as any),
                 id: qid,
                 status: (base as any)?.status ?? "sold",
-                calendarHidden: false,
+                calendarHidden: isClosedStatus((base as any)?.status) ? (base as any)?.calendarHidden : false,
                 startDate: sd,
                 installDate: sd,
                 canonicalJob: true,
@@ -1107,71 +1160,26 @@ export default function CalendarPage() {
         }
 
         try {
-          const soldById = new Map<string, DraftEntry>();
+          // Every source can lag, so for each job the newest copy decides its
+          // status. Looking only at "sold" rows would let a stale one hide a
+          // newer "complete" and bring finished jobs back.
           const ts = (d: any) => Number(d?.updatedAt ?? d?.createdAt ?? 0) || 0;
+          remoteQuotesOk = Boolean((quotesRes as any)?.ok) && Array.isArray((quotesRes as any)?.drafts);
+          remoteCanonOk = Boolean((canonQuotesRes as any)?.ok) && Array.isArray((canonQuotesRes as any)?.quotes);
 
-          const pushSold = (d: any) => {
+          const newestById = new Map<string, DraftEntry>();
+          for (const d of [
+            ...(Array.isArray(remoteList) ? remoteList : []),
+            ...(remoteQuotesOk ? ((quotesRes as any).drafts as DraftEntry[]) : []),
+            ...(remoteCanonOk ? ((canonQuotesRes as any).quotes as DraftEntry[]) : [])
+          ]) {
             const id = String(d?.id || "");
-            if (!id) return;
-            const prev = soldById.get(id);
-            if (!prev) {
-              soldById.set(id, d as any);
-              return;
-            }
-            if (ts(d) > ts(prev)) soldById.set(id, d as any);
-          };
-
-          const quotesOk = Boolean((quotesRes as any)?.ok) && Array.isArray((quotesRes as any)?.drafts);
-          remoteQuotesOk = quotesOk;
-          if (quotesOk) {
-            (((quotesRes as any).drafts as DraftEntry[]) || []).forEach((d: any) => {
-              const st = String(d?.status || "").trim().toLowerCase();
-              if (st !== "sold") return;
-              if (Boolean((d as any)?.calendarHidden)) return;
-              pushSold(d);
-            });
+            if (!id) continue;
+            const prev = newestById.get(id);
+            newestById.set(id, !prev ? d : ts(d) > ts(prev) ? overlayNewer(prev, d) : overlayNewer(d, prev));
           }
-
-          const canonQuotesOk = Boolean((canonQuotesRes as any)?.ok) && Array.isArray((canonQuotesRes as any)?.quotes);
-          remoteCanonOk = canonQuotesOk;
-          if (canonQuotesOk) {
-            (((canonQuotesRes as any).quotes as DraftEntry[]) || []).forEach((d: any) => {
-              const st = String(d?.status || "").trim().toLowerCase();
-              if (st !== "sold") return;
-              if (Boolean((d as any)?.calendarHidden)) return;
-              pushSold(d);
-            });
-          }
-
-          if (draftsBackfillList.length > 0) {
-            draftsBackfillList.forEach((d: any) => {
-              const st = String(d?.status || "").trim().toLowerCase();
-              if (st !== "sold") return;
-              if (Boolean((d as any)?.calendarHidden)) return;
-              pushSold(d);
-            });
-          }
-
-          if (soldById.size > 0) {
-            const next: DraftEntry[] = [];
-            const seen = new Set<string>();
-            (Array.isArray(remoteList) ? remoteList : []).forEach((d: any) => {
-              const id = String((d as any)?.id || "");
-              if (!id) return;
-              const sold = soldById.get(id);
-              const st = String((d as any)?.status || "").trim().toLowerCase();
-              // Merge when the entry already says sold/empty OR when the sold
-              // snapshot is newer — a stale "estimate" status must not hide a
-              // freshly sold job from the calendar.
-              const shouldMergeSold = Boolean(sold) && (st === "sold" || !st || ts(sold as any) > ts(d));
-              next.push(shouldMergeSold ? ({ ...(d as any), ...(sold as any) } as any) : (d as any));
-              seen.add(id);
-            });
-            soldById.forEach((sold, id) => {
-              if (seen.has(id)) return;
-              next.push(sold);
-            });
-            remoteList = next;
+          if (newestById.size > 0) {
+            remoteList = Array.from(newestById.values());
             remoteListOk = true;
           }
         } catch {
@@ -1180,6 +1188,8 @@ export default function CalendarPage() {
         remoteBlocksOk = Boolean((blocksRes as any)?.ok);
         if (!remoteBlocksOk) remoteBlocksErr = String((blocksRes as any)?.reason || "");
         remoteBlocks = Array.isArray((blocksRes as any)?.draft?.blockOuts) ? ((blocksRes as any).draft.blockOuts as BlockOut[]) : [];
+
+        remoteDeletedBlocks = (blocksRes as any)?.draft?.deletedIds ?? {};
 
         remoteTasksOk = Boolean((tasksRes as any)?.ok);
         if (!remoteTasksOk) remoteTasksErr = String((tasksRes as any)?.reason || "");
@@ -1279,7 +1289,7 @@ export default function CalendarPage() {
             setIfDefined("queueRank");
             setIfDefined("laborDays");
             setIfDefined("originalLaborDays");
-            setIfDefined("holdDate");
+            if ("holdDate" in r) next.holdDate = r.holdDate;
             setIfDefined("allowSaturday");
             setIfDefined("allowSunday");
             setIfDefined("queueLocked");
@@ -1327,6 +1337,8 @@ export default function CalendarPage() {
             const lHidden = Boolean((l as any)?.calendarHidden);
             const rHidden = Boolean((r as any)?.calendarHidden);
             if (lStatus === rStatus && lHidden === rHidden) continue;
+            // Reopening only happens on the Quotes page, which saves it there.
+            if (lStatus === "sold" && isClosedStatus(rStatus)) continue;
             pushed += 1;
             try {
               void patchEntriesStatus({ id, status: lStatus || rStatus || "estimate", calendarHidden: lHidden });
@@ -1383,7 +1395,11 @@ export default function CalendarPage() {
       const latestLocalBlocks = readBlockOutStore();
       const latestLocalTasks = readTaskStore();
 
-      const mergedBlocks = mergeBlockOutLists(latestLocalBlocks, remoteBlocks);
+      const deletedBlocks = { ...remoteDeletedBlocks, ...readDeletedBlockOuts() };
+      const mergedBlocks = mergeBlockOutLists(latestLocalBlocks, remoteBlocks).filter((b) => !deletedBlocks[b.id]);
+      // Retry changes made here whose upload never landed.
+      if (remoteBlocksOk && (latestLocalBlocks.some((b) => b.unsynced) || remoteBlocks.some((b) => deletedBlocks[b.id])))
+        saveBlockOutsRemote();
       try {
         writeBlockOutStore(mergedBlocks);
       } catch {
@@ -1391,6 +1407,7 @@ export default function CalendarPage() {
       if (!cancelled) setBlockOuts(mergedBlocks);
 
       const mergedTasks = mergeTaskLists(latestLocalTasks, remoteTasks);
+      if (remoteTasksOk && hasUnsharedTasks(latestLocalTasks, remoteTasks)) saveTasksRemote();
       try {
         writeTaskStore(mergedTasks);
       } catch {
@@ -1566,6 +1583,8 @@ export default function CalendarPage() {
         }, 120000)
       : null;
 
+    const stopPolling = startChangePolling(() => requestRefresh());
+
     const onStorage = (e: StorageEvent) => {
       if (e.key && e.key !== "vf_estimate_drafts_v1" && e.key !== "vf_calendar_blockouts_v1" && e.key !== "vf_calendar_tasks_v1") return;
       try {
@@ -1587,6 +1606,7 @@ export default function CalendarPage() {
     return () => {
       cancelled = true;
       if (pollId) window.clearInterval(pollId);
+      stopPolling();
       document.removeEventListener("visibilitychange", onVisibility);
       try {
         if (realtimeChannel) supabase.removeChannel(realtimeChannel);
@@ -3910,10 +3930,8 @@ export default function CalendarPage() {
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            const next = readBlockOutStore().filter((x) => x.id !== b.id);
-                            writeBlockOutStore(next);
-                            setBlockOuts(next);
-                            void upsertBlockOutsRemote(next);
+                            setBlockOuts(deleteBlockOutLocal(b.id));
+                            saveBlockOutsRemote();
                           }}
                           className="rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-2.5 py-1 text-[11px] font-black"
                         >
@@ -3957,7 +3975,7 @@ export default function CalendarPage() {
                               );
                               writeTaskStore(next);
                               setTasks(next);
-                              void upsertTasksRemote(next);
+                              saveTasksRemote();
                             }}
                             className="rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-2.5 py-1 text-[11px] font-black"
                           >
@@ -5116,10 +5134,10 @@ export default function CalendarPage() {
                       const desc = (blockDesc || "Blocked").slice(0, 120);
                       const list = readBlockOutStore();
                       const id = `b_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-                      list.push({ id, startIso: s, endIso: e, description: desc, createdAt: Date.now() });
+                      list.push({ id, startIso: s, endIso: e, description: desc, createdAt: Date.now(), unsynced: true });
                       writeBlockOutStore(list);
                       setBlockOuts(list);
-                      void upsertBlockOutsRemote(list);
+                      saveBlockOutsRemote();
                       setBlockStart("");
                       setBlockEnd("");
                       setBlockDesc("");
@@ -5148,10 +5166,8 @@ export default function CalendarPage() {
                             type="button"
                             data-no-swipe="true"
                             onClick={() => {
-                              const next = readBlockOutStore().filter((x) => x.id !== b.id);
-                              writeBlockOutStore(next);
-                              setBlockOuts(next);
-                              void upsertBlockOutsRemote(next);
+                              setBlockOuts(deleteBlockOutLocal(b.id));
+                              saveBlockOutsRemote();
                             }}
                             className="rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-3 py-2 text-[12px] font-black"
                           >
@@ -5685,7 +5701,7 @@ export default function CalendarPage() {
                             });
                             writeTaskStore(next);
                             setTasks(next);
-                            void upsertTasksRemote(next);
+                            saveTasksRemote();
                           }}
                           className="rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-3 py-2 text-[12px] font-black"
                         >
@@ -5761,6 +5777,7 @@ export default function CalendarPage() {
                     const list = [...readTaskStore(), next];
                     writeTaskStore(list);
                     setTasks(list);
+                    saveTasksRemote();
                     setTaskOpen(false);
                     setTaskDate("");
                     setTaskTime("");
