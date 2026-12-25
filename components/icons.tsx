@@ -81,3 +81,12 @@ export function IconChevronRight(props: P) {
     </svg>
   );
 }
+
+export function IconCamera(props: P) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" {...props}>
+      <path d="M4 7.5h3.5L9 5h6l1.5 2.5H20V19H4V7.5Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+      <circle cx="12" cy="13" r="3.5" stroke="currentColor" strokeWidth="1.7" />
+    </svg>
+  );
+}

@@ -5,12 +5,13 @@ import NextImage from "next/image";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import PhotoDimensionsReview from "@/components/PhotoDimensionsReview";
+import CameraCapture from "@/components/CameraCapture";
 import PhotoDraw from "@/components/PhotoDraw";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
 import SwipeGallery from "@/components/SwipeGallery";
 import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select } from "@/components/ui";
-import { IconChevronRight, IconPhoto, IconRefresh } from "@/components/icons";
+import { IconCamera, IconChevronRight, IconPhoto, IconRefresh } from "@/components/icons";
 import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
 import { openInMaps } from "@/lib/maps";
 import { inkForStorage, inkFromStorage, type PhotoInk, type SavedPhotoInk } from "@/lib/photoInk";
@@ -5711,6 +5712,7 @@ function EstimatesPageInner() {
 
   const MAX_PROJECT_PHOTO_CHARS = 650_000;
   const MAX_PREINSTALL_PHOTO_CHARS = 420_000;
+  const MAX_TOTAL_PREINSTALL_CHARS = 1_200_000;
 
   // The copy kept inside the estimate. One over the limit would be dropped when
   // saving, so step down until it fits.
@@ -5754,6 +5756,83 @@ function EstimatesPageInner() {
     setProjectPhotoUrl(data);
     setProjectPhotoPath(null);
     if (drawn && drawn.ink.strokes.length && original) setProjectPhotoInk({ ...drawn.ink, original, file: originalFile });
+  }
+
+  const lastPreInstallAtRef = useRef(0);
+  const [cameraOpen, setCameraOpen] = useState(false);
+
+  function addPreInstallPhotos(files: File[]) {
+    if (!files.length) return;
+    // Later than any before it, since photos are told apart by this.
+    const baseTs = Math.max(Date.now(), lastPreInstallAtRef.current + 1);
+    lastPreInstallAtRef.current = baseTs + files.length;
+    const placeholders: PreInstallPhoto[] = files.map((_, i) => ({
+      src: "",
+      srcPath: undefined,
+      note: "",
+      createdAt: baseTs + i
+    }));
+
+    placeholders.forEach((p) => {
+      preInstallPendingRef.current.add(p.createdAt);
+    });
+    setPreInstallPendingCount(preInstallPendingRef.current.size);
+
+    setPreInstallPhotos((prev) => [...prev, ...placeholders]);
+
+    const draftIdForPhoto = draftId || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    if (!draftId) setDraftId(draftIdForPhoto);
+
+    files.forEach((file, i) => {
+      const createdAt = baseTs + i;
+      photoForStorage(file, MAX_TOTAL_PREINSTALL_CHARS / 8).then((data) => {
+        if (!data) return;
+        setPreInstallPhotos((prev) => prev.map((p) => (p.createdAt === createdAt && !p.src ? { ...p, src: data } : p)));
+        if (preInstallPendingRef.current.has(createdAt)) {
+          preInstallPendingRef.current.delete(createdAt);
+          setPreInstallPendingCount(preInstallPendingRef.current.size);
+        }
+      });
+
+      (async () => {
+        const uploaded = await uploadDraftPhoto({
+          draftId: draftIdForPhoto,
+          file,
+          filename: (file as any)?.name,
+          kind: "preinstall"
+        });
+        if (uploaded.ok) {
+          setPreInstallPhotos((prev) => prev.map((p) => (p.createdAt === createdAt && p.ink === undefined ? { ...p, src: uploaded.url, srcPath: uploaded.path } : p)));
+          if (preInstallPendingRef.current.has(createdAt)) {
+            preInstallPendingRef.current.delete(createdAt);
+            setPreInstallPendingCount(preInstallPendingRef.current.size);
+          }
+          return;
+        }
+        const blob = await fileToCompressedBlob(file, 1280, 0.72);
+        if (!blob) return;
+        const uploaded2 = await uploadDraftPhoto({
+          draftId: draftIdForPhoto,
+          file: blob,
+          filename: (file as any)?.name,
+          kind: "preinstall"
+        });
+        if (!uploaded2.ok) return;
+        setPreInstallPhotos((prev) => prev.map((p) => (p.createdAt === createdAt && p.ink === undefined ? { ...p, src: uploaded2.url, srcPath: uploaded2.path } : p)));
+        if (preInstallPendingRef.current.has(createdAt)) {
+          preInstallPendingRef.current.delete(createdAt);
+          setPreInstallPendingCount(preInstallPendingRef.current.size);
+        }
+      })().catch(() => {
+        // ignore
+      });
+    });
+  }
+
+  function openCamera() {
+    // Set now so every photo from one trip lands on the same estimate.
+    if (!draftId) setDraftId(`${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    setCameraOpen(true);
   }
 
   async function setPreInstallDrawing(idx: number, file: File, ink: PhotoInk, original: string) {
@@ -5804,7 +5883,6 @@ function EstimatesPageInner() {
     projectPhotoDataUrl: string | null;
     preInstallPhotos: PreInstallPhoto[];
   }) {
-    const MAX_TOTAL_PREINSTALL_CHARS = 1_200_000;
 
     const project =
       typeof input.projectPhotoDataUrl === "string" && input.projectPhotoDataUrl.startsWith("data:")
@@ -5845,6 +5923,16 @@ function EstimatesPageInner() {
       droppedPreInstallCount: Math.max(0, cleanedPre.length - outPre.length)
     };
   }
+
+  // Photos that haven't uploaded are kept inside the estimate, which has limited room.
+  const unsavablePhotos = useMemo(
+    () => sanitizePhotosForStorage({ projectPhotoDataUrl: null, preInstallPhotos }).droppedPreInstallCount,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [preInstallPhotos]
+  );
+  const unsavableText = unsavablePhotos
+    ? `This estimate is out of room. ${unsavablePhotos === 1 ? "The last photo" : `The last ${unsavablePhotos} photos`} won't be saved unless you remove others.`
+    : "";
 
   function normalizePreInstallPhotos(input: unknown) {
     if (!Array.isArray(input)) return [] as PreInstallPhoto[];
@@ -8284,6 +8372,13 @@ function EstimatesPageInner() {
         ) : null}
       </GlassCard>
 
+      {portalReady && cameraOpen
+        ? createPortal(
+          <CameraCapture warning={unsavableText} onPhoto={(photo) => addPreInstallPhotos([photo])} onClose={() => setCameraOpen(false)} />,
+          document.body
+        )
+        : null}
+
       {portalReady && drawSource
         ? createPortal(
           <PhotoDraw
@@ -10489,76 +10584,15 @@ function EstimatesPageInner() {
           className="hidden"
           onChange={(e) => {
             const files = Array.from(e.target.files ?? []);
-            if (files.length === 0) return;
-
-            const startIdx = preInstallPhotos.length;
-            const baseTs = Date.now();
-            const placeholders: PreInstallPhoto[] = files.map((_, i) => ({
-              src: "",
-              srcPath: undefined,
-              note: "",
-              createdAt: baseTs + i
-            }));
-
-            placeholders.forEach((p) => {
-              preInstallPendingRef.current.add(p.createdAt);
-            });
-            setPreInstallPendingCount(preInstallPendingRef.current.size);
-
-            setPreInstallPhotos((prev) => [...prev, ...placeholders]);
-            setNotePhotoIdx((cur) => (cur == null ? startIdx : cur));
-
-            const draftIdForPhoto = draftId || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-            if (!draftId) setDraftId(draftIdForPhoto);
-
-            files.forEach((file, i) => {
-              const createdAt = baseTs + i;
-              fileToCompressedDataUrl(file, 1280, 0.72).then((data) => {
-                if (!data) return;
-                setPreInstallPhotos((prev) => prev.map((p) => (p.createdAt === createdAt && !p.src ? { ...p, src: data } : p)));
-                if (preInstallPendingRef.current.has(createdAt)) {
-                  preInstallPendingRef.current.delete(createdAt);
-                  setPreInstallPendingCount(preInstallPendingRef.current.size);
-                }
-              });
-
-              (async () => {
-                const uploaded = await uploadDraftPhoto({
-                  draftId: draftIdForPhoto,
-                  file,
-                  filename: (file as any)?.name,
-                  kind: "preinstall"
-                });
-                if (uploaded.ok) {
-                  setPreInstallPhotos((prev) => prev.map((p) => (p.createdAt === createdAt && p.ink === undefined ? { ...p, src: uploaded.url, srcPath: uploaded.path } : p)));
-                  if (preInstallPendingRef.current.has(createdAt)) {
-                    preInstallPendingRef.current.delete(createdAt);
-                    setPreInstallPendingCount(preInstallPendingRef.current.size);
-                  }
-                  return;
-                }
-                const blob = await fileToCompressedBlob(file, 1280, 0.72);
-                if (!blob) return;
-                const uploaded2 = await uploadDraftPhoto({
-                  draftId: draftIdForPhoto,
-                  file: blob,
-                  filename: (file as any)?.name,
-                  kind: "preinstall"
-                });
-                if (!uploaded2.ok) return;
-                setPreInstallPhotos((prev) => prev.map((p) => (p.createdAt === createdAt && p.ink === undefined ? { ...p, src: uploaded2.url, srcPath: uploaded2.path } : p)));
-                if (preInstallPendingRef.current.has(createdAt)) {
-                  preInstallPendingRef.current.delete(createdAt);
-                  setPreInstallPendingCount(preInstallPendingRef.current.size);
-                }
-              })().catch(() => {
-                // ignore
-              });
-            });
-
+            if (files.length) setNotePhotoIdx((cur) => cur ?? preInstallPhotos.length);
+            addPreInstallPhotos(files);
             e.target.value = "";
           }}
         />
+
+        {unsavableText ? (
+          <div role="alert" className="mt-3 rounded-xl border border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)] px-3 py-2 text-[12px] font-extrabold">{unsavableText}</div>
+        ) : null}
 
         {preInstallPhotos.length ? (
           <div className="mt-3 grid grid-cols-4 gap-2">
@@ -13873,7 +13907,7 @@ function EstimatesPageInner() {
             >
               <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
                 <SwipeBar page="/estimates" onLeave={leaveBySwipe}>
-                  <div className="mx-auto w-full max-w-[560px] grid grid-cols-[1fr_1.3fr_1fr] gap-2">
+                  <div className="mx-auto w-full max-w-[560px] grid grid-cols-[1fr_1.3fr_1fr_46px] gap-2">
                     <PrimaryButton
                       type="button"
                       data-no-swipe="true"
@@ -13912,6 +13946,16 @@ function EstimatesPageInner() {
                       className="w-full px-2 whitespace-nowrap"
                     >
                       Reset
+                    </SecondaryButton>
+                    <SecondaryButton
+                      type="button"
+                      data-no-swipe="true"
+                      aria-label="Take pre-install photos"
+                      onClick={openCamera}
+                      style={{ touchAction: "manipulation" }}
+                      className="grid w-full place-items-center px-0"
+                    >
+                      <IconCamera className="h-5 w-5" />
                     </SecondaryButton>
                   </div>
                 </SwipeBar>
