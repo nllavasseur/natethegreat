@@ -12,6 +12,10 @@ import {
   writeLocalPriceSheet
 } from "@/lib/priceSheet";
 import { searchMaterials } from "@/lib/search";
+import { VINYL_PRICES_DATE, vinylPriceList } from "@/lib/weatherables";
+
+// Vinyl alone has thousands of items; drawing them all would freeze a phone.
+const PAGE_ROWS = 100;
 
 type SheetCat = "aluminum" | "vinyl" | "wood" | "misc";
 
@@ -91,6 +95,7 @@ export default function PriceSheetPage() {
   const [loaded, setLoaded] = useState(false);
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState<SheetCat | "all">("all");
+  const [shownRows, setShownRows] = useState(PAGE_ROWS);
   const [newName, setNewName] = useState("");
   const [newPrice, setNewPrice] = useState("");
   const [savedAt, setSavedAt] = useState(0);
@@ -105,6 +110,8 @@ export default function PriceSheetPage() {
       for (const [name, price] of Object.entries(DEFAULT_MATERIAL_UNIT_PRICES)) {
         base[name] = { name, price: Number(price) || 0, cat: categorize(name) };
       }
+
+      for (const { name, price } of vinylPriceList()) base[name] = { name, price, cat: "vinyl" };
 
       // Aluminum catalog: keyed rows (ALU_PANEL_...) with display descriptions.
       try {
@@ -318,7 +325,10 @@ export default function PriceSheetPage() {
         <input
           type="search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setShownRows(PAGE_ROWS);
+          }}
           placeholder="Search materials…"
           className="block box-border w-full max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
           style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
@@ -328,7 +338,10 @@ export default function PriceSheetPage() {
             <button
               key={c.key}
               type="button"
-              onClick={() => setCat(c.key)}
+              onClick={() => {
+                setCat(c.key);
+                setShownRows(PAGE_ROWS);
+              }}
               className={
                 "shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-black " +
                 (cat === c.key
@@ -341,6 +354,10 @@ export default function PriceSheetPage() {
           ))}
         </div>
       </GlassCard>
+
+      {cat === "vinyl" ? (
+        <div className="px-1 text-[12px] text-[var(--muted)]">Weatherables retail prices, {VINYL_PRICES_DATE}</div>
+      ) : null}
 
       <SectionTitle title="Add item" />
       <GlassCard className="p-3">
@@ -374,7 +391,7 @@ export default function PriceSheetPage() {
           <div className="p-3 text-sm text-[var(--muted)]">No matching items.</div>
         ) : (
           <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
-            {filtered.map((r) => {
+            {filtered.slice(0, shownRows).map((r) => {
               const num = Number(String(r.price).trim());
               const base = baseline[r.key];
               const overridden = r.builtin && base && Number.isFinite(num) && num !== base.price;
@@ -419,6 +436,11 @@ export default function PriceSheetPage() {
                 </div>
               );
             })}
+            {filtered.length > shownRows ? (
+              <SecondaryButton onClick={() => setShownRows((n) => n + PAGE_ROWS)}>
+                Show more ({filtered.length - shownRows} left)
+              </SecondaryButton>
+            ) : null}
           </div>
         )}
       </GlassCard>

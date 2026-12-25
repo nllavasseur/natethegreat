@@ -10,6 +10,12 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - Explain things in plain language. He pushes to `main` to deploy; ask before pushing.
 - Fence removal is $5/LF. Contracts should keep their current look and content.
 
+## Vinyl and aluminum prices
+- Weatherables retail. For a new price file: `node scripts/build-weatherables-catalog.mjs <file.csv> <YYYY-MM-DD>`
+  rebuilds `lib/weatherablesVinyl.json`; aluminum lives in `public/aluminum_pricing_form.csv` and `lib/priceSheet.ts`.
+- Vinyl style pictures belong in `public/style-thumbs/vinyl/brochure/styles/<name>.jpg`. Most are still missing:
+  weatherables.com was refusing automated requests (HTTP 429) on 2026-12-25.
+
 ## Pending: turn on the photo dimension reader
 Nate asked to be walked through this later. The code shipped in `c52365b`
 (`app/api/photo-dimensions/route.ts`); it only needs a key. Remove this section once it works.

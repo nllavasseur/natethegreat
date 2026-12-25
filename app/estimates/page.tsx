@@ -20,6 +20,27 @@ import { reloadSafely } from "@/lib/supabaseClient";
 import { readPhotoDimensions, type PhotoRun } from "@/lib/photoDimensions";
 import { money } from "@/lib/money";
 import { searchMaterials } from "@/lib/search";
+import {
+  VINYL_PRICES_DATE,
+  isRanchRail,
+  nearestVinylSize,
+  vinylCanUse4x4,
+  vinylCapLine,
+  vinylGateLine,
+  vinylGateWidth,
+  vinylGateWidths,
+  vinylHasTops,
+  vinylOptions,
+  vinylPanelLine,
+  vinylPost,
+  vinylPostLine,
+  vinylStiffenerLine,
+  vinylStyleKey,
+  type VinylGateKind,
+  type VinylLine,
+  type VinylPostSize,
+  type VinylTop
+} from "@/lib/weatherables";
 import { computeGateAwareMaterialsBreakdown, computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
 import { fetchDraft, upsertDraft, uploadDraftPhoto } from "@/lib/draftsStore";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
@@ -306,6 +327,9 @@ const vinylColorSwatches: Record<string, { label: string; bg: string; fg: string
   Tan: { label: "Tan", bg: "rgba(226,206,166,.92)", fg: "rgba(0,0,0,.9)", border: "rgba(226,206,166,.6)" },
   Khaki: { label: "Khaki", bg: "rgba(210,196,156,.92)", fg: "rgba(0,0,0,.9)", border: "rgba(210,196,156,.6)" },
   Clay: { label: "Clay", bg: "rgba(170,120,86,.92)", fg: "rgba(255,255,255,.92)", border: "rgba(170,120,86,.6)" },
+  "Cedar woodgrain": { label: "Cedar", bg: "rgba(160,104,60,.92)", fg: "rgba(255,255,255,.92)", border: "rgba(160,104,60,.6)" },
+  "Cedar with black": { label: "Cedar/Black", bg: "linear-gradient(90deg, rgb(160,104,60) 62%, rgb(14,14,16) 62%)", fg: "rgba(255,255,255,.95)", border: "rgba(160,104,60,.6)" },
+  "Coastal gray woodgrain": { label: "Coastal", bg: "rgba(126,128,126,.92)", fg: "rgba(255,255,255,.95)", border: "rgba(126,128,126,.6)" },
   "Cedar tone": { label: "Cedar tone", bg: "rgba(145,92,48,.92)", fg: "rgba(255,255,255,.92)", border: "rgba(145,92,48,.6)" },
   Gray: { label: "Gray", bg: "rgba(152,160,168,.92)", fg: "rgba(0,0,0,.9)", border: "rgba(152,160,168,.6)" },
   Black: { label: "Black", bg: "rgba(10,10,12,.92)", fg: "rgba(255,255,255,.92)", border: "rgba(255,255,255,.18)" }
@@ -373,6 +397,10 @@ type MaterialsDetails = {
   vinylBlankPosts: number;
   vinylThreeWayPosts: number;
   vinylPostStiffeners: number;
+  vinylPostSize: VinylPostSize;
+  vinylTop: VinylTop;
+  // Chosen gate widths in inches, by segment id.
+  vinylGateWidths: Record<string, number>;
   railEndBracketPacks: number;
   scallopedUse16FtRails: boolean;
   heavyDutyDoubleGateFlipLatchQty: number;
@@ -472,6 +500,9 @@ const DEFAULT_MATERIALS_DETAILS: MaterialsDetails = {
   vinylBlankPosts: 0,
   vinylThreeWayPosts: 0,
   vinylPostStiffeners: 0,
+  vinylPostSize: 5,
+  vinylTop: "Spade",
+  vinylGateWidths: {},
   railEndBracketPacks: 0,
   scallopedUse16FtRails: false,
   heavyDutyDoubleGateFlipLatchQty: 0,
@@ -1542,6 +1573,9 @@ function EstimatesPageInner() {
       (Number(materialsDetails.vinylBlankPosts) || 0) !== 0 ||
       (Number(materialsDetails.vinylThreeWayPosts) || 0) !== 0 ||
       (Number(materialsDetails.vinylPostStiffeners) || 0) !== 0 ||
+      materialsDetails.vinylPostSize === 4 ||
+      materialsDetails.vinylTop === "Dogear" ||
+      Object.keys(materialsDetails.vinylGateWidths || {}).length > 0 ||
       (Number(materialsDetails.railEndBracketPacks) || 0) !== 0 ||
       (Number(materialsDetails.heavyDutyDoubleGateFlipLatchQty) || 0) !== 0 ||
       (Number(materialsDetails.heavyDutySlideBoltQty) || 0) !== 0 ||
@@ -1699,149 +1733,31 @@ function EstimatesPageInner() {
     }));
   }, [materialsDetails.pictureFrameTrimPieces, selectedStyleKind]);
 
-  const vinylPrivacyMatrix = useMemo(() => {
-    const fourSixEight = [4, 6, 8];
-    const sixEight = [6, 8];
-    const heights456 = [4, 5, 6];
-    const heights5678 = [5, 6, 7, 8];
-    const heights678 = [6, 7, 8];
-    const heights45678 = [4, 5, 6, 7, 8];
-
-    return {
-      Savannah: {
-        colors: ["Coastal gray woodgrain", "Cedar woodgrain", "Black", "White", "Tan", "Gray", "Khaki"],
-        getWidths: (color: string) => (["Coastal gray woodgrain", "Cedar woodgrain", "Black"].includes(color) ? [8] : fourSixEight),
-        getHeights: (color: string) => (["Coastal gray woodgrain", "Cedar woodgrain", "Black"].includes(color) ? [6] : heights456)
-      },
-      Halifax: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights5678 },
-      Pembroke: { colors: ["White"], widths: sixEight, heights: heights45678 },
-      Glenshire: { colors: ["White"], widths: sixEight, heights: heights678 },
-      Tuscany: { colors: ["White"], widths: sixEight, heights: heights678 },
-      Dora: { colors: ["White"], widths: sixEight, heights: heights678 },
-      Calgary: { colors: ["White"], widths: sixEight, heights: heights678 },
-      Gideon: { colors: ["White"], widths: sixEight, heights: heights678 },
-      Ashton: { colors: ["White", "Tan", "Khaki"], widths: fourSixEight, heights: heights5678 },
-      Augusta: { colors: ["White", "Tan", "Gray", "Khaki"], widths: sixEight, heights: heights678 },
-      // Backwards compatibility for older drafts saved with a misspelling.
-      Agusta: { colors: ["White", "Tan", "Gray", "Khaki"], widths: sixEight, heights: heights678 },
-      Bradford: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights5678 },
-      Mason: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights5678 },
-      Scottsdale: { colors: ["White"], widths: sixEight, heights: heights5678 }
-    } as const;
-  }, []);
-
-  const vinylPoolMatrix = useMemo(() => {
-    const sixEight = [6, 8];
-    const heights45 = [4, 5];
-    return {
-      Neptune: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights45 },
-      Williamsport: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights45 },
-      Atlantis: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights45 },
-      Crestview: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights45 },
-      Hanover: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights45 },
-      Captiva: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights45 },
-      Sarasota: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights45 }
-    } as const;
-  }, []);
-
-  const vinylSemiPrivacyMatrix = useMemo(() => {
-    const sixEight = [6, 8];
-    const heights56 = [5, 6];
-    return {
-      Davenport: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights56 },
-      Glendale: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights56 },
-      Alden: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights56 },
-      Everglade: { colors: ["White", "Tan", "Khaki"], widths: [8], heights: [6] },
-      Huntington: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights56 },
-      Meridian: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights56 }
-    } as const;
-  }, []);
-
-  const vinylPicketMatrix = useMemo(() => {
-    const sixEight = [6, 8];
-    const heights345 = [3, 4, 5];
-    return {
-      Provincetown: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights345 },
-      Plymouth: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights345 },
-      Ellington: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights345 },
-      Chelsea: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights345 },
-      Hampshire: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights345 },
-      Monterey: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: [3, 4] },
-      Richmond: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights345 },
-      Abbington: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights345 },
-      Classic: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: [3, 4] },
-      Stratford: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights345 },
-      Barrington: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights345 },
-      Hartford: { colors: ["White", "Tan", "Khaki"], widths: sixEight, heights: heights345 }
-    } as const;
-  }, []);
-
-  const vinylHorseMatrix = useMemo(() => {
-    // Brochure section for horse fencing does not list panel width/height; these defaults keep it selectable.
-    return {
-      "Cross Buck": { colors: ["White", "Tan", "Khaki"], widths: [8], heights: [4] },
-      "2 Rail Horse": { colors: ["White", "Tan", "Khaki"], widths: [8], heights: [4] },
-      "3 Rail Horse": { colors: ["White", "Tan", "Khaki"], widths: [8], heights: [4] },
-      "4 Rail Horse": { colors: ["White", "Tan", "Khaki"], widths: [8], heights: [4] }
-    } as const;
-  }, []);
-
+  const vinylStyle = selectedFenceType === "vinyl" && selectedStyle ? vinylStyleKey(selectedStyle.name, materialsDetails.vinylTop) : "";
+  const vinylColor = String(materialsDetails.vinylColor || "White");
+  const vinylHeight = Number(materialsDetails.vinylPanelHeightFt) || 6;
+  // An older quote may use a size or color that isn't sold; keep it selectable.
   const vinylAllowed = useMemo(() => {
-    if (selectedFenceType !== "vinyl" || !selectedStyle?.name) {
-      return {
-        colors: ["White"],
-        widths: [6],
-        heights: [6]
-      };
-    }
+    const { colors, heights, widths } = vinylOptions(vinylStyle, vinylColor, vinylHeight);
+    const keep = <T,>(list: T[], current: T) => (list.includes(current) ? list : [current, ...list]);
+    return {
+      colors: keep(colors, vinylColor),
+      heights: keep(heights, vinylHeight),
+      widths: keep(widths, Number(materialsDetails.vinylPanelWidthFt) || 6)
+    };
+  }, [materialsDetails.vinylPanelWidthFt, vinylColor, vinylHeight, vinylStyle]);
 
-    const matrix = vinylStyleTab === "pool"
-      ? vinylPoolMatrix
-      : (vinylStyleTab === "picket"
-          ? vinylPicketMatrix
-          : (vinylStyleTab === "horse"
-              ? vinylHorseMatrix
-              : (vinylStyleTab === "semi-privacy" ? vinylSemiPrivacyMatrix : vinylPrivacyMatrix)));
-    const entry = (matrix as any)[selectedStyle.name];
-    if (!entry) {
-      return {
-        colors: ["White"],
-        widths: [6],
-        heights: [6]
-      };
-    }
-
-    const curColor = String(materialsDetails.vinylColor || "White");
-    const colors = Array.isArray(entry.colors) ? entry.colors : ["White"];
-    const widths = typeof entry.getWidths === "function" ? entry.getWidths(curColor) : (entry.widths || [6]);
-    const heights = typeof entry.getHeights === "function" ? entry.getHeights(curColor) : (entry.heights || [6]);
-    return { colors, widths, heights };
-  }, [materialsDetails.vinylColor, selectedFenceType, selectedStyle?.name, vinylHorseMatrix, vinylPicketMatrix, vinylPoolMatrix, vinylPrivacyMatrix, vinylSemiPrivacyMatrix, vinylStyleTab]);
-
-  useEffect(() => {
-    if (selectedFenceType !== "vinyl") return;
-    if (!selectedStyle?.name) return;
-
+  function changeVinyl(styleName: string, patch: Partial<MaterialsDetails>) {
     setMaterialsDetails((p) => {
-      const curColor = String(p.vinylColor || "White");
-      const nextColor = vinylAllowed.colors.includes(curColor) ? curColor : (vinylAllowed.colors[0] || "White");
-
-      const curW = Number(p.vinylPanelWidthFt) || 0;
-      const nextW = vinylAllowed.widths.includes(curW) ? curW : Number(vinylAllowed.widths[0] || 6);
-
-      const curH = Number(p.vinylPanelHeightFt) || 0;
-      const nextH = vinylAllowed.heights.includes(curH) ? curH : Number(vinylAllowed.heights[0] || 6);
-
-      const same = curColor === nextColor && curW === nextW && curH === nextH;
-      if (same) return p;
-      return {
-        ...p,
-        vinylColor: nextColor,
-        vinylPanelWidthFt: nextW,
-        vinylPanelHeightFt: nextH
-      };
+      const next = { ...p, ...patch };
+      const size = nearestVinylSize(vinylStyleKey(styleName, next.vinylTop), {
+        color: String(next.vinylColor || "White"),
+        height: Number(next.vinylPanelHeightFt) || 6,
+        width: Number(next.vinylPanelWidthFt) || 6
+      });
+      return { ...next, vinylColor: size.color, vinylPanelHeightFt: size.height, vinylPanelWidthFt: size.width };
     });
-  }, [selectedFenceType, selectedStyle?.name, vinylAllowed.colors, vinylAllowed.heights, vinylAllowed.widths]);
+  }
 
   const aluminumPostsSummary = useMemo(() => {
     if (selectedFenceType !== "aluminum") {
@@ -1881,27 +1797,6 @@ function EstimatesPageInner() {
 
     return { total, line, corner, end, gate, blank, gateDerived };
   }, [activeCardDoubleGates, activeCardSegments, activeCardWalkGates, extraPosts, materialsDetails.aluminumBlankPosts, materialsDetails.aluminumCornerPosts, materialsDetails.aluminumEndPosts, materialsDetails.aluminumGateAuto, materialsDetails.aluminumGatePosts, selectedFenceType]);
-
-  const vinylSummary = useMemo(() => {
-    if (selectedFenceType !== "vinyl") {
-      return {
-        panels: 0,
-        posts: 0
-      };
-    }
-
-    const lf = segments
-      .filter((s) => !s.removed)
-      .reduce((sum, s) => sum + (Number(s.length) || 0), 0);
-    const panelW = Math.max(1, Number(materialsDetails.vinylPanelWidthFt) || 6);
-    const panels = lf > 0 ? Math.ceil(lf / panelW) : 0;
-    const postsBase = panels > 0 ? panels + 1 : 0;
-
-    const walkGates = Math.max(0, segments.filter((s) => !s.removed).filter((s) => isWalkGateSegment(s)).length);
-    const gatePostsAdd = walkGates * 2;
-    const posts = Math.max(0, postsBase + gatePostsAdd + (Number(extraPosts) || 0));
-    return { panels, posts };
-  }, [extraPosts, materialsDetails.vinylPanelWidthFt, segments, selectedFenceType]);
 
   const walkGateCount = useMemo(() => {
     return Math.max(
@@ -2435,26 +2330,6 @@ function EstimatesPageInner() {
       const total = Math.max(0, postsBase + gate + (Number(extraPosts) || 0));
       const line = Math.max(0, total - (corner + gate + end + blank));
       return { total, line, corner, end, gate, blank, gateDerived };
-    })();
-
-    const vinylSummary = (() => {
-      if (selectedFenceType !== "vinyl") {
-        return { panels: 0, posts: 0 };
-      }
-
-      const segmentLengths = segments
-        .filter((s) => !s.removed)
-        .map((s) => Number(s.length) || 0)
-        .filter((n) => n > 0);
-      const lf = totalLf;
-      const panelWidth = Number(materialsDetails.vinylPanelWidthFt) || 6;
-      const panels = segmentLengths.length
-        ? segmentLengths.reduce((sum, len) => sum + Math.ceil(len / panelWidth), 0)
-        : (lf > 0 ? Math.ceil(lf / panelWidth) : 0);
-      const postsBase = panels > 0 ? panels + 1 : 0;
-      const gatePostsAdd = walkGateCount * 2;
-      const posts = Math.max(0, postsBase + gatePostsAdd + (Number(extraPosts) || 0));
-      return { panels, posts };
     })();
 
     if (!selectedStyle) return [] as QuoteItem[];
@@ -3777,29 +3652,65 @@ function EstimatesPageInner() {
       const gatePosts = Math.max(0, Math.floor(Number(gatePostsAdd) || 0));
       const line = Math.max(0, posts - (corner + end + blank + threeWay + gatePosts));
 
-      const walkGateQty = Math.max(0, segments.filter((s) => !s.removed).filter((s) => isWalkGateSegment(s)).length);
-      const doubleGateQty = Math.max(0, segments.filter((s) => !s.removed).filter((s) => isDoubleGateSegment(s)).length);
+      const style = vinylStyleKey(selectedStyle.name, materialsDetails.vinylTop);
+      const post = vinylPost(style, color, panelH, materialsDetails.vinylPostSize);
+      // Each ranch rail panel comes with its own post and cap.
+      const postsIncluded = isRanchRail(style) ? panels : 0;
+      const concreteRow = concreteTakeoffRow({ concrete80Bags: posts * 2, concreteMix: materialsDetails.concreteMix });
 
-      const rows: Array<{ name: string; qty: number; unit: string }> = [
-        { name: `Vinyl ${selectedStyle.name} panel ${panelH}' x ${panelW}' (${color})`, qty: panels, unit: "ea" },
-        ...(line > 0 ? [{ name: "Vinyl line post", qty: line, unit: "ea" }] : []),
-        ...(corner > 0 ? [{ name: "Vinyl corner post", qty: corner, unit: "ea" }] : []),
-        ...(end > 0 ? [{ name: "Vinyl end post", qty: end, unit: "ea" }] : []),
-        ...(blank > 0 ? [{ name: "Vinyl blank post", qty: blank, unit: "ea" }] : []),
-        ...(threeWay > 0 ? [{ name: "Vinyl 3-way post", qty: threeWay, unit: "ea" }] : []),
-        ...(gatePosts > 0 ? [{ name: "Vinyl gate post", qty: gatePosts, unit: "ea" }] : []),
-        ...(stiffeners > 0 ? [{ name: "Vinyl post stiffener", qty: stiffeners, unit: "ea" }] : []),
-        ...(walkGateQty > 0 ? [{ name: "Vinyl walk gate", qty: walkGateQty, unit: "ea" }] : []),
-        ...(doubleGateQty > 0 ? [{ name: "Vinyl double gate", qty: doubleGateQty, unit: "ea" }] : [])
+      const gateRows = segments
+        .filter((s) => !s.removed && (isWalkGateSegment(s) || isDoubleGateSegment(s)))
+        .map((s) => {
+          const kind: VinylGateKind = isDoubleGateSegment(s) ? "double" : "walk";
+          const width = vinylGateWidth(vinylGateWidths(style, color, panelH, kind), materialsDetails.vinylGateWidths?.[s.id]);
+          return { line: vinylGateLine(style, color, panelH, width, kind), qty: 1, was: `Vinyl ${kind} gate` };
+        });
+
+      // was: what the line was called before it had a catalog price, so prices
+      // entered under that name still count.
+      const rows: Array<{ line: VinylLine; qty: number; was: string; part?: "panel" | "post" }> = [
+        { line: vinylPanelLine(style, color, panelH, panelW), qty: panels, was: `Vinyl ${selectedStyle.name} panel ${panelH}' x ${panelW}' (${color})`, part: "panel" },
+        ...(
+          [
+            ["line", Math.max(0, line - postsIncluded)],
+            ["corner", corner],
+            ["end", end],
+            ["blank", blank],
+            ["3-way", threeWay],
+            ["gate", gatePosts]
+          ] as const
+        ).map(([kind, qty]) => ({ line: vinylPostLine(kind, post.size, post.length, color), qty, was: `Vinyl ${kind} post`, part: "post" as const })),
+        { line: vinylCapLine(post.size, color), qty: posts - postsIncluded, was: "" },
+        { line: vinylStiffenerLine(post.size, post.length), qty: stiffeners, was: "Vinyl post stiffener" },
+        ...gateRows
       ];
 
-      return rows
-        .filter((r) => (Number(r.qty) || 0) > 0)
-        .map((r) => {
-          const unitPrice = getUnitPriceFromMap({ materialUnitPrices, name: r.name, priceKey: (r as any).priceKey });
-          const lineTotal = Math.round((r.qty * unitPrice) * 100) / 100;
-          return { section: "materials" as const, name: r.name, qty: r.qty, unit: r.unit, unitPrice, lineTotal };
+      const priced = rows
+        .filter((r) => r.qty > 0)
+        .map(({ line: l, qty, was, part }) => {
+          const mine =
+            Number(sheetPricesRef.current[l.priceKey ?? l.name]) ||
+            getUnitPriceFromMap({ materialUnitPrices, name: l.name, priceKey: l.priceKey }) ||
+            (was ? getUnitPriceFromMap({ materialUnitPrices, name: was }) : 0);
+          const unitPrice = mine || l.price;
+          return {
+            section: "materials" as const,
+            name: l.name,
+            priceKey: l.priceKey,
+            qty,
+            unit: "ea",
+            unitPrice,
+            lineTotal: Math.round(qty * unitPrice * 100) / 100,
+            __vinyl: { was, part, base: unitPrice, fromCatalog: !mine && l.price > 0 }
+          };
         });
+      const concretePrice = concreteRow ? getUnitPriceFromMap({ materialUnitPrices, name: concreteRow.name }) : 0;
+      return [
+        ...priced,
+        ...(concreteRow
+          ? [{ section: "materials" as const, ...concreteRow, unitPrice: concretePrice, lineTotal: Math.round(concreteRow.qty * concretePrice * 100) / 100 }]
+          : [])
+      ] as QuoteItem[];
     }
 
     if (selectedFenceType === "aluminum") {
@@ -4332,6 +4243,49 @@ function EstimatesPageInner() {
     }
   }, [baseComboCardId, comboCards, fenceBuilder, materialUnitPrices, segments, takeoffQtyOverrides, takeoffUnitPriceOverrides]);
 
+  const vinylRows = useMemo(
+    () => generatedMaterials.filter((m) => (m as any).__vinyl && ((m as any).__cardIds as string[]).includes(String(activeComboCardId))),
+    [activeComboCardId, generatedMaterials]
+  );
+  const vinylPartCount = (part: string) => vinylRows.reduce((sum, m) => sum + ((m as any).__vinyl.part === part ? Number(m.qty) || 0 : 0), 0);
+  const vinylUnpriced = vinylRows.filter((m) => !(Number(m.unitPrice) > 0));
+
+  // Prices and quantities typed in before vinyl lines had their current names.
+  useEffect(() => {
+    const byOldKey = new Map<string, string[]>();
+    for (const m of generatedMaterials) {
+      const was = (m as any).__vinyl?.was;
+      if (!was) continue;
+      const old = takeoffLineKeyForItem({ name: was, unit: "ea" });
+      byOldKey.set(old, [...(byOldKey.get(old) ?? []), takeoffLineKeyForItem(m)]);
+    }
+    const move = (prev: Record<string, number>, sharedOk: boolean) => {
+      const olds = [...byOldKey].filter(([old]) => old in prev);
+      if (!olds.length) return prev;
+      const next = { ...prev };
+      for (const [old, keys] of olds) {
+        if (sharedOk || keys.length === 1) keys.forEach((k) => (next[k] ??= prev[old]));
+        delete next[old];
+      }
+      return next;
+    };
+    if (!byOldKey.size) return;
+    setTakeoffUnitPriceOverrides((prev) => move(prev, true));
+    setTakeoffQtyOverrides((prev) => move(prev, false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [generatedMaterials]);
+
+  // Saved with the estimate so a newer catalog doesn't change its total. Only
+  // the vinyl prices it uses: the whole catalog is thousands of them.
+  function pricesForSave() {
+    const out = { ...materialUnitPrices };
+    for (const m of generatedMaterials) {
+      const v = (m as any).__vinyl;
+      if (v?.fromCatalog) out[(m as any).priceKey || m.name] = v.base;
+    }
+    return out;
+  }
+
   // Unit-price edits on this estimate that differ from the price sheet.
   const priceSheetPendingChanges = useMemo(() => {
     const byKey = new Map<string, { sheetKey: string; name: string; price: number; was: number }>();
@@ -4342,7 +4296,7 @@ function EstimatesPageInner() {
       const priceKey = typeof (m as any).priceKey === "string" ? String((m as any).priceKey).trim() : "";
       const sheetKey = priceKey || name;
       if (!sheetKey) continue;
-      const was = getUnitPriceFromMap({ materialUnitPrices, name, priceKey: priceKey || undefined });
+      const was = (m as any).__vinyl?.base ?? getUnitPriceFromMap({ materialUnitPrices, name, priceKey: priceKey || undefined });
       if (Math.abs(override - was) < 0.005) continue;
       byKey.set(sheetKey, { sheetKey, name, price: override, was });
     }
@@ -4531,7 +4485,7 @@ function EstimatesPageInner() {
       extraPosts,
       ...comboPayload,
       fenceBuilder,
-      materialUnitPrices,
+      materialUnitPrices: pricesForSave(),
       takeoffUnitPriceOverrides,
       takeoffQtyOverrides,
       laborDays,
@@ -4721,7 +4675,7 @@ function EstimatesPageInner() {
       extraPosts,
       comboCards: normalizedComboCards,
       activeComboCardId,
-      materialUnitPrices,
+      materialUnitPrices: pricesForSave(),
       takeoffUnitPriceOverrides,
       takeoffQtyOverrides,
       laborDays,
@@ -6920,6 +6874,7 @@ function EstimatesPageInner() {
       return base;
     });
     setStylePickerIdx(false);
+    if (selectedFenceType === "vinyl") changeVinyl(style.name, {});
     if (selectedFenceType === "vinyl") setMaterialsDetailsOpen(true);
   }
 
@@ -7936,7 +7891,7 @@ function EstimatesPageInner() {
           extraPosts,
           ...comboPayload,
           fenceBuilder,
-          materialUnitPrices,
+          materialUnitPrices: pricesForSave(),
           takeoffUnitPriceOverrides,
           takeoffQtyOverrides,
           laborDays,
@@ -9568,6 +9523,9 @@ function EstimatesPageInner() {
                                     <div className="text-sm font-extrabold">{m.name}</div>
                                     <div className="text-sm font-black">{money(m.lineTotal)}</div>
                                   </div>
+                                  {(m as any).__vinyl && !(Number(m.unitPrice) > 0) ? (
+                                    <div role="alert" className="text-[12px] font-extrabold text-[rgb(255,214,10)]">No price. Type one in below.</div>
+                                  ) : null}
                                   <div className="mt-1 grid grid-cols-12 gap-2 items-end">
                                     <div className="col-span-6">
                                       <div className="text-[11px] text-[var(--muted)] mb-1">{`Qty${(m as any).unit ? ` (${(m as any).unit})` : ""}`}</div>
@@ -12061,7 +12019,7 @@ function EstimatesPageInner() {
                           <div className="text-[11px] text-[var(--muted)] mb-1">Panel height</div>
                           <Select
                             value={String(materialsDetails.vinylPanelHeightFt)}
-                            onChange={(e) => setMaterialsDetails((p) => ({ ...p, vinylPanelHeightFt: Number(e.target.value) }))}
+                            onChange={(e) => changeVinyl(selectedStyle?.name ?? "", { vinylPanelHeightFt: Number(e.target.value) })}
                             disabled={!selectedStyle}
                           >
                             {vinylAllowed.heights.map((h: number) => (
@@ -12095,6 +12053,7 @@ function EstimatesPageInner() {
                                 "Khaki",
                                 "Gray",
                                 "Cedar woodgrain",
+                                "Cedar with black",
                                 "Coastal gray woodgrain",
                                 "Black"
                               ];
@@ -12112,7 +12071,7 @@ function EstimatesPageInner() {
                                     type="button"
                                     data-no-swipe="true"
                                     disabled={!selectedStyle}
-                                    onClick={() => setMaterialsDetails((p) => ({ ...p, vinylColor: c }))}
+                                    onClick={() => changeVinyl(selectedStyle?.name ?? "", { vinylColor: c })}
                                     className={
                                       "h-10 rounded-lg border text-[11px] font-black transition-none " +
                                       (active
@@ -12135,19 +12094,78 @@ function EstimatesPageInner() {
                         </div>
                       </div>
 
+                      {selectedStyle && vinylHasTops(selectedStyle.name) ? (
+                        <div className="mt-3">
+                          <div className="text-[11px] text-[var(--muted)] mb-1">Picket top</div>
+                          <Select value={materialsDetails.vinylTop} onChange={(e) => changeVinyl(selectedStyle.name, { vinylTop: e.target.value as VinylTop })}>
+                            <option value="Spade">Spade</option>
+                            <option value="Dogear">Dogear</option>
+                          </Select>
+                        </div>
+                      ) : null}
+
+                      {vinylCanUse4x4(vinylStyle, vinylColor, vinylHeight) ? (
+                        <div className="mt-3">
+                          <div className="text-[11px] text-[var(--muted)] mb-1">Post size</div>
+                          <Select
+                            value={String(materialsDetails.vinylPostSize)}
+                            onChange={(e) => setMaterialsDetails((p) => ({ ...p, vinylPostSize: Number(e.target.value) as VinylPostSize }))}
+                          >
+                            <option value="5">5x5</option>
+                            <option value="4">4x4</option>
+                          </Select>
+                        </div>
+                      ) : null}
+
+                      {activeCardSegments
+                        .filter((s) => isWalkGateSegment(s) || isDoubleGateSegment(s))
+                        .map((s) => {
+                          const kind: VinylGateKind = isDoubleGateSegment(s) ? "double" : "walk";
+                          const widths = vinylGateWidths(vinylStyle, vinylColor, vinylHeight, kind);
+                          return (
+                            <div key={s.id} className="mt-3">
+                              <div className="text-[11px] text-[var(--muted)] mb-1">
+                                {`Segment ${s.label} ${kind} gate${kind === "double" ? ", width of each side" : " width"}`}
+                              </div>
+                              {widths.length ? (
+                                <Select
+                                  aria-label={`Segment ${s.label} gate width`}
+                                  value={String(vinylGateWidth(widths, materialsDetails.vinylGateWidths?.[s.id]))}
+                                  onChange={(e) => {
+                                    const width = Number(e.target.value);
+                                    setMaterialsDetails((p) => ({ ...p, vinylGateWidths: { ...p.vinylGateWidths, [s.id]: width } }));
+                                  }}
+                                >
+                                  {widths.map((w) => (
+                                    <option key={w} value={String(w)}>{`${w}" (${money(vinylGateLine(vinylStyle, vinylColor, vinylHeight, w, kind).price)})`}</option>
+                                  ))}
+                                </Select>
+                              ) : (
+                                <div className="text-[12px] font-extrabold">Not in the Weatherables price file</div>
+                              )}
+                            </div>
+                          );
+                        })}
+
+                      {vinylUnpriced.length ? (
+                        <div role="alert" className="mt-3 rounded-xl border border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)] px-3 py-2 text-[12px] font-extrabold">
+                          No price for {vinylUnpriced.map((m) => m.name).join("; ")}. Type one in on the materials list.
+                        </div>
+                      ) : null}
+
                       <div className="mt-3 grid grid-cols-2 gap-2">
                         <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-3 py-2">
                           <div className="text-[11px] text-[var(--muted)]">Panels</div>
-                          <div className="text-[14px] font-black">{vinylSummary.panels}</div>
+                          <div className="text-[14px] font-black">{vinylPartCount("panel")}</div>
                         </div>
                         <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-3 py-2">
                           <div className="text-[11px] text-[var(--muted)]">Posts</div>
-                          <div className="text-[14px] font-black">{vinylSummary.posts}</div>
+                          <div className="text-[14px] font-black">{vinylPartCount("post") + (isRanchRail(vinylStyle) ? vinylPartCount("panel") : 0)}</div>
                         </div>
                       </div>
 
                       <div className="mt-2 text-[11px] text-[var(--muted)]">
-                        {selectedStyle ? `${selectedStyle.name}` : "Select a style"}
+                        {selectedStyle ? `${selectedStyle.name} · Weatherables retail prices, ${VINYL_PRICES_DATE}` : "Select a style"}
                       </div>
 
                       <div className="mt-3 rounded-xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-2">
