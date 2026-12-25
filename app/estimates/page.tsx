@@ -7066,6 +7066,28 @@ function EstimatesPageInner() {
     setProjectPhotoPath(null);
     setProjectPhotoDataUrl(null);
     setProjectPhotoInk(null);
+    setPreInstallPhotos([]);
+    setNotePhotoIdx(null);
+    preInstallPendingRef.current.clear();
+    setPreInstallPendingCount(0);
+    setNotes("");
+    setLaborDays(0);
+    setLaborManualDays("");
+    setLaborManualCost("");
+    setGradingPrice(0);
+    setTreeRemovalPrice(0);
+    setToughDigEnabled(false);
+    setGradeEnabled(false);
+    setStumpGrindingPrice(0);
+    setDoubleGateCount(0);
+    // Materials and labor rows follow from the fields above.
+    setItems((prev) => prev.filter((it) => it.section !== "additional"));
+    setItemNumberDrafts({});
+    setSaveError(null);
+    // Off the saved quote this may have been opened from.
+    setDraftParam(null);
+    setCloneParam(null);
+    window.history.replaceState(null, "", "/estimates");
     setTracePoints([]);
     setTenPercentDiscountEnabled(false);
     setOcrBusy(false);
