@@ -12,6 +12,7 @@ import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select 
 import { IconChevronRight, IconPhoto, IconRefresh } from "@/components/icons";
 import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
 import { openInMaps } from "@/lib/maps";
+import { reloadSafely } from "@/lib/supabaseClient";
 import { readPhotoDimensions, type PhotoRun } from "@/lib/photoDimensions";
 import { money } from "@/lib/money";
 import { searchMaterials } from "@/lib/search";
@@ -4462,7 +4463,7 @@ function EstimatesPageInner() {
       window.setTimeout(() => setSaveNotice(null), 5000);
       return;
     }
-    window.location.reload();
+    void reloadSafely();
   }
 
   function leaveBySwipe() {

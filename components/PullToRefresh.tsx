@@ -2,6 +2,7 @@
 
 import React from "react";
 import { fetchLiveVersion, isOutdated } from "@/lib/appVersion";
+import { reloadSafely } from "@/lib/supabaseClient";
 
 const PULL_PX = 80;
 const MIN_SPIN_MS = 700;
@@ -19,7 +20,7 @@ function isAtPageTop() {
 // version of the app if one is out.
 export default function PullToRefresh({
   onRefresh,
-  onUpdate = () => window.location.reload(),
+  onUpdate = () => void reloadSafely(),
   onCurrent,
   isBlocked
 }: {

@@ -2,6 +2,7 @@
 
 import React from "react";
 import { fetchLiveVersion, isOutdated } from "@/lib/appVersion";
+import { reloadSafely, SIGN_IN_NOT_SAVED_EVENT } from "@/lib/supabaseClient";
 
 const STALE_RELOAD_KEY = "vf_stale_reload_v1";
 
@@ -17,12 +18,19 @@ function reloadIfStale(liveSha: string) {
   } catch {
     return;
   }
-  window.location.reload();
+  void reloadSafely();
 }
 
 export default function TopBar() {
   const [iconOk, setIconOk] = React.useState(true);
   const [sha, setSha] = React.useState<string>("");
+  const [signInNotSaved, setSignInNotSaved] = React.useState(false);
+
+  React.useEffect(() => {
+    const onNotSaved = () => setSignInNotSaved(true);
+    window.addEventListener(SIGN_IN_NOT_SAVED_EVENT, onNotSaved);
+    return () => window.removeEventListener(SIGN_IN_NOT_SAVED_EVENT, onNotSaved);
+  }, []);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -78,6 +86,15 @@ export default function TopBar() {
           </div>
         </div>
       </div>
+      {signInNotSaved ? (
+        <button
+          type="button"
+          onClick={() => setSignInNotSaved(false)}
+          className="block w-full bg-[rgb(120,40,30)] px-4 py-2 text-center text-[12px] font-extrabold"
+        >
+          This phone is out of space for the app, so you may be signed out. Save your work.
+        </button>
+      ) : null}
     </header>
   );
 }

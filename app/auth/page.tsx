@@ -14,6 +14,9 @@ export default function AuthPage() {
   const [cooldownUntil, setCooldownUntil] = React.useState<number>(0);
   const [code, setCode] = React.useState("");
   const [verifying, setVerifying] = React.useState(false);
+  const [password, setPassword] = React.useState("");
+  const [signingIn, setSigningIn] = React.useState(false);
+  const [emailOptionOpen, setEmailOptionOpen] = React.useState(false);
 
   const now = Date.now();
   const cooldownMsLeft = Math.max(0, cooldownUntil - now);
@@ -36,6 +39,29 @@ export default function AuthPage() {
       cancelled = true;
     };
   }, [router, pathname]);
+
+  async function signInWithPassword() {
+    const e = email.trim();
+    if (!e || !password || signingIn) return;
+    setSigningIn(true);
+    setMessage("");
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email: e, password });
+      if (error) throw error;
+      router.replace("/estimates");
+    } catch (err: any) {
+      const raw = String(err?.message || "");
+      setMessage(
+        /invalid login credentials/i.test(raw)
+          ? "That email and password don't match."
+          : /fetch|network|load failed/i.test(raw)
+            ? "Couldn't connect. Check your signal and try again."
+            : raw || "Couldn't sign in. Try again."
+      );
+    } finally {
+      setSigningIn(false);
+    }
+  }
 
   async function sendMagicLink() {
     const e = String(email || "").trim();
@@ -93,57 +119,85 @@ export default function AuthPage() {
 
   async function signOut() {
     try {
-      await supabase.auth.signOut();
+      // Only this device; the default signs the account out everywhere.
+      await supabase.auth.signOut({ scope: "local" });
     } catch {
       // ignore
     }
   }
 
   return (
-    <div className="space-y-4 pb-24">
+    <div className="vf-sharp space-y-4 px-4 pb-24 pt-[calc(env(safe-area-inset-top)+16px)]">
       <SectionTitle title="Sign in" />
       <GlassCard className="p-4">
-        <div className="text-sm text-[var(--muted)]">Use your email to get a magic link.</div>
-
-        <div className="mt-4 grid gap-2">
-          <div className="text-[11px] text-[var(--muted)]">Email</div>
-          <Input
-            value={email}
-            inputMode="email"
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@company.com"
-          />
-        </div>
-
-        <div className="mt-4 grid gap-2">
-          <div className="text-[11px] text-[var(--muted)]">6-digit code (works best for Home Screen app)</div>
-          <Input
-            value={code}
-            inputMode="numeric"
-            onChange={(e) => setCode(e.target.value)}
-            placeholder="123456"
-          />
-        </div>
-
-        {message ? (
-          <div className="mt-3 text-[12px] font-extrabold text-[rgba(255,255,255,.88)]">{message}</div>
-        ) : null}
-
-        <div className="mt-4 flex items-center justify-between gap-2">
-          <SecondaryButton onClick={signOut}>Sign out</SecondaryButton>
-          <PrimaryButton onClick={sendMagicLink} disabled={!canSend}>
-            {status === "sending"
-              ? "Sending..."
-              : cooldownMsLeft > 0
-                ? `Try again in ${Math.ceil(cooldownMsLeft / 1000)}s`
-                : "Send magic link"}
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void signInWithPassword();
+          }}
+        >
+          <label className="grid gap-1">
+            <span className="text-[11px] text-[var(--muted)]">Email</span>
+            <Input
+              type="email"
+              name="email"
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@company.com"
+            />
+          </label>
+          <label className="grid gap-1">
+            <span className="text-[11px] text-[var(--muted)]">Password</span>
+            <Input
+              type="password"
+              name="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Password"
+            />
+          </label>
+          {message ? (
+            <div role="status" className="text-[12px] font-extrabold text-[rgba(255,255,255,.88)]">{message}</div>
+          ) : null}
+          <PrimaryButton type="submit" className="w-full py-3" disabled={signingIn || !email.trim() || !password}>
+            {signingIn ? "Signing in…" : "Sign in"}
           </PrimaryButton>
-        </div>
+        </form>
 
-        <div className="mt-2 flex items-center justify-end">
-          <PrimaryButton onClick={verifyCode} disabled={verifying || !String(email || "").trim() || !String(code || "").trim()}>
-            {verifying ? "Verifying..." : "Verify code"}
-          </PrimaryButton>
+        <div className="mt-4 border-t border-[rgba(255,255,255,.14)] pt-3">
+          <button type="button" className="text-[12px] text-[var(--muted)] underline" onClick={() => setEmailOptionOpen((v) => !v)}>
+            Email me a code instead
+          </button>
+          {emailOptionOpen ? (
+            <div className="mt-3 grid gap-2">
+              <SecondaryButton onClick={sendMagicLink} disabled={!canSend || !email.trim()}>
+                {status === "sending"
+                  ? "Sending..."
+                  : cooldownMsLeft > 0
+                    ? `Try again in ${Math.ceil(cooldownMsLeft / 1000)}s`
+                    : "Send email"}
+              </SecondaryButton>
+              <Input
+                aria-label="6-digit code"
+                value={code}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="6-digit code"
+              />
+              <SecondaryButton onClick={verifyCode} disabled={verifying || !email.trim() || !code.trim()}>
+                {verifying ? "Verifying..." : "Verify code"}
+              </SecondaryButton>
+              <button type="button" className="justify-self-start text-[12px] text-[var(--muted)] underline" onClick={signOut}>
+                Sign out on this device
+              </button>
+            </div>
+          ) : null}
         </div>
       </GlassCard>
     </div>
