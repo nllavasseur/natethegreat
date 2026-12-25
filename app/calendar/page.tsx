@@ -3791,7 +3791,7 @@ export default function CalendarPage() {
             }}
           />
           <div
-            className="relative w-full max-w-[520px] max-h-[85dvh] overflow-auto rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4 pb-24"
+            className="relative w-full max-w-[520px] max-h-[85dvh] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4 pb-24"
             onClick={(e) => {
               e.stopPropagation();
             }}
@@ -3823,11 +3823,11 @@ export default function CalendarPage() {
               willChange: "transform"
             }}
           >
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
               <div className="min-w-0 text-2xl font-black tracking-tight truncate whitespace-nowrap">
                 {selected.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
                 <button
                   type="button"
                   data-no-swipe="true"
@@ -3995,7 +3995,7 @@ export default function CalendarPage() {
                         }}
                       >
                         <div className="flex items-center justify-between gap-3">
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="text-sm font-black truncate">
                               {j.customerName || j.title || j.projectAddress || j.selectedStyle?.name || "Job"}
                             </div>
@@ -4006,7 +4006,7 @@ export default function CalendarPage() {
                               {j.projectAddress || ""}
                             </div>
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex flex-wrap items-center justify-end gap-2 min-w-0">
                             {String((j as any).status) === "estimate" ? (
                               <>
                                 <button
@@ -4079,7 +4079,7 @@ export default function CalendarPage() {
                         </div>
 
                         {(canCall || canNav) ? (
-                          <div className="mt-2 grid grid-cols-2 gap-2">
+                          <div className="mt-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
                             <button
                               type="button"
                               data-no-swipe="true"
@@ -4130,7 +4130,7 @@ export default function CalendarPage() {
                               e.stopPropagation();
                             }}
                           >
-                            <div className="grid grid-cols-2 gap-2">
+                            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
                               <button
                                 type="button"
                                 data-no-swipe="true"
@@ -4176,8 +4176,8 @@ export default function CalendarPage() {
                                 {jobHold ? `Hold ${jobHold}` : "Hold"}
                               </button>
                             </div>
-                            <div className="grid grid-cols-2 gap-2">
-                              <div className="inline-flex w-full items-stretch justify-center rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(0,0,0,.18)] overflow-hidden">
+                            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
+                              <div className="inline-flex w-full min-w-0 items-stretch justify-center rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(0,0,0,.18)] overflow-hidden">
                                 <button
                                   type="button"
                                   data-no-swipe="true"
