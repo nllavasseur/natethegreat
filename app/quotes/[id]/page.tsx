@@ -562,8 +562,13 @@ export default function QuoteDetailPage() {
       <SectionTitle title="Attachments" />
       <GlassCard className="p-4">
         <div className="grid gap-2">
+          <div className="mt-2">
+            <div className="text-[11px] text-[var(--muted)] mb-2">Contract</div>
+            <ContractThumbnail draftId={id} onOpen={() => viewContract()} />
+          </div>
+
           {hasProjectPhoto ? (
-            <div className="mt-2">
+            <div className="mt-3">
               <div className="text-[11px] text-[var(--muted)] mb-2">Project photo</div>
               <button
                 type="button"
@@ -614,11 +619,6 @@ export default function QuoteDetailPage() {
               </div>
             </div>
           ) : null}
-
-          <div className="mt-3">
-            <div className="text-[11px] text-[var(--muted)] mb-2">Contract</div>
-            <ContractThumbnail draftId={id} onOpen={() => viewContract()} />
-          </div>
 
           <div className="flex items-center justify-between gap-3 text-sm">
             <div className="text-[var(--muted)]">Photos</div>
