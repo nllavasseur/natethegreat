@@ -7828,7 +7828,7 @@ function EstimatesPageInner() {
               <div className="text-[11px] text-[var(--muted)] mb-1">Address</div>
               <Input value={projectAddress} onChange={(e) => setProjectAddress(e.target.value)} placeholder="Project address" />
             </div>
-            <div>
+            <div className="col-span-2 md:col-span-1">
               <div className="text-[11px] text-[var(--muted)] mb-1">Phone</div>
               <Input
                 type="tel"
@@ -7839,7 +7839,7 @@ function EstimatesPageInner() {
                 placeholder="Phone number"
               />
             </div>
-            <div>
+            <div className="col-span-2 md:col-span-1">
               <div className="text-[11px] text-[var(--muted)] mb-1">Email</div>
               <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" />
             </div>
