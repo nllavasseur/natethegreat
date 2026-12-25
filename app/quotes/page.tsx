@@ -2383,7 +2383,7 @@ export default function QuotesPage() {
                         setScheduleAssignee(existingAssignee === "nate" || existingAssignee === "cam" ? (existingAssignee as any) : "");
                       }}
                       className={
-                        "inline-flex items-center justify-center h-[28px] min-w-[84px] shrink-0 rounded-full border px-3 text-[11px] font-black hover:bg-[rgba(255,255,255,.14)]"
+                        "inline-flex items-center justify-center h-[28px] min-w-[84px] shrink-0 rounded-full border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] px-3 text-[11px] font-black hover:bg-[rgba(255,255,255,.14)]"
                       }
                     >
                       {String((q as any).scheduledAt || "").trim() ? "Scheduled" : "Schedule"}
@@ -2532,7 +2532,7 @@ export default function QuotesPage() {
   };
 
   return (
-    <div style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 136px)" }}>
+    <div className="vf-sharp" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 136px)" }}>
       {diagEnabled ? (
         <div className="px-4 pt-3">
           <div className="max-w-[980px] mx-auto">
@@ -2579,7 +2579,7 @@ export default function QuotesPage() {
       ) : null}
       {scheduleForId ? (
         <div
-          className="fixed inset-0 z-50 grid place-items-center p-4"
+          className="vf-sharp fixed inset-0 z-50 grid place-items-center p-4"
           data-no-swipe="true"
           onPointerDown={(e) => {
             e.stopPropagation();
@@ -2838,7 +2838,7 @@ export default function QuotesPage() {
       {portalReady
         ? createPortal(
             layoutViewerSrc ? (
-              <div className="fixed inset-0 z-[80] grid place-items-center p-3" data-no-swipe="true">
+              <div className="vf-sharp fixed inset-0 z-[80] grid place-items-center p-3" data-no-swipe="true">
                 <div
                   className="absolute inset-0 bg-[rgba(0,0,0,.75)]"
                   onClick={() => setLayoutViewerSrc(null)}
@@ -2868,9 +2868,9 @@ export default function QuotesPage() {
 
       {portalReady
         ? createPortal(
-            <div className="fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate" aria-label="Quotes actions">
+            <div className="vf-sharp fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate" aria-label="Quotes actions">
               <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
-                <div className="backdrop-blur-ios bg-[rgba(20,30,24,.55)] border border-[var(--stroke)] shadow-glass rounded-2xl p-3">
+                <div className="backdrop-blur-ios bg-[rgba(24,32,22,.92)] border border-[var(--stroke)] shadow-glass rounded-2xl p-3">
                   <div className="mx-auto w-full max-w-[560px] flex items-center justify-between gap-3">
                     <Link href="/estimates" className="shrink-0">
                       <PrimaryButton>New Quote</PrimaryButton>

@@ -75,7 +75,7 @@ body{
   }
 }
 
-/* Estimates: same palette with crisp edges, solid panels and calmer type. */
+/* App pages: same palette with crisp edges, solid panels and calmer type. */
 .vf-sharp{
   --card: rgba(60, 71, 39, .82);
   --stroke: rgba(255,255,255,.18);
@@ -84,9 +84,12 @@ body{
 }
 /* Pop-ups cover the page, so nothing should show through them. */
 .vf-sharp.fixed{ --card: rgb(60, 71, 39); }
+.vf-sharp .rounded-3xl{ border-radius: 8px; }
 .vf-sharp .rounded-2xl{ border-radius: 6px; }
 .vf-sharp .rounded-xl{ border-radius: 4px; }
 .vf-sharp .rounded-lg{ border-radius: 3px; }
+/* Labels and controls only; dots and spinners stay round. */
+.vf-sharp .rounded-full:is([class*="px-"], button, input){ border-radius: 4px; }
 .vf-sharp .font-black{ font-weight: 700; }
 .vf-sharp .font-extrabold{ font-weight: 600; }
 .vf-sharp .shadow-glass{ box-shadow: 0 1px 2px rgba(0,0,0,.22), 0 6px 16px rgba(0,0,0,.10); }

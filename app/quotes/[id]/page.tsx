@@ -538,10 +538,10 @@ export default function QuoteDetailPage() {
   }
 
   return (
-    <div className="space-y-4 pb-[calc(env(safe-area-inset-bottom)+96px)]">
+    <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+96px)]">
       {portalReady
         ? createPortal(
-          <div className="fixed left-4 z-[70]" style={{ bottom: "calc(env(safe-area-inset-bottom) + 88px)" }}>
+          <div className="vf-sharp fixed left-4 z-[70]" style={{ bottom: "calc(env(safe-area-inset-bottom) + 88px)" }}>
             <PrimaryButton
               data-no-swipe="true"
               onClick={() => window.history.back()}
@@ -589,7 +589,7 @@ export default function QuoteDetailPage() {
       </GlassCard>
 
       {portalReady && curViewer ? createPortal(
-        <div className="fixed inset-0 z-[80] grid place-items-center p-3" data-no-swipe="true">
+        <div className="vf-sharp fixed inset-0 z-[80] grid place-items-center p-3" data-no-swipe="true">
           <div
             className="absolute inset-0 bg-[rgba(0,0,0,.75)]"
             onClick={() => setViewerIdx(null)}
@@ -868,7 +868,7 @@ export default function QuoteDetailPage() {
 
       {portalReady
         ? createPortal(
-          <div className="fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate" aria-label="Quote actions">
+          <div className="vf-sharp fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate" aria-label="Quote actions">
             <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+16px)]">
               <div className="backdrop-blur-ios bg-[rgba(20,30,24,.55)] border border-[var(--stroke)] shadow-glass rounded-2xl h-16 flex items-center justify-around gap-2 px-2">
                 <SecondaryButton

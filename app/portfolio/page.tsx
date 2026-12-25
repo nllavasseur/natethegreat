@@ -293,7 +293,7 @@ export default function PriceSheetPage() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="vf-sharp space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div>
           <div className="text-xl font-black tracking-tight">Price Sheet</div>

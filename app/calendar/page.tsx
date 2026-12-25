@@ -4276,7 +4276,7 @@ export default function CalendarPage() {
 
   return (
     <div
-      className="space-y-4"
+      className="vf-sharp space-y-4"
       style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 136px)" }}
       onTouchStart={(e) => {
         // Only armed when the pull begins while already at the top of the page.
@@ -4308,7 +4308,7 @@ export default function CalendarPage() {
       }}
     >
       {pullRefreshing ? (
-        <div className="fixed left-0 right-0 z-[80] flex justify-center pointer-events-none px-4" style={{ top: pullSpinnerTop }}>
+        <div className="vf-sharp fixed left-0 right-0 z-[80] flex justify-center pointer-events-none px-4" style={{ top: pullSpinnerTop }}>
           <div
             role="status"
             aria-label="Refreshing"
@@ -4320,7 +4320,7 @@ export default function CalendarPage() {
       ) : null}
       {portalReady && dayPreviewOpen ? createPortal(
         <div
-          className="fixed inset-0 z-[70] overflow-x-clip grid place-items-center p-3"
+          className="vf-sharp fixed inset-0 z-[70] overflow-x-clip grid place-items-center p-3"
           role="dialog"
           aria-modal="true"
           style={{ touchAction: "pan-y" }}
@@ -4384,7 +4384,7 @@ export default function CalendarPage() {
 
       {portalReady && queueOpen ? createPortal(
         <div
-          className="fixed inset-0 z-[70] overflow-x-hidden"
+          className="vf-sharp fixed inset-0 z-[70] overflow-x-hidden"
           role="dialog"
           aria-modal="true"
           style={{ touchAction: "pan-y" }}
@@ -4837,7 +4837,7 @@ export default function CalendarPage() {
 
       {portalReady && moveOpenId ? createPortal(
         <div
-          className="fixed inset-0 z-[80] grid place-items-center p-2"
+          className="vf-sharp fixed inset-0 z-[80] grid place-items-center p-2"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
@@ -5007,9 +5007,9 @@ export default function CalendarPage() {
 
       {portalReady
         ? createPortal(
-            <div className="fixed left-0 right-0 z-50 px-4" style={{ bottom: "calc(env(safe-area-inset-bottom) + 24px)" }}>
+            <div className="vf-sharp fixed left-0 right-0 z-50 px-4" style={{ bottom: "calc(env(safe-area-inset-bottom) + 24px)" }}>
               <div className="mx-auto max-w-[980px]">
-                <div className="backdrop-blur-ios bg-[rgba(20,30,24,.55)] border border-[var(--stroke)] shadow-glass rounded-2xl p-3">
+                <div className="backdrop-blur-ios bg-[rgba(24,32,22,.92)] border border-[var(--stroke)] shadow-glass rounded-2xl p-3">
                   <div className="mx-auto w-full max-w-[560px] flex items-center justify-center">
                     <button
                       type="button"
@@ -5037,7 +5037,7 @@ export default function CalendarPage() {
 
       {blockOpen ? (
         <div
-          className="fixed inset-0 z-[80] grid place-items-center p-3"
+          className="vf-sharp fixed inset-0 z-[80] grid place-items-center p-3"
           role="dialog"
           aria-modal="true"
           data-no-swipe="true"
@@ -5213,7 +5213,7 @@ export default function CalendarPage() {
 
       {estimateFormOpen ? (
         <div
-          className="fixed inset-0 z-[85] grid place-items-center p-4"
+          className="vf-sharp fixed inset-0 z-[85] grid place-items-center p-4"
           data-no-swipe="true"
           onPointerDown={(e) => {
             e.stopPropagation();
@@ -5355,7 +5355,7 @@ export default function CalendarPage() {
 
       {calMoveTarget ? (
         <div
-          className="fixed inset-0 z-[90] grid place-items-center p-4"
+          className="vf-sharp fixed inset-0 z-[90] grid place-items-center p-4"
           data-no-swipe="true"
           onPointerDown={(e) => {
             e.stopPropagation();
@@ -5670,7 +5670,7 @@ export default function CalendarPage() {
 
       {taskOpen ? (
         <div
-          className="fixed inset-0 z-[80] grid place-items-center p-4"
+          className="vf-sharp fixed inset-0 z-[80] grid place-items-center p-4"
           data-no-swipe="true"
           onPointerDown={(e) => {
             e.stopPropagation();
@@ -5927,7 +5927,7 @@ export default function CalendarPage() {
 
       {dragJob ? (
         <>
-          <div className="fixed left-0 right-0 z-[90] flex justify-center pointer-events-none px-4" style={{ top: "calc(var(--vf-header-h,0px) + 8px)" }}>
+          <div className="vf-sharp fixed left-0 right-0 z-[90] flex justify-center pointer-events-none px-4" style={{ top: "calc(var(--vf-header-h,0px) + 8px)" }}>
             <div className="rounded-full border border-[rgba(31,200,120,.55)] bg-[rgba(20,30,24,.85)] px-4 py-2 text-[11px] font-black shadow-glass">
               Moving {dragJob.title} — drop on a day (empty day = hold until then)
             </div>
@@ -5937,7 +5937,7 @@ export default function CalendarPage() {
               dragGhostElRef.current = el;
               if (el) el.style.transform = `translate3d(${lastGhostPosRef.current.x}px, ${lastGhostPosRef.current.y}px, 0)`;
             }}
-            className="fixed left-0 top-0 z-[95] pointer-events-none select-none"
+            className="vf-sharp fixed left-0 top-0 z-[95] pointer-events-none select-none"
           >
             <div style={{ transform: "translate(-50%,-115%)" }}>
               <div className="w-40 rounded-2xl border border-[rgba(255,255,255,.25)] bg-[rgba(20,30,24,.92)] shadow-glass px-2.5 py-2">
