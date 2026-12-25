@@ -17,6 +17,7 @@ import {
 import { startChangePolling } from "@/lib/changePolling";
 import { fetchJobTasks } from "@/lib/jobTasksStore";
 import { setStatusFromQuotes } from "@/lib/queuePipeline";
+import { pageScroller, readQuotesPlace, saveQuotesPlace } from "@/lib/quotesPlace";
 import {
   DEFAULT_QUOTES_RANGE,
   QUOTES_RANGES,
@@ -273,15 +274,18 @@ export default function QuotesPage() {
   const [drafts, setDrafts] = useState<DraftEntry[]>(() => getQuotesDraftsSession<DraftEntry[]>() ?? []);
   const draftsRef = useRef<DraftEntry[]>(getQuotesDraftsSession<DraftEntry[]>() ?? []);
   const [tapReady, setTapReady] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<StatusPage>("all");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [placeOnOpen] = useState(readQuotesPlace);
+  const [statusFilter, setStatusFilter] = useState<StatusPage>(
+    () => STATUS_PAGES.find((page) => page === placeOnOpen.tab) ?? "all"
+  );
+  const [searchQuery, setSearchQuery] = useState(() => placeOnOpen.search ?? "");
   const [quotesLoading, setQuotesLoading] = useState(false);
   const requestLoadRef = useRef<(() => void) | null>(null);
   const loadNowRef = useRef<(() => void) | null>(null);
   const [activeRange, setActiveRange] = useState<QuotesRangeKey>(DEFAULT_QUOTES_RANGE);
   const activeRangeRef = useRef<QuotesRangeKey>(DEFAULT_QUOTES_RANGE);
   const savedRangeRef = useRef<QuotesRangeKey>(DEFAULT_QUOTES_RANGE);
-  const [searchAllDates, setSearchAllDates] = useState(false);
+  const [searchAllDates, setSearchAllDates] = useState(() => Boolean(placeOnOpen.search && placeOnOpen.searchAllDates));
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [openStatusId, setOpenStatusId] = useState<string | null>(null);
@@ -291,7 +295,7 @@ export default function QuotesPage() {
   const [scheduleTime, setScheduleTime] = useState<string>("");
   const [scheduleAssignee, setScheduleAssignee] = useState<DraftEntry["estimateAssignee"] | "">("");
   const [portalReady, setPortalReady] = useState(false);
-  const [expandedCustomerStacks, setExpandedCustomerStacks] = useState<Record<string, boolean>>({});
+  const [expandedCustomerStacks, setExpandedCustomerStacks] = useState<Record<string, boolean>>(() => placeOnOpen.expanded ?? {});
   const [layoutViewerSrc, setLayoutViewerSrc] = useState<string | null>(null);
 
   useEffect(() => {
@@ -727,10 +731,65 @@ export default function QuotesPage() {
   // Must stay above the load effect so the first fetch uses the saved range.
   useEffect(() => {
     const saved = readQuotesRange();
+    const active = searchAllDates ? "all" : saved;
     savedRangeRef.current = saved;
-    activeRangeRef.current = saved;
-    setActiveRange(saved);
+    activeRangeRef.current = active;
+    setActiveRange(active);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on open
   }, []);
+
+  useEffect(() => {
+    saveQuotesPlace({ tab: statusFilter, expanded: expandedCustomerStacks, search: searchQuery, searchAllDates });
+  }, [statusFilter, expandedCustomerStacks, searchQuery, searchAllDates]);
+
+  const rememberQuote = (id: string) => {
+    const card = document.querySelector(`[data-quote-id="${CSS.escape(id)}"]`);
+    saveQuotesPlace({
+      scrollTop: pageScroller()?.scrollTop ?? 0,
+      anchor: card ? { id, top: card.getBoundingClientRect().top } : null
+    });
+  };
+
+  // Put the page back where it was. The list fills in over a few moments, so
+  // keep lining it up until it settles or the user takes over.
+  useEffect(() => {
+    const { anchor, scrollTop = 0 } = placeOnOpen;
+    let raf = 0;
+    let saveTimer = 0;
+    const deadline = Date.now() + 3000;
+
+    const stop = () => {
+      window.cancelAnimationFrame(raf);
+      raf = 0;
+    };
+    const align = () => {
+      const scroller = pageScroller();
+      const card = anchor ? document.querySelector(`[data-quote-id="${CSS.escape(anchor.id)}"]`) : null;
+      if (scroller && card && anchor) {
+        const off = card.getBoundingClientRect().top - anchor.top;
+        if (Math.abs(off) > 1) scroller.scrollTop += off;
+      } else if (scroller && Math.abs(scroller.scrollTop - scrollTop) > 1) {
+        scroller.scrollTop = scrollTop;
+      }
+      raf = Date.now() < deadline ? window.requestAnimationFrame(align) : 0;
+    };
+    if (anchor || scrollTop > 0) raf = window.requestAnimationFrame(align);
+
+    const onScroll = () => {
+      if (raf) return;
+      window.clearTimeout(saveTimer);
+      saveTimer = window.setTimeout(() => saveQuotesPlace({ scrollTop: pageScroller()?.scrollTop ?? 0, anchor: null }), 150);
+    };
+    const takeOver = ["touchstart", "pointerdown", "wheel", "keydown"] as const;
+    takeOver.forEach((type) => window.addEventListener(type, stop, { capture: true, passive: true }));
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => {
+      stop();
+      window.clearTimeout(saveTimer);
+      takeOver.forEach((type) => window.removeEventListener(type, stop, { capture: true }));
+      document.removeEventListener("scroll", onScroll, { capture: true });
+    };
+  }, [placeOnOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2221,6 +2280,7 @@ export default function QuotesPage() {
                   ? stack.cards.map((q) => (
                     <Link
                       key={q.id}
+                      data-quote-id={q.id}
                       href={`/quotes/${encodeURIComponent(q.id)}`}
                       onClick={(e) => {
                         const t = e.target as HTMLElement | null;
@@ -2237,7 +2297,9 @@ export default function QuotesPage() {
                         if (Date.now() < suppressNavUntilRef.current) {
                           e.preventDefault();
                           e.stopPropagation();
+                          return;
                         }
+                        rememberQuote(q.id);
                       }}
                       className={
                         "block rounded-xl border px-3 py-3 hover:bg-[rgba(255,255,255,.08)] transition " +
@@ -2422,6 +2484,7 @@ export default function QuotesPage() {
                       bumpSuppressNav();
                       setOpenStatusId(null);
                       setConfirmDeleteId(null);
+                      rememberQuote(q.id);
                       window.location.href = `/estimates/contract?draft=${encodeURIComponent(q.id)}`;
                     }}
                     className="inline-flex items-center justify-center h-[28px] shrink-0 rounded-full border px-3 text-[11px] font-extrabold bg-[rgba(255,255,255,.10)] border-[rgba(255,255,255,.16)] text-[rgba(255,255,255,.90)]"

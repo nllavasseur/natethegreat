@@ -1939,6 +1939,12 @@ export default function EstimateContractPage() {
           <p style={{ marginTop: 8 }}>
             Go back to Estimates and click <b>Generate Contract</b>.
           </p>
+          <button
+            onClick={goBack}
+            style={{ marginTop: 16, padding: "10px 20px", fontWeight: 700, borderRadius: 4, border: "1px solid rgba(255,255,255,.3)", background: "rgba(31,77,58,.85)", color: "#fff" }}
+          >
+            Back
+          </button>
         </div>
       </div>
     );
