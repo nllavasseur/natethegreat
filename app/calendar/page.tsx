@@ -2,8 +2,9 @@
 
 import React from "react";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
-import { DEFAULT_WORKSPACE_ID, fetchCalendarEntries, fetchDraft, fetchDrafts, fetchQuotesEntries, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
+import { DEFAULT_WORKSPACE_ID, fetchCalendarEntries, fetchDraft, fetchDrafts, fetchQuotesEntries, patchEntriesStatus, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
 import {
+  deleteCanonicalJob,
   fetchCanonicalCalendarBlockouts,
   fetchCanonicalJobsWindow,
   fetchCanonicalQuoteSummaries,
@@ -653,6 +654,18 @@ function markDraftComplete(id: string, fallback?: DraftEntry) {
       void upsertDraft({ id, data: (store as any)[id] });
     } catch {
     }
+    // The fat drafts upsert can fail — write the tiny status projections
+    // directly or other devices keep seeing this job as sold.
+    try {
+      void patchEntriesStatus({ id, status: "complete", calendarHidden: true });
+    } catch {
+    }
+    // A leftover canonical job row forces the job to keep rendering as
+    // scheduled on every device — remove it when completing.
+    try {
+      void deleteCanonicalJob({ quoteId: id });
+    } catch {
+    }
     notifyDraftsChanged();
   } catch {
   }
@@ -1271,6 +1284,50 @@ export default function CalendarPage() {
             try {
               window.localStorage.setItem("vf_estimate_drafts_v1", JSON.stringify(store));
             } catch {
+            }
+          }
+        }
+      } catch {
+      }
+
+      // Local→remote reconcile: rows this device changed locally (cleared,
+      // completed, re-hidden) whose fat drafts upsert never landed still say
+      // "sold" remotely — every other device keeps resurrecting them. Push the
+      // slim status projection where the local store is strictly newer.
+      try {
+        if (remoteListOk && Date.now() - localMutationEpochRef.current > 9000) {
+          const store = readDraftStore();
+          const remoteByIdPush = new Map<string, any>();
+          (Array.isArray(remoteList) ? remoteList : []).forEach((r: any) => {
+            const id = String(r?.id || "");
+            if (id) remoteByIdPush.set(id, r);
+          });
+          let pushed = 0;
+          for (const l of Object.values(store)) {
+            if (pushed >= 12) break;
+            const id = String((l as any)?.id || "");
+            if (!id || id.startsWith("vf_calendar_")) continue;
+            const r = remoteByIdPush.get(id);
+            if (!r) continue;
+            const lTs = Number((l as any)?.updatedAt ?? (l as any)?.createdAt ?? 0) || 0;
+            const rTs = Number((r as any)?.updatedAt ?? (r as any)?.createdAt ?? 0) || 0;
+            if (!(lTs > rTs && lTs > 0)) continue;
+            const lStatus = String((l as any)?.status || "").trim();
+            const rStatus = String((r as any)?.status || "").trim();
+            const lHidden = Boolean((l as any)?.calendarHidden);
+            const rHidden = Boolean((r as any)?.calendarHidden);
+            if (lStatus === rStatus && lHidden === rHidden) continue;
+            pushed += 1;
+            try {
+              void patchEntriesStatus({ id, status: lStatus || rStatus || "estimate", calendarHidden: lHidden });
+            } catch {
+            }
+            // A locally-cleared/complete job must not stay scheduled via canonical jobs.
+            if (lHidden || lStatus === "complete" || lStatus === "void") {
+              try {
+                void deleteCanonicalJob({ quoteId: id });
+              } catch {
+              }
             }
           }
         }
@@ -5247,7 +5304,10 @@ export default function CalendarPage() {
         >
           <div className="absolute inset-0 bg-black/40" onClick={() => setCalMoveTarget(null)} />
           <div className="relative w-full max-w-[320px]" onPointerDown={(e) => e.stopPropagation()}>
-            <GlassCard className="p-3 bg-[rgba(30,40,34,1)]">
+            <GlassCard
+              className="p-3"
+              style={{ background: "rgb(30, 40, 34)", backdropFilter: "none", WebkitBackdropFilter: "none" }}
+            >
               <div className="flex items-center justify-between gap-2">
                 <SecondaryButton
                   onClick={() => {

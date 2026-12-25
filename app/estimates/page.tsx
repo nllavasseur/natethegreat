@@ -5714,6 +5714,23 @@ function EstimatesPageInner() {
       const snapDraftParam = typeof snap?.draftParam === "string" ? String(snap.draftParam) : null;
       const allow = (!draftParam && !snapDraftParam) || (draftParam && snapDraftParam === draftParam);
       if (!allow) return;
+      // Skip a snapshot with no meaningful content — it restores nothing useful,
+      // but it can wipe a freshly loaded draft if it finishes loading after the
+      // draft does (e.g. when remote fetches are unavailable).
+      const snapHasContent = Boolean(
+        String(snap?.customerName || "").trim() ||
+        String(snap?.projectAddress || "").trim() ||
+        String(snap?.phoneNumber || "").trim() ||
+        String(snap?.email || "").trim() ||
+        String(snap?.title || snap?.estimateName || "").trim() ||
+        String(snap?.notes || "").trim() ||
+        (snap?.selectedStyle && typeof snap.selectedStyle === "object" && String((snap.selectedStyle as any).name || "").trim()) ||
+        (snap?.fenceBuilder && typeof snap.fenceBuilder === "object" && Object.keys(snap.fenceBuilder).length > 0) ||
+        (Array.isArray(snap?.comboCards) && snap.comboCards.length > 0) ||
+        (Array.isArray(snap?.segments) && snap.segments.some((s: any) => (Number(s?.length) || 0) > 0 && !s?.removed)) ||
+        (Array.isArray(snap?.items) && snap.items.some((it: any) => (Number(it?.qty) || 0) > 0 || (Number(it?.unitPrice) || 0) > 0))
+      );
+      if (!snapHasContent) return;
       void loadDraft("__snapshot__", { source: "snapshot" });
     } catch {
       // ignore
@@ -6806,6 +6823,10 @@ function EstimatesPageInner() {
   }
 
   async function loadDraft(id: string, opts?: { source?: "snapshot" | "draft" }) {
+    // Hold the restore flag for the whole load (including remote fetches) so the
+    // debounced unsaved-snapshot writer can't persist a blank form mid-load and
+    // later clobber the autofilled fields.
+    restoringRef.current = true;
     let d: any = null;
     const source = opts?.source ?? "draft";
     const store = readDraftStore();
@@ -6951,7 +6972,10 @@ function EstimatesPageInner() {
       }
       hydratingRemoteRef.current = false;
     }
-    if (!d) return;
+    if (!d) {
+      restoringRef.current = false;
+      return;
+    }
 
     restoringRef.current = true;
     setTimeout(() => {
