@@ -1,0 +1,23 @@
+# Vasseur Estimator
+
+Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones by Nate and his brother.
+
+## Checks
+- `npx tsc --noEmit`, `npx eslint <files>`, `npm run build`. There is no test suite.
+- `.env.local` points at the live database. Test UI changes against a stub Supabase URL, not real data.
+
+## Working with Nate
+- Explain things in plain language. He pushes to `main` to deploy; ask before pushing.
+- Fence removal is $5/LF. Contracts should keep their current look and content.
+
+## Pending: turn on the photo dimension reader
+Nate asked to be walked through this later. The code shipped in `c52365b`
+(`app/api/photo-dimensions/route.ts`); it only needs a key. Remove this section once it works.
+
+1. At platform.claude.com, create an account, add about $5 of prepaid credit with auto-reload off, and create an API key.
+2. In Vercel: project > Settings > Environment Variables. Add `ANTHROPIC_API_KEY` for Production, marked Sensitive.
+   He should paste the key only into Vercel, never into chat.
+3. Optional: add `PHOTO_SCAN_EMAILS`, the sign-in emails for him and his brother, comma-separated.
+4. Deployments > newest > ... > Redeploy.
+5. Test with the 924 Chambers Cir photo. Expected: 70 ft no gate, 38 ft double gate, 108 ft total.
+   Real reading accuracy is untested. His squiggle next to a length means a double gate; only handwritten numbers count.
