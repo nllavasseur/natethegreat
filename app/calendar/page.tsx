@@ -4970,7 +4970,7 @@ export default function CalendarPage() {
             <div className="fixed left-0 right-0 z-50 px-4" style={{ bottom: "calc(env(safe-area-inset-bottom) + 24px)" }}>
               <div className="mx-auto max-w-[980px]">
                 <div className="backdrop-blur-ios bg-[rgba(20,30,24,.55)] border border-[var(--stroke)] shadow-glass rounded-2xl p-3">
-                  <div className="mx-auto w-full max-w-[560px] flex items-center justify-between gap-3">
+                  <div className="mx-auto w-full max-w-[560px] flex items-center justify-center">
                     <button
                       type="button"
                       data-no-swipe="true"
@@ -4986,18 +4986,6 @@ export default function CalendarPage() {
                           {soldQueue.length}
                         </span>
                       </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      data-no-swipe="true"
-                      onClick={() => {
-                        setBlockOpen(true);
-                      }}
-                      className="rounded-2xl border px-4 py-3 text-[13px] font-black border-[rgba(255,80,80,.55)] bg-[rgba(255,80,80,.18)] hover:bg-[rgba(255,80,80,.24)]"
-                      aria-label="Block Out Dates"
-                    >
-                      Block
                     </button>
                   </div>
                 </div>
