@@ -17,7 +17,7 @@ import { isPastEstimateAppointment } from "@/lib/quotesRange";
 import { searchItems } from "@/lib/search";
 import { getCalendarDraftsSession, setCalendarDraftsSession } from "@/lib/sessionDraftsCache";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import {
   adjustLaborDays as adjustLaborDaysPipeline,
   moveSoldJobRelative as moveSoldJobRelativePipeline,
@@ -121,6 +121,9 @@ type BlockOut = {
   createdAt: number;
   unsynced?: boolean;
 };
+
+// Space between neighboring days in the day editor while swiping.
+const DAY_GAP_PX = 8;
 
 const BLOCKOUTS_REMOTE_ID = "vf_calendar_blockouts_v1";
 
@@ -3070,8 +3073,8 @@ export default function CalendarPage() {
     return 2;
   }, []);
 
-  const dayJobs = React.useMemo(() => {
-    const key = toKey(selected);
+  const jobsForDay = React.useCallback((day: Date) => {
+    const key = toKey(day);
     const list = (jobsByDay.get(key) ?? []).slice();
     list.sort((a: any, b: any) => {
       const aEst = (a as any).status === "estimate";
@@ -3093,7 +3096,8 @@ export default function CalendarPage() {
       return at - bt;
     });
     return list;
-  }, [estimateAssigneeRank, jobsByDay, selected]);
+  }, [estimateAssigneeRank, jobsByDay]);
+  const dayJobs = React.useMemo(() => jobsForDay(selected), [jobsForDay, selected]);
 
   const dayBlocks = React.useMemo(() => {
     const key = toKey(selected);
@@ -3653,8 +3657,10 @@ export default function CalendarPage() {
   const [swipeDx, setSwipeDx] = React.useState(0);
   const [swipeAnimating, setSwipeAnimating] = React.useState(false);
 
-  const [daySwipeDx, setDaySwipeDx] = React.useState(0);
-  const [daySwipeAnimating, setDaySwipeAnimating] = React.useState(false);
+  // Which neighboring day is on screen beside the current one while swiping.
+  const [daySwipePeek, setDaySwipePeek] = React.useState<-1 | 0 | 1>(0);
+  const dayTrackRef = React.useRef<HTMLDivElement | null>(null);
+  const dayCardRef = React.useRef<HTMLDivElement | null>(null);
   const daySwipeRef = React.useRef<{ x: number; y: number; dx: number; engaged: boolean; w: number } | null>(null);
   const daySwipeTimerRef = React.useRef(0);
   const daySwipeSuppressClickUntilRef = React.useRef(0);
@@ -3718,6 +3724,20 @@ export default function CalendarPage() {
     }, 220);
   };
 
+  // Moved directly on the element so a drag doesn't re-render the whole page.
+  const moveDayTrack = (dx: number, animate: boolean) => {
+    const track = dayTrackRef.current;
+    if (!track) return;
+    track.style.transition = animate ? "transform 220ms ease-out" : "none";
+    track.style.transform = `translateX(${dx}px)`;
+  };
+
+  const cancelDaySwipe = () => {
+    daySwipeRef.current = null;
+    moveDayTrack(0, false);
+    setDaySwipePeek(0);
+  };
+
   const onDayPointerDown = (e: React.PointerEvent) => {
     if (jobDragActiveRef.current) return; // job drag owns this gesture
     if (daySwipeTimerRef.current) return; // mid-animation; ignore new presses
@@ -3727,14 +3747,10 @@ export default function CalendarPage() {
     daySwipeRef.current = { x: e.clientX, y: e.clientY, dx: 0, engaged: false, w: (e.currentTarget as HTMLElement).clientWidth || 0 };
   };
   const onDayPointerMove = (e: React.PointerEvent) => {
-    if (jobDragActiveRef.current) {
-      // A job drag started during this gesture — the swipe must not fight it.
-      daySwipeRef.current = null;
-      setDaySwipeDx(0);
-      return;
-    }
     const s = daySwipeRef.current;
     if (!s) return;
+    // A job drag started during this gesture — the swipe must not fight it.
+    if (jobDragActiveRef.current) return cancelDaySwipe();
     const dx = e.clientX - s.x;
     const dy = e.clientY - s.y;
     if (!s.engaged) {
@@ -3743,7 +3759,8 @@ export default function CalendarPage() {
       else return;
     }
     s.dx = dx;
-    setDaySwipeDx(dx);
+    setDaySwipePeek(dx < 0 ? 1 : -1);
+    moveDayTrack(dx, false);
   };
   const onDayPointerEnd = () => {
     const s = daySwipeRef.current;
@@ -3752,135 +3769,37 @@ export default function CalendarPage() {
     // The gesture was a swipe — swallow the click so a drag that began on a
     // button doesn't also fire that button.
     daySwipeSuppressClickUntilRef.current = Date.now() + 350;
-    const dx = s.dx;
     const w = s.w || 360;
     const threshold = Math.min(90, Math.max(48, w * 0.22));
-    if (Math.abs(dx) < threshold) {
-      // Snap back to place.
-      setDaySwipeAnimating(true);
-      setDaySwipeDx(0);
-      window.setTimeout(() => setDaySwipeAnimating(false), 240);
-      return;
-    }
-    const dir = dx < 0 ? 1 : -1;
-    // Slide the card fully out, swap the day, then slide the new day in from
-    // the opposite edge — reads like the month swipe without cloning content.
-    setDaySwipeAnimating(true);
-    setDaySwipeDx(dir === 1 ? -w : w);
+    const dir = Math.abs(s.dx) < threshold ? 0 : s.dx < 0 ? 1 : -1;
+    moveDayTrack(-dir * (w + DAY_GAP_PX), true);
     daySwipeTimerRef.current = window.setTimeout(() => {
       daySwipeTimerRef.current = 0;
-      setSelected((prev) => {
-        const d = new Date(prev);
-        d.setDate(d.getDate() + dir);
-        return d;
+      // Swap the day and reset the track before the next paint; the neighbor is
+      // already in place, so the handoff is seamless.
+      flushSync(() => {
+        if (dir)
+          setSelected((prev) => {
+            const d = new Date(prev);
+            d.setDate(d.getDate() + dir);
+            return d;
+          });
+        setDaySwipePeek(0);
       });
-      setDaySwipeAnimating(false);
-      setDaySwipeDx(dir === 1 ? w : -w);
-      window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(() => {
-          setDaySwipeAnimating(true);
-          setDaySwipeDx(0);
-        });
-      });
+      moveDayTrack(0, false);
+      if (dir && dayCardRef.current) dayCardRef.current.scrollTop = 0;
     }, 220);
   };
 
-  return (
-    <div
-      className="space-y-4"
-      style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 136px)" }}
-      onTouchStart={(e) => {
-        // Only armed when the pull begins while already at the top of the page.
-        pullRefreshRef.current = { y: e.touches?.[0]?.clientY ?? 0, armed: isAtPageTop() };
-      }}
-      onTouchMove={(e) => {
-        const s = pullRefreshRef.current;
-        if (!s || !s.armed || jobDragActiveRef.current) return;
-        const y = e.touches?.[0]?.clientY ?? 0;
-        // Pull-to-refresh: downward swipe that began at the very top of the page.
-        if (y - s.y > 80 && isAtPageTop()) {
-          pullRefreshRef.current = null;
-          // Sits in the gap between the top navigation and the calendar.
-          const nav = document.querySelector("nav[aria-label='Top navigation']");
-          setPullSpinnerTop(Math.max(8, (nav?.getBoundingClientRect().bottom ?? 0) - 10));
-          setPullRefreshing(true);
-          try {
-            window.dispatchEvent(new Event("vf-drafts-changed"));
-          } catch {
-          }
-          window.setTimeout(() => setPullRefreshing(false), 3000);
-        }
-      }}
-      onTouchEnd={() => {
-        pullRefreshRef.current = null;
-      }}
-      onTouchCancel={() => {
-        pullRefreshRef.current = null;
-      }}
-    >
-      {pullRefreshing ? (
-        <div className="fixed left-0 right-0 z-[80] flex justify-center pointer-events-none px-4" style={{ top: pullSpinnerTop }}>
-          <div
-            role="status"
-            aria-label="Refreshing"
-            className="h-9 w-9 grid place-items-center rounded-full border border-[rgba(255,255,255,.16)] bg-[rgba(20,30,24,.92)] shadow-glass"
-          >
-            <div className="h-5 w-5 rounded-full border-[3px] border-[rgba(255,255,255,.22)] border-t-[rgba(31,200,120,.95)] animate-spin" />
-          </div>
-        </div>
-      ) : null}
-      {portalReady && dayPreviewOpen ? createPortal(
-        <div
-          className="fixed inset-0 z-[70] grid place-items-center p-3"
-          role="dialog"
-          aria-modal="true"
-          style={{ touchAction: "pan-y" }}
-        >
-          <div
-            className="absolute inset-0 bg-black/40"
-            onPointerDown={(e) => {
-              if (e.target !== e.currentTarget) return;
-              e.preventDefault();
-              e.stopPropagation();
-              window.setTimeout(() => requestCloseDayPreview(), 0);
-            }}
-          />
-          <div
-            className="relative w-full max-w-[520px] max-h-[85dvh] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4 pb-24"
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-            onClickCapture={(e) => {
-              if (Date.now() < daySwipeSuppressClickUntilRef.current) {
-                e.preventDefault();
-                e.stopPropagation();
-              }
-            }}
-            // Capture phase: arm the swipe BEFORE any child can stopPropagation
-            // (action rows and editors inside do exactly that on pointerdown).
-            onPointerDownCapture={onDayPointerDown}
-            onPointerDown={(e) => {
-              // Allow scroll/zoom inside card; still block bubbling to overlay close.
-              e.stopPropagation();
-            }}
-            onPointerMove={onDayPointerMove}
-            onPointerUp={onDayPointerEnd}
-            onPointerCancel={onDayPointerEnd}
-            style={{
-              // pan-y only: horizontal drags are ours — letting the browser
-              // claim them as native pans cancels the pointer stream mid-swipe.
-              touchAction: daySwipeDx ? "none" : "pan-y pinch-zoom",
-              WebkitTouchCallout: "none",
-              WebkitUserSelect: "none",
-              userSelect: "none",
-              transform: `translateX(${daySwipeDx}px)`,
-              transition: daySwipeAnimating ? "transform 220ms ease-out" : "none",
-              willChange: "transform"
-            }}
-          >
+  const renderDayEditor = (day: Date) => {
+    const dayJobs = jobsForDay(day);
+    const dayBlocks = blockedDays.byKey.get(toKey(day)) ?? [];
+    const dayTasks = tasksByDay.get(toKey(day)) ?? [];
+    return (
+      <>
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
               <div className="min-w-0 text-2xl font-black tracking-tight truncate whitespace-nowrap">
-                {selected.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+                {day.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
               </div>
               <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
                 <button
@@ -3888,7 +3807,7 @@ export default function CalendarPage() {
                   data-no-swipe="true"
                   onClick={() => {
                     setTaskOpen(true);
-                    setTaskDate(toKey(selected));
+                    setTaskDate(toKey(day));
                     setTaskTime("09:00");
                     setTaskDesc("");
                   }}
@@ -3900,7 +3819,7 @@ export default function CalendarPage() {
                   type="button"
                   data-no-swipe="true"
                   onClick={() => {
-                    const k = toKey(selected);
+                    const k = toKey(day);
                     setBlockStart(k);
                     setBlockEnd(k);
                     setBlockOpen(true);
@@ -4076,7 +3995,7 @@ export default function CalendarPage() {
                                   onClick={(e) => {
                                     e.preventDefault();
                                     e.stopPropagation();
-                                    setCalMoveCursor(new Date(selected));
+                                    setCalMoveCursor(new Date(day));
                                     setCalMoveTarget({ type: "estimate", id: String((j as any).id) });
                                   }}
                                   className="rounded-xl border border-[rgba(255,196,90,.55)] bg-[rgba(255,196,90,.14)] hover:bg-[rgba(255,196,90,.22)] px-2.5 py-1.5 text-[11px] font-black"
@@ -4092,7 +4011,7 @@ export default function CalendarPage() {
                                 onClick={(e) => {
                                   e.preventDefault();
                                   e.stopPropagation();
-                                  setCalMoveCursor(new Date(selected));
+                                  setCalMoveCursor(new Date(day));
                                   setCalMoveTarget({ type: "job", id: String((j as any).id) });
                                 }}
                                 className="rounded-xl border border-[rgba(255,196,90,.55)] bg-[rgba(255,196,90,.14)] hover:bg-[rgba(255,196,90,.22)] px-2.5 py-1.5 text-[11px] font-black"
@@ -4351,6 +4270,114 @@ export default function CalendarPage() {
                   Close
                 </button>
               </div>
+      </>
+    );
+  };
+
+  return (
+    <div
+      className="space-y-4"
+      style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 136px)" }}
+      onTouchStart={(e) => {
+        // Only armed when the pull begins while already at the top of the page.
+        pullRefreshRef.current = { y: e.touches?.[0]?.clientY ?? 0, armed: isAtPageTop() };
+      }}
+      onTouchMove={(e) => {
+        const s = pullRefreshRef.current;
+        if (!s || !s.armed || jobDragActiveRef.current) return;
+        const y = e.touches?.[0]?.clientY ?? 0;
+        // Pull-to-refresh: downward swipe that began at the very top of the page.
+        if (y - s.y > 80 && isAtPageTop()) {
+          pullRefreshRef.current = null;
+          // Sits in the gap between the top navigation and the calendar.
+          const nav = document.querySelector("nav[aria-label='Top navigation']");
+          setPullSpinnerTop(Math.max(8, (nav?.getBoundingClientRect().bottom ?? 0) - 10));
+          setPullRefreshing(true);
+          try {
+            window.dispatchEvent(new Event("vf-drafts-changed"));
+          } catch {
+          }
+          window.setTimeout(() => setPullRefreshing(false), 3000);
+        }
+      }}
+      onTouchEnd={() => {
+        pullRefreshRef.current = null;
+      }}
+      onTouchCancel={() => {
+        pullRefreshRef.current = null;
+      }}
+    >
+      {pullRefreshing ? (
+        <div className="fixed left-0 right-0 z-[80] flex justify-center pointer-events-none px-4" style={{ top: pullSpinnerTop }}>
+          <div
+            role="status"
+            aria-label="Refreshing"
+            className="h-9 w-9 grid place-items-center rounded-full border border-[rgba(255,255,255,.16)] bg-[rgba(20,30,24,.92)] shadow-glass"
+          >
+            <div className="h-5 w-5 rounded-full border-[3px] border-[rgba(255,255,255,.22)] border-t-[rgba(31,200,120,.95)] animate-spin" />
+          </div>
+        </div>
+      ) : null}
+      {portalReady && dayPreviewOpen ? createPortal(
+        <div
+          className="fixed inset-0 z-[70] overflow-x-clip grid place-items-center p-3"
+          role="dialog"
+          aria-modal="true"
+          style={{ touchAction: "pan-y" }}
+        >
+          <div
+            className="absolute inset-0 bg-black/40"
+            onPointerDown={(e) => {
+              if (e.target !== e.currentTarget) return;
+              e.preventDefault();
+              e.stopPropagation();
+              window.setTimeout(() => requestCloseDayPreview(), 0);
+            }}
+          />
+          <div
+            ref={dayTrackRef}
+            className="relative w-full max-w-[520px]"
+            onClick={(e) => {
+              e.stopPropagation();
+            }}
+            onClickCapture={(e) => {
+              if (Date.now() < daySwipeSuppressClickUntilRef.current) {
+                e.preventDefault();
+                e.stopPropagation();
+              }
+            }}
+            // Capture phase: arm the swipe BEFORE any child can stopPropagation
+            // (action rows and editors inside do exactly that on pointerdown).
+            onPointerDownCapture={onDayPointerDown}
+            onPointerDown={(e) => {
+              // Allow scroll/zoom inside card; still block bubbling to overlay close.
+              e.stopPropagation();
+            }}
+            onPointerMove={onDayPointerMove}
+            onPointerUp={onDayPointerEnd}
+            onPointerCancel={onDayPointerEnd}
+            style={{
+              // pan-y only: horizontal drags are ours — letting the browser
+              // claim them as native pans cancels the pointer stream mid-swipe.
+              touchAction: daySwipePeek ? "none" : "pan-y pinch-zoom",
+              WebkitTouchCallout: "none",
+              WebkitUserSelect: "none",
+              userSelect: "none",
+              willChange: "transform"
+            }}
+          >
+            <div ref={dayCardRef} className="max-h-[85dvh] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4 pb-24">
+              {renderDayEditor(selected)}
+            </div>
+            {daySwipePeek ? (
+              <div
+                aria-hidden="true"
+                className="absolute top-1/2 w-full -translate-y-1/2 pointer-events-none max-h-[85dvh] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4 pb-24"
+                style={{ [daySwipePeek === 1 ? "left" : "right"]: `calc(100% + ${DAY_GAP_PX}px)` }}
+              >
+                {renderDayEditor(new Date(selected.getFullYear(), selected.getMonth(), selected.getDate() + daySwipePeek, 12))}
+              </div>
+            ) : null}
           </div>
         </div>
       , document.body) : null}
