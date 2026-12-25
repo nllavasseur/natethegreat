@@ -7,14 +7,16 @@ import clsx from "clsx";
 import React from "react";
 import { IconCalendar, IconDoc, IconPortfolio, IconQuote } from "./icons";
 import TopBar from "./TopBar";
+import { PAGE_TABS, swipeNav } from "@/lib/pageTabs";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
-const tabs = [
-  { href: "/portfolio", label: "Price Sheet", icon: IconPortfolio },
-  { href: "/estimates", label: "Estimates", icon: IconDoc },
-  { href: "/quotes", label: "Quotes", icon: IconQuote },
-  { href: "/calendar", label: "Calendar", icon: IconCalendar }
-];
+const TAB_ICONS = {
+  "/portfolio": IconPortfolio,
+  "/estimates": IconDoc,
+  "/quotes": IconQuote,
+  "/calendar": IconCalendar
+};
+const tabs = PAGE_TABS.map((t) => ({ ...t, icon: TAB_ICONS[t.href] }));
 
 export default function TabShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -280,6 +282,17 @@ export default function TabShell({ children }: { children: React.ReactNode }) {
       restoreScrollForPath(currentPath);
     }
   }, [pathname, isRestorablePath, restoreScrollForPath, saveScrollForPath]);
+
+  // After a swipe on the bottom bar, the new page slides in from that side.
+  React.useLayoutEffect(() => {
+    const side = swipeNav.side;
+    swipeNav.side = 0;
+    if (!side || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    mainRef.current?.animate?.(
+      [{ transform: `translateX(${side * 64}px)`, opacity: 0.2 }, { transform: "none", opacity: 1 }],
+      { duration: 200, easing: "ease-out" }
+    );
+  }, [pathname]);
 
   React.useEffect(() => {
     // Navigation landed — clear the pending marker so a later tap starts fresh.

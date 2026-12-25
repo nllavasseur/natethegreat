@@ -2,6 +2,7 @@
 
 import React from "react";
 import PullToRefresh from "@/components/PullToRefresh";
+import SwipeBar from "@/components/SwipeBar";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import { DEFAULT_WORKSPACE_ID, fetchCalendarEntries, fetchDraft, fetchDrafts, fetchQuotesEntries, patchEntriesStatus, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
 import {
@@ -4968,7 +4969,7 @@ export default function CalendarPage() {
         ? createPortal(
             <div className="vf-sharp fixed left-0 right-0 z-50 px-4" style={{ bottom: "calc(env(safe-area-inset-bottom) + 24px)" }}>
               <div className="mx-auto max-w-[980px]">
-                <div className="backdrop-blur-ios bg-[rgba(24,32,22,.92)] border border-[var(--stroke)] shadow-glass rounded-2xl p-3">
+                <SwipeBar page="/calendar">
                   <div className="mx-auto w-full max-w-[560px] flex items-center justify-center">
                     <button
                       type="button"
@@ -4987,7 +4988,7 @@ export default function CalendarPage() {
                       </span>
                     </button>
                   </div>
-                </div>
+                </SwipeBar>
               </div>
             </div>,
             document.body

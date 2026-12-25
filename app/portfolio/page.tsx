@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import SwipeBar from "@/components/SwipeBar";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import {
   DEFAULT_MATERIAL_UNIT_PRICES,
@@ -293,7 +295,7 @@ export default function PriceSheetPage() {
   }
 
   return (
-    <div className="vf-sharp space-y-4">
+    <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+96px)]">
       <div className="flex items-center justify-between gap-3">
         <div>
           <div className="text-xl font-black tracking-tight">Price Sheet</div>
@@ -420,6 +422,17 @@ export default function PriceSheetPage() {
           </div>
         )}
       </GlassCard>
+
+      {loaded
+        ? createPortal(
+          <div className="vf-sharp fixed bottom-0 left-0 right-0 z-50 isolate">
+            <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
+              <SwipeBar page="/portfolio" onLeave={() => (dirty || saving ? "Save your price changes first" : undefined)} />
+            </div>
+          </div>,
+          document.body
+        )
+        : null}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import PullToRefresh from "@/components/PullToRefresh";
+import SwipeBar from "@/components/SwipeBar";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import { money } from "@/lib/money";
 import { computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
@@ -2919,7 +2920,7 @@ export default function QuotesPage() {
         ? createPortal(
             <div className="vf-sharp fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate" aria-label="Quotes actions">
               <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
-                <div className="backdrop-blur-ios bg-[rgba(24,32,22,.92)] border border-[var(--stroke)] shadow-glass rounded-2xl p-3">
+                <SwipeBar page="/quotes">
                   <div className="mx-auto w-full max-w-[560px] flex items-center justify-between gap-3">
                     <Link href="/estimates" className="shrink-0">
                       <PrimaryButton>New Quote</PrimaryButton>
@@ -2943,7 +2944,7 @@ export default function QuotesPage() {
                     </Link>
 
                   </div>
-                </div>
+                </SwipeBar>
               </div>
             </div>,
             document.body

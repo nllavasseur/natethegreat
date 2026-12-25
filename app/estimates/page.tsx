@@ -6,9 +6,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 import PhotoDimensionsReview from "@/components/PhotoDimensionsReview";
 import PullToRefresh from "@/components/PullToRefresh";
+import SwipeBar from "@/components/SwipeBar";
 import SwipeGallery from "@/components/SwipeGallery";
 import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select } from "@/components/ui";
 import { IconChevronRight, IconPhoto, IconRefresh } from "@/components/icons";
+import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
 import { openInMaps } from "@/lib/maps";
 import { readPhotoDimensions, type PhotoRun } from "@/lib/photoDimensions";
 import { money } from "@/lib/money";
@@ -4439,36 +4441,36 @@ function EstimatesPageInner() {
     }
   }
 
-  // Everything on screen, for picking up where the user left off after loading a
-  // new version. Used once and read only by the next page load.
-  const resumeKey = "vf_estimate_resume_v1";
-  const [resumeOnOpen] = useState<any>(() => {
-    try {
-      return JSON.parse(window.sessionStorage.getItem(resumeKey) || "null");
-    } catch {
-      return null;
-    }
-  });
+  const [resumeOnOpen] = useState<any>(readEstimateResume);
 
-  function loadNewVersion() {
+  // Everything on screen, for picking up where the user left off. Throws while
+  // a save or upload is running, or if a photo could not be kept.
+  function captureEstimate() {
     const photoWouldBeLost =
       Boolean(projectPhotoDataUrl) &&
       (!projectPhotoUrl || projectPhotoUrl.startsWith("data:")) &&
       !sanitizePhotosForStorage({ projectPhotoDataUrl, preInstallPhotos }).projectPhotoDataUrl;
-    const busy = saving || savingAsNew || photoScanBusy || preInstallPendingCount > 0;
+    if (photoWouldBeLost || saving || savingAsNew || photoScanBusy || preInstallPendingCount > 0) throw new Error("busy");
+    return { ...buildUnsavedSnapshot(), cloneParam, extraPostSize, takeoffManualItems, takeoffPerPanelAddons, takeoffManualDraft };
+  }
+
+  function loadNewVersion() {
     try {
-      if (photoWouldBeLost || busy) throw new Error("busy");
-      const payload = buildUnsavedSnapshot();
-      window.sessionStorage.setItem(
-        resumeKey,
-        JSON.stringify({ ...payload, cloneParam, extraPostSize, takeoffManualItems, takeoffPerPanelAddons, takeoffManualDraft })
-      );
+      saveEstimateForReload(captureEstimate());
     } catch {
       setSaveNotice("A new version is ready. Save this estimate, then pull down again.");
       window.setTimeout(() => setSaveNotice(null), 5000);
       return;
     }
     window.location.reload();
+  }
+
+  function leaveBySwipe() {
+    try {
+      saveEstimateForReturn(captureEstimate());
+    } catch {
+      return saving || savingAsNew ? "Still saving…" : "Save this estimate first";
+    }
   }
 
   function showUpToDate() {
@@ -5861,8 +5863,8 @@ function EstimatesPageInner() {
   }, [cloneParam]);
 
   useEffect(() => {
+    clearEstimateResume();
     if (!resumeOnOpen) return;
-    window.sessionStorage.removeItem(resumeKey);
     void loadDraft("__resume__", { source: "resume" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -13670,7 +13672,7 @@ function EstimatesPageInner() {
               }}
             >
               <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
-                <div className="backdrop-blur-ios bg-[rgba(24,32,22,.92)] border border-[var(--stroke)] shadow-glass rounded-2xl p-3">
+                <SwipeBar page="/estimates" onLeave={leaveBySwipe}>
                   <div className="mx-auto w-full max-w-[560px] grid grid-cols-[1fr_1.3fr_1fr] gap-2">
                     <PrimaryButton
                       type="button"
@@ -13712,7 +13714,7 @@ function EstimatesPageInner() {
                       Reset
                     </SecondaryButton>
                   </div>
-                </div>
+                </SwipeBar>
               </div>
             </nav>
           </>,
