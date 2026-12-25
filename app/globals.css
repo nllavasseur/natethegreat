@@ -110,6 +110,9 @@ body{
 }
 .vf-sharp button:disabled{ opacity: .45; }
 
+.vf-day-track > *{ background-color: rgb(24, 33, 27); }
+.vf-day-track:not([data-swiping]) > [inert]{ visibility: hidden; }
+
 /* Blurring what's behind a moving panel is slow on tablets, and these panels are
    nearly solid, so it doesn't show. */
 .vf-swipe-track, .vf-swipe-track *{

@@ -36,7 +36,6 @@ export default function ContractPhotos({ photos }: { photos: JobPhoto[] }) {
     el: () => trackRef.current,
     width: () => window.innerWidth,
     has: (side) => current + side >= 0 && current + side <= photos.length,
-    peek: () => {}, // the neighbors are always there
     commit: (side) => setPage(current + side),
     place,
     restX: () => -current * window.innerWidth
@@ -62,6 +61,7 @@ export default function ContractPhotos({ photos }: { photos: JobPhoto[] }) {
     const onResize = () => placeRef.current(0);
     const onZoom = () => setZoomed(isZoomedIn());
 
+    const stopKeeping = swipe.area(document.body);
     window.addEventListener("pointerdown", onDown);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -70,6 +70,7 @@ export default function ContractPhotos({ photos }: { photos: JobPhoto[] }) {
     window.addEventListener("resize", onResize);
     window.visualViewport?.addEventListener("resize", onZoom);
     return () => {
+      stopKeeping?.();
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);

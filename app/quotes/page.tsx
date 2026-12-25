@@ -747,7 +747,7 @@ export default function QuotesPage() {
   }, [statusFilter, expandedCustomerStacks, searchQuery, searchAllDates]);
 
   const rememberQuote = (id: string) => {
-    const card = document.querySelector(`[data-quote-id="${CSS.escape(id)}"]`);
+    const card = document.querySelector(`[data-side="0"] [data-quote-id="${CSS.escape(id)}"]`);
     saveQuotesPlace({
       scrollTop: pageScroller()?.scrollTop ?? 0,
       anchor: card ? { id, top: card.getBoundingClientRect().top } : null
@@ -768,7 +768,7 @@ export default function QuotesPage() {
     };
     const align = () => {
       const scroller = pageScroller();
-      const card = anchor ? document.querySelector(`[data-quote-id="${CSS.escape(anchor.id)}"]`) : null;
+      const card = anchor ? document.querySelector(`[data-side="0"] [data-quote-id="${CSS.escape(anchor.id)}"]`) : null;
       if (scroller && card && anchor) {
         const off = card.getBoundingClientRect().top - anchor.top;
         if (Math.abs(off) > 1) scroller.scrollTop += off;
@@ -2037,7 +2037,12 @@ export default function QuotesPage() {
 
   const swipeTrackRef = useRef<HTMLDivElement | null>(null);
   const tabRowRef = useRef<HTMLDivElement | null>(null);
-  const [swipePeeks, setSwipePeeks] = useState<Array<{ page: StatusPage; side: 1 | -1; top: number }>>([]);
+  // A page starts with its first cards and gets the rest right after, so landing
+  // on a long list doesn't hold up the next swipe.
+  const [filledPage, setFilledPage] = useState<StatusPage>(statusFilter);
+  useEffect(() => {
+    startTransition(() => setFilledPage(statusFilter));
+  }, [statusFilter]);
   const [swipeTarget, setSwipeTarget] = useState<StatusPage | null>(null);
   const highlightedTab = swipeTarget ?? statusFilter;
 
@@ -2062,40 +2067,43 @@ export default function QuotesPage() {
   // How far the page being revealed starts down the list, and the same for the
   // page just left when a new swipe catches it on its way out.
   const swipeTopsRef = useRef<Record<1 | -1, number>>({ 1: 0, [-1]: 0 });
-  const leftPageRef = useRef<{ page: StatusPage; side: 1 | -1; top: number } | null>(null);
+  const scrollBeforeRef = useRef(0);
+  const leftPageRef = useRef<{ side: 1 | -1; top: number } | null>(null);
   const swipe = useSwipe({
     el: () => swipeTrackRef.current,
     width: () => (swipeTrackRef.current?.offsetWidth ?? window.innerWidth) + PAGE_GAP_PX,
     has: (side) => Boolean(pageOn(side)),
+    // The pages on either side are already there. This only lines them up with
+    // the screen, straight on the elements, so nothing has to render first.
     peek: (shown) => {
-      if (!shown) {
-        leftPageRef.current = null;
-        return setSwipePeeks([]);
+      const track = swipeTrackRef.current;
+      if (!track) return;
+      if (!shown) leftPageRef.current = null;
+      if (track.parentElement) track.parentElement.style.overflowY = shown ? "clip" : "visible";
+      for (const side of [-1, 1] as const) {
+        const panel = track.querySelector<HTMLElement>(`[data-side="${side}"]`);
+        if (!panel) continue;
+        const on = shown === side || shown === 2;
+        const top = !on ? 0 : leftPageRef.current?.side === side ? leftPageRef.current.top : hiddenAboveList();
+        if (on) swipeTopsRef.current[side] = top;
+        panel.style.top = `${top}px`;
+        panel.style.height = on ? "auto" : "100%";
       }
-      const sides = shown === 2 ? ([-1, 1] as const) : [shown];
-      setSwipePeeks(
-        sides.flatMap((side) => {
-          const left = leftPageRef.current?.side === side ? leftPageRef.current : null;
-          const page = left?.page ?? pageOn(side);
-          const top = left?.top ?? hiddenAboveList();
-          swipeTopsRef.current[side] = top;
-          return page ? [{ page, side, top }] : [];
-        })
-      );
     },
     onRelease: (side) => startTransition(() => setSwipeTarget(side ? pageOn(side) : null)),
     commit: (side) => {
+      // Before the lists change: a shorter one can move the scroll by itself.
+      scrollBeforeRef.current = pageScroller()?.scrollTop ?? 0;
       const to = pageOn(side);
       if (to) setStatusFilter(to);
       setSwipeTarget(null);
-      leftPageRef.current = { page: statusFilter, side: -side as 1 | -1, top: -swipeTopsRef.current[side] };
+      leftPageRef.current = { side: -side as 1 | -1, top: -swipeTopsRef.current[side] };
     },
     onCommitted: (side) => {
       const top = swipeTopsRef.current[side];
       if (!top) return;
-      // globals.css makes <body> the scroller on some browsers, not the window.
-      const scroller = document.body.scrollTop > 0 ? document.body : document.scrollingElement;
-      if (scroller) scroller.scrollTop -= top;
+      const scroller = pageScroller();
+      if (scroller) scroller.scrollTop = scrollBeforeRef.current - top;
     }
   });
 
@@ -2834,7 +2842,8 @@ export default function QuotesPage() {
         </div>
         <div
           className={"-mx-4 px-4 mt-1 min-h-[45dvh] " + (!tapReady ? "pointer-events-none" : "")}
-          style={{ position: "relative", touchAction: "pan-y", overflowX: "clip", overflowY: swipePeeks.length ? "clip" : "visible" }}
+          style={{ position: "relative", touchAction: "pan-y", overflowX: "clip", overflowY: "visible" }}
+          ref={swipe.area}
           aria-busy={!tapReady}
           onPointerDownCapture={(e) => !openStatusId && swipe.down(e)}
           onPointerMoveCapture={(e) => swipe.move(e)}
@@ -2848,20 +2857,24 @@ export default function QuotesPage() {
           }}
         >
           <div ref={swipeTrackRef} className="relative">
-            <div className="grid gap-2">{renderStacks(statusFilter)}</div>
-            {swipePeeks.map((peek) => (
-              <div
-                key={peek.side}
-                aria-hidden="true"
-                className="absolute w-full grid gap-2 pointer-events-none"
-                style={{
-                  top: peek.top,
-                  [peek.side === 1 ? "left" : "right"]: `calc(100% + ${PAGE_GAP_PX}px)`
-                }}
-              >
-                {renderStacks(peek.page, 15)}
-              </div>
-            ))}
+            {([-1, 0, 1] as const).map((side) => {
+              const page = side ? pageOn(side) : statusFilter;
+              return page ? (
+                <div
+                  key={page}
+                  data-side={side}
+                  inert={side !== 0}
+                  className={"grid gap-2 content-start" + (side ? " absolute w-full" : "")}
+                  style={
+                    side
+                      ? { top: 0, height: "100%", overflow: "clip", [side === 1 ? "left" : "right"]: `calc(100% + ${PAGE_GAP_PX}px)` }
+                      : undefined
+                  }
+                >
+                  {renderStacks(page, side || filledPage !== page ? 15 : undefined)}
+                </div>
+              ) : null;
+            })}
           </div>
         </div>
       </GlassCard>

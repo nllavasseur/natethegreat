@@ -32,9 +32,10 @@ export default function SwipeGallery({
     el: () => trackRef.current,
     width: () => (trackRef.current?.offsetWidth ?? window.innerWidth) + GAP_PX,
     has: (side) => Boolean(items[index + side]),
-    peek: () => {}, // the neighbors are always there
     commit: (side) => onIndexChange(index + side)
   });
+
+  const area = React.useCallback((el: HTMLDivElement | null) => swipe.area(el), [swipe]);
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -50,6 +51,7 @@ export default function SwipeGallery({
       className="absolute inset-0 overflow-hidden select-none"
       style={{ touchAction: "none" }}
       data-no-swipe="true"
+      ref={area}
       onPointerDown={(e) => swipe.down(e)}
       onPointerMove={(e) => swipe.move(e)}
       onPointerUp={(e) => swipe.end(e)}

@@ -16,7 +16,7 @@ import {
 import { startChangePolling } from "@/lib/changePolling";
 import { clearCalendarPlace, readCalendarReturn, saveCalendarPlace } from "@/lib/calendarPlace";
 import { openInMaps } from "@/lib/maps";
-import { useSwipe, type Peek } from "@/lib/useSwipe";
+import { useSwipe } from "@/lib/useSwipe";
 import { keepAligned, pageScroller } from "@/lib/quotesPlace";
 import { isPastEstimateAppointment } from "@/lib/quotesRange";
 import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
@@ -860,7 +860,6 @@ export default function CalendarPage() {
   const monthDays = React.useMemo(() => daysInMonth(cursor), [cursor]);
   const firstDow = monthStart.getDay();
 
-  const label = monthStart.toLocaleString(undefined, { month: "long", year: "numeric" });
   const today = new Date();
   const todayKey = toKey(today);
   // Keyed by day: a new identity per render would rerun every queue effect.
@@ -3052,29 +3051,6 @@ export default function CalendarPage() {
     return map;
   }, [effectiveJobColors, monthJobs, workdaySequenceForJob]);
 
-  const grid = React.useMemo(() => {
-    const prevMonthEnd = new Date(monthStart.getFullYear(), monthStart.getMonth(), 0);
-    const prevDays = prevMonthEnd.getDate();
-
-    const cells: Array<{ date: Date; inMonth: boolean }> = [];
-
-    for (let i = 0; i < firstDow; i++) {
-      const day = prevDays - (firstDow - 1 - i);
-      cells.push({ date: new Date(prevMonthEnd.getFullYear(), prevMonthEnd.getMonth(), day), inMonth: false });
-    }
-
-    for (let day = 1; day <= monthDays; day++) {
-      cells.push({ date: new Date(monthStart.getFullYear(), monthStart.getMonth(), day), inMonth: true });
-    }
-
-    const nextCount = 35 - cells.length;
-    for (let day = 1; day <= nextCount; day++) {
-      cells.push({ date: new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, day), inMonth: false });
-    }
-
-    return cells;
-  }, [firstDow, monthDays, monthStart]);
-
   const estimateAssigneeRank = React.useCallback((j: any) => {
     const who = String((j as any)?.estimateAssignee || "").trim().toLowerCase();
     if (who === "nate") return 0;
@@ -3662,27 +3638,25 @@ export default function CalendarPage() {
   };
 
   const monthTrackRef = React.useRef<HTMLDivElement | null>(null);
-  const [monthPeek, setMonthPeek] = React.useState<Peek>(0);
   const monthSwipe = useSwipe({
     el: () => monthTrackRef.current,
     width: () => (monthTrackRef.current?.offsetWidth ?? window.innerWidth) + 8,
     has: () => true,
-    peek: setMonthPeek,
     commit: (side) => setCursor((prev) => new Date(prev.getFullYear(), prev.getMonth() + side, 1)),
     onRelease: () => {
       dragSuppressClickUntilRef.current = Date.now() + 350;
     }
   });
 
-  // Which neighboring day is on screen beside the current one while swiping.
-  const [daySwipePeek, setDaySwipePeek] = React.useState<Peek>(0);
   const dayTrackRef = React.useRef<HTMLDivElement | null>(null);
   const dayCardRef = React.useRef<HTMLDivElement | null>(null);
   const daySwipe = useSwipe({
     el: () => dayTrackRef.current,
     width: () => (dayTrackRef.current?.offsetWidth ?? window.innerWidth) + DAY_GAP_PX,
     has: () => true,
-    peek: setDaySwipePeek,
+    // Already built, but out of sight until a swipe; a tablet is wide enough to
+    // show them otherwise.
+    peek: (shown) => dayTrackRef.current?.toggleAttribute("data-swiping", Boolean(shown)),
     commit: (side) =>
       setSelected((prev) => {
         const d = new Date(prev);
@@ -3693,6 +3667,13 @@ export default function CalendarPage() {
       if (dayCardRef.current) dayCardRef.current.scrollTop = 0;
     }
   });
+  const dayArea = React.useCallback(
+    (el: HTMLDivElement | null) => {
+      dayTrackRef.current = el;
+      return daySwipe.area(el);
+    },
+    [daySwipe]
+  );
 
   // Coming back from a job: reopen the same day with that job in the same spot.
   const [placeOnOpen] = React.useState(readCalendarReturn);
@@ -4257,8 +4238,8 @@ export default function CalendarPage() {
             }}
           />
           <div
-            ref={dayTrackRef}
-            className="vf-swipe-track relative w-full max-w-[520px]"
+            ref={dayArea}
+            className="vf-swipe-track vf-day-track relative w-full max-w-[520px]"
             onClick={(e) => {
               e.stopPropagation();
             }}
@@ -4281,26 +4262,27 @@ export default function CalendarPage() {
             style={{
               // pan-y only: horizontal drags are ours — letting the browser
               // claim them as native pans cancels the pointer stream mid-swipe.
-              touchAction: daySwipePeek ? "none" : "pan-y pinch-zoom",
+              touchAction: "pan-y pinch-zoom",
               WebkitTouchCallout: "none",
               WebkitUserSelect: "none",
               userSelect: "none",
               willChange: "transform"
             }}
           >
-            <div ref={dayCardRef} className="max-h-[85dvh] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4 pb-24">
-              {renderDayEditor(selected)}
-            </div>
-            {([-1, 1] as const).filter((side) => daySwipePeek === side || daySwipePeek === 2).map((side) => (
-              <div
-                key={side}
-                aria-hidden="true"
-                className="absolute top-1/2 w-full -translate-y-1/2 pointer-events-none max-h-[85dvh] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4 pb-24"
-                style={{ [side === 1 ? "left" : "right"]: `calc(100% + ${DAY_GAP_PX}px)` }}
-              >
-                {renderDayEditor(new Date(selected.getFullYear(), selected.getMonth(), selected.getDate() + side, 12))}
-              </div>
-            ))}
+            {[-1, 0, 1].map((side) => {
+              const day = new Date(selected.getFullYear(), selected.getMonth(), selected.getDate() + side, 12);
+              return (
+                <div
+                  key={toKey(day)}
+                  ref={side ? undefined : dayCardRef}
+                  inert={side !== 0}
+                  className={"max-h-[85dvh] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4 pb-24" + (side ? " absolute top-1/2 w-full -translate-y-1/2" : "")}
+                  style={side ? { [side === 1 ? "left" : "right"]: `calc(100% + ${DAY_GAP_PX}px)` } : undefined}
+                >
+                  {renderDayEditor(side ? day : selected)}
+                </div>
+              );
+            })}
           </div>
         </div>
       , document.body) : null}
@@ -5403,185 +5385,28 @@ export default function CalendarPage() {
       ) : null}
 
       <div
+        ref={monthSwipe.area}
         onPointerDown={onGridPointerDown}
         onPointerMove={onGridPointerMove}
         onPointerUp={(e) => monthSwipe.end(e)}
         onPointerCancel={(e) => monthSwipe.end(e, true)}
         style={{ position: "relative", touchAction: "pan-y", overflowX: "clip" }}
       >
+        {/* The months on either side are always there, so a swipe has nothing to wait for. */}
         <div ref={monthTrackRef} className="vf-swipe-track" style={{ willChange: "transform" }}>
-      <GlassCard className="p-4">
-        <div className="text-center text-2xl font-black tracking-tight">{label}</div>
-
-        <div className="mt-3 grid grid-cols-7 gap-1">
-          {weekday.map((w) => (
-            <div key={w} className="text-[11px] text-[var(--muted)] font-extrabold text-center">
-              {w}
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-2 grid grid-cols-7 gap-1">
-          {grid.map((c) => {
-            const isToday = sameDay(c.date, today);
-            const isSelected = sameDay(c.date, selected);
-            const isPast = startOfDay(c.date).getTime() < today0.getTime();
-            const isPastLike = isPast || !c.inMonth;
-            const dayKey = toKey(c.date);
-            const jobs = jobsByDay.get(dayKey) ?? [];
-            const dayTasks = tasksByDay.get(dayKey) ?? [];
-            const isBlocked = blockedDays.set.has(dayKey);
+          {[-1, 0, 1].map((side) => {
+            const month = new Date(cursor.getFullYear(), cursor.getMonth() + side, 1);
             return (
-              <button
-                key={c.date.toISOString()}
-                type="button"
-                data-no-swipe="true"
-                data-day-key={dayKey}
-                onPointerDown={(e) => beginCellPress(e, jobs)}
-                onContextMenu={(e) => e.preventDefault()}
-                onClick={() => {
-                  if (Date.now() < dragSuppressClickUntilRef.current) return;
-                  // Tapping a day only selects it — details render in the
-                  // card below; the editor opens from that card instead.
-                  setSelected(c.date);
-                }}
-                className={
-                  "select-none rounded-2xl border p-1 text-left h-[clamp(44px,calc((100dvh-320px)/5),96px)] transition " +
-                  (isBlocked
-                    ? "border-[rgba(255,80,80,.55)] bg-[rgba(180,20,20,.36)]"
-                    : "border-[rgba(255,255,255,.22)] bg-[rgba(0,0,0,.22)]") +
-                  (isPastLike ? " opacity-50 grayscale" : "") +
-                  (isSelected
-                    ? " ring-4 ring-[rgba(255,255,255,.45)] border-[rgba(255,255,255,.45)] shadow-[0_0_0_2px_rgba(0,0,0,.25)]"
-                    : "") +
-                  (isToday && !isSelected
-                    ? " ring-4 ring-[rgba(31,200,120,.70)] shadow-[0_0_0_2px_rgba(31,200,120,.18)]"
-                    : "") +
-                  (dragOver?.key === dayKey
-                    ? dragOver.kind === "invalid"
-                      ? " ring-4 ring-[rgba(255,80,80,.60)]"
-                      : " ring-4 ring-[rgba(31,200,120,.85)] shadow-[0_0_0_2px_rgba(31,200,120,.25)]"
-                    : "")
-                }
+              <div
+                key={toKey(month)}
+                inert={side !== 0}
+                className={side ? "absolute top-0 w-full" : undefined}
+                style={side ? { [side === 1 ? "left" : "right"]: "calc(100% + 8px)" } : undefined}
               >
-                <div className="relative h-full">
-                  <div className="flex items-start justify-between">
-                    <div
-                      className={
-                        "text-sm font-black leading-none " +
-                        (isToday ? "text-white" : "") +
-                        (isPast && !isToday ? " text-[rgba(255,255,255,.55)]" : "")
-                      }
-                    >
-                      {c.date.getDate()}
-                    </div>
-                  </div>
-
-                  {jobs.length ? (
-                    <div className="mt-1 w-full h-2 rounded-xl overflow-hidden bg-[rgba(255,255,255,.06)]">
-                      {(() => {
-                        const isEstimate = (j: any) => (j as any).status === "estimate";
-                        const installs = jobs.filter((j: any) => !isEstimate(j));
-                        const maxBands = 4;
-                        const visibleInstalls = installs.slice(0, maxBands);
-                        return visibleInstalls.length ? (
-                          <div className="h-full w-full flex">
-                            {visibleInstalls.map((j: any) => (
-                              <div
-                                key={j.id}
-                                className="h-full flex-1"
-                                style={{ background: isPastLike ? "rgba(255,255,255,.18)" : (j as any).color, filter: isPastLike ? "none" : "saturate(1.8) contrast(1.2)" }}
-                                title={j.title || j.customerName || j.projectAddress || j.selectedStyle?.name || "Job"}
-                              />
-                            ))}
-                          </div>
-                        ) : null;
-                      })()}
-                    </div>
-                  ) : null}
-
-                  {(() => {
-                    const isEstimate = (j: any) => (j as any).status === "estimate";
-                    const installs = jobs.filter((j: any) => !isEstimate(j));
-                    const estimates = jobs
-                      .filter((j: any) => isEstimate(j))
-                      .slice()
-                      .sort((a: any, b: any) => {
-                        const ar = estimateAssigneeRank(a);
-                        const br = estimateAssigneeRank(b);
-                        if (ar !== br) return ar - br;
-                        const at = new Date(String((a as any).scheduledAt || (a as any).installDate || "") || "").getTime();
-                        const bt = new Date(String((b as any).scheduledAt || (b as any).installDate || "") || "").getTime();
-                        if (Number.isFinite(at) && Number.isFinite(bt) && at !== bt) return at - bt;
-                        return String((a as any).id || "").localeCompare(String((b as any).id || ""));
-                      });
-                    const visibleInstallCount = Math.min(installs.length, 4);
-                    const visibleEstimateCount = Math.min(estimates.length, 4);
-                    const visibleTaskCount = Math.min(dayTasks.length, 4);
-                    const visibleTotal = visibleInstallCount + visibleEstimateCount + visibleTaskCount;
-                    const total = jobs.length + dayTasks.length;
-                    const showOverflow = total > visibleTotal;
-                    const maxEst = 4;
-                    const maxStars = 4;
-                    const visibleEst = estimates.slice(0, maxEst);
-                    const visibleTasks = dayTasks.slice(0, maxStars);
-
-                    return (
-                      <>
-                        {visibleEst.length ? (
-                          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-                            <div className="grid grid-cols-2 gap-1 sm:flex sm:flex-wrap sm:justify-center">
-                              {visibleEst.map((j: any) => (
-                                <div
-                                  key={j.id}
-                                  className="h-2.5 w-2.5 rounded-sm"
-                                  style={{ background: isPastLike ? "rgba(255,255,255,.20)" : (j as any).color, filter: isPastLike ? "none" : "saturate(1.8) contrast(1.2)", boxShadow: "0 0 0 1px rgba(0,0,0,.25), 0 0 10px rgba(0,0,0,.12)" }}
-                                  title={j.title || j.customerName || j.projectAddress || j.selectedStyle?.name || "Estimate"}
-                                />
-                              ))}
-                            </div>
-                          </div>
-                        ) : null}
-
-                        {visibleTasks.length ? (
-                          <div className="absolute left-0 right-0 bottom-0 flex items-end justify-start gap-1">
-                            <div className="flex flex-wrap gap-1">
-                              {visibleTasks.map((t) => (
-                                <div
-                                  key={t.id}
-                                  className="h-3 w-3 grid place-items-center"
-                                  title={t.description || "Task"}
-                                  style={{ color: isPastLike ? "rgba(255,255,255,.35)" : "rgba(31,200,120,.95)", textShadow: "0 0 8px rgba(0,0,0,.30)" }}
-                                >
-                                  <span className="text-[10px] leading-none">★</span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        ) : null}
-
-                        {showOverflow ? (
-                          <div className="absolute bottom-0 right-0 text-[10px] text-[var(--muted)] font-extrabold">+{total - visibleTotal}</div>
-                        ) : null}
-                      </>
-                    );
-                  })()}
-                </div>
-              </button>
+                {renderMonthCard(month)}
+              </div>
             );
           })}
-        </div>
-      </GlassCard>
-          {monthPeek > 0 ? (
-            <div className="absolute top-0 w-full" style={{ left: "calc(100% + 8px)" }}>
-              {renderMonthCard(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}
-            </div>
-          ) : null}
-          {monthPeek === -1 || monthPeek === 2 ? (
-            <div className="absolute top-0 w-full" style={{ right: "calc(100% + 8px)" }}>
-              {renderMonthCard(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
-            </div>
-          ) : null}
         </div>
       </div>
 

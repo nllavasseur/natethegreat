@@ -4,10 +4,10 @@ import React from "react";
 import type { PrefetchKind } from "next/dist/client/components/router-reducer/router-reducer-types";
 import { useRouter } from "next/navigation";
 import { estimateReturnHref } from "@/lib/estimateResume";
-import { createVelocity, SWIPE_START_PX, swipeSide } from "@/lib/useSwipe";
+import { createVelocity, isSideways, keepSideways, SWIPE_START_PX, swipeSide } from "@/lib/useSwipe";
 import { PAGE_TABS, swipeNav, type PageTabHref } from "@/lib/pageTabs";
 
-// Sets how far a slow swipe has to go: a quarter of this.
+// Sets how far a slow swipe has to go: a fifth of this.
 const SWIPE_WIDTH_PX = 190;
 
 // The bar at the bottom of the main pages. Swiping it goes to the next page over.
@@ -23,12 +23,13 @@ export default function SwipeBar({
 }) {
   const router = useRouter();
   const contentRef = React.useRef<HTMLDivElement | null>(null);
-  const gestureRef = React.useRef<{ x: number; y: number; dx: number; engaged: boolean; speed: ReturnType<typeof createVelocity> } | null>(null);
+  const gestureRef = React.useRef<{ x: number; y: number; x0: number; t0: number; dx: number; engaged: boolean; speed: ReturnType<typeof createVelocity> } | null>(null);
   const suppressClickUntilRef = React.useRef(0);
   const leavingRef = React.useRef(false);
   const timerRef = React.useRef(0);
   const frameRef = React.useRef(0);
   const [label, setLabel] = React.useState("");
+  const [area] = React.useState(() => (el: HTMLElement | null) => (el ? keepSideways(el, () => Boolean(gestureRef.current)) : undefined));
   const index = PAGE_TABS.findIndex((t) => t.href === page);
 
   React.useEffect(() => {
@@ -58,7 +59,7 @@ export default function SwipeBar({
   const onPointerDown = (e: React.PointerEvent) => {
     if (!e.isPrimary || leavingRef.current) return;
     window.clearTimeout(timerRef.current);
-    gestureRef.current = { x: e.clientX, y: e.clientY, dx: 0, engaged: false, speed: createVelocity() };
+    gestureRef.current = { x: e.clientX, y: e.clientY, x0: e.clientX, t0: e.timeStamp, dx: 0, engaged: false, speed: createVelocity() };
     gestureRef.current.speed.add(e.clientX, e.timeStamp);
   };
 
@@ -68,7 +69,7 @@ export default function SwipeBar({
     g.speed.add(e.clientX, e.timeStamp);
     if (!g.engaged) {
       const moved = e.clientX - g.x;
-      if (Math.abs(moved) <= SWIPE_START_PX || Math.abs(moved) <= Math.abs(e.clientY - g.y)) return;
+      if (Math.abs(moved) <= SWIPE_START_PX || !isSideways(moved, e.clientY - g.y)) return;
       g.engaged = true;
       g.x += Math.sign(moved) * SWIPE_START_PX;
     }
@@ -83,10 +84,18 @@ export default function SwipeBar({
   const onPointerEnd = (e: React.PointerEvent) => {
     const g = gestureRef.current;
     if (!g || !e.isPrimary) return;
+    // A quick flick can lift before a move is reported.
+    if (e.type !== "pointercancel") onPointerMove(e);
     gestureRef.current = null;
     if (!g.engaged) return;
     suppressClickUntilRef.current = Date.now() + 350;
-    const side = e.type === "pointercancel" ? 0 : swipeSide(g.dx, g.speed.at(e.timeStamp), SWIPE_WIDTH_PX);
+    const side = swipeSide({
+      x: g.dx,
+      velocity: g.speed.at(e.timeStamp),
+      width: SWIPE_WIDTH_PX,
+      moved: g.x + g.dx - g.x0,
+      ms: e.timeStamp - g.t0
+    });
     const next = side ? PAGE_TABS[index + side] : undefined;
     if (!side || !next) return reset();
 
@@ -108,6 +117,7 @@ export default function SwipeBar({
 
   return (
     <div
+      ref={area}
       aria-label="Swipe to change pages"
       className="relative overflow-hidden min-h-[64px] backdrop-blur-ios bg-[rgba(24,32,22,.92)] border border-[var(--stroke)] shadow-glass rounded-2xl p-3 select-none"
       style={{ touchAction: "pan-y", WebkitTouchCallout: "none" }}
