@@ -9,8 +9,86 @@ function contractEl() {
   return document.querySelector<HTMLElement>(".printOuter");
 }
 
-function isZoomedIn() {
-  return (window.visualViewport?.scale ?? 1) > 1.01;
+const MAX_ZOOM = 6;
+const DOUBLE_TAP_MS = 300;
+
+// Two-finger zoom, one finger to move around, double tap to zoom in or out. The
+// app turns off the tablet's own zoom, so this moves the photo itself.
+function createPhotoZoom() {
+  const photoEl = () => document.querySelector<HTMLImageElement>('[data-photo="current"]');
+  const fingers = new Map<number, { x: number; y: number }>();
+  let view = { s: 1, x: 0, y: 0 };
+  let tap: { x: number; y: number; at: number; moved: boolean } | null = null;
+  let lastTap = { x: 0, y: 0, at: 0 };
+
+  const apply = (animate = false) => {
+    const el = photoEl();
+    if (!el) return;
+    view.s = Math.min(MAX_ZOOM, Math.max(1, view.s));
+    // How much of the box the photo itself fills, so it can't be lost off screen.
+    const fit = el.naturalWidth ? Math.min(el.offsetWidth / el.naturalWidth, el.offsetHeight / el.naturalHeight) : 0;
+    const roomX = Math.max(0, (el.naturalWidth * fit * view.s - el.offsetWidth) / 2);
+    const roomY = Math.max(0, (el.naturalHeight * fit * view.s - el.offsetHeight) / 2);
+    view.x = Math.min(roomX, Math.max(-roomX, view.x));
+    view.y = Math.min(roomY, Math.max(-roomY, view.y));
+    el.style.transition = animate ? "transform 200ms ease-out" : "none";
+    el.style.transform = view.s === 1 ? "" : `translate3d(${view.x}px,${view.y}px,0) scale(${view.s})`;
+  };
+
+  // Zoom while keeping the spot under the fingers where it is.
+  const zoomTo = (scale: number, at: { x: number; y: number }, animate = false) => {
+    const el = photoEl();
+    if (!el) return;
+    const next = Math.min(MAX_ZOOM, Math.max(1, scale));
+    const box = el.getBoundingClientRect();
+    const dx = at.x - (box.left + box.width / 2);
+    const dy = at.y - (box.top + box.height / 2);
+    view = { s: next, x: view.x + dx - (dx * next) / view.s, y: view.y + dy - (dy * next) / view.s };
+    apply(animate);
+  };
+
+  return {
+    isZoomed: () => view.s > 1.01,
+    fingers: () => fingers.size,
+    reset(animate = false) {
+      view = { s: 1, x: 0, y: 0 };
+      apply(animate);
+    },
+    down(e: PointerEvent) {
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      tap = fingers.size === 1 ? { x: e.clientX, y: e.clientY, at: e.timeStamp, moved: false } : null;
+    },
+    move(e: PointerEvent) {
+      const before = fingers.get(e.pointerId);
+      if (!before) return;
+      const now = { x: e.clientX, y: e.clientY };
+      const other = [...fingers].find(([id]) => id !== e.pointerId)?.[1];
+      fingers.set(e.pointerId, now);
+      if (tap && Math.hypot(now.x - tap.x, now.y - tap.y) > 10) tap.moved = true;
+      if (other) {
+        const grow = Math.hypot(now.x - other.x, now.y - other.y) / Math.max(1, Math.hypot(before.x - other.x, before.y - other.y));
+        view.x += (now.x - before.x) / 2;
+        view.y += (now.y - before.y) / 2;
+        zoomTo(view.s * grow, { x: (now.x + other.x) / 2, y: (now.y + other.y) / 2 });
+      } else if (view.s > 1.01) {
+        view.x += now.x - before.x;
+        view.y += now.y - before.y;
+        apply();
+      }
+    },
+    up(e: PointerEvent) {
+      if (!fingers.delete(e.pointerId) || fingers.size) return;
+      if (view.s <= 1.05 && view.s !== 1) this.reset(true);
+      const quick = tap && !tap.moved && e.type === "pointerup" && e.timeStamp - tap.at < DOUBLE_TAP_MS;
+      if (!quick) return;
+      const near = Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40;
+      if (near && e.timeStamp - lastTap.at < DOUBLE_TAP_MS) {
+        lastTap.at = 0;
+        if (view.s > 1.01) this.reset(true);
+        else zoomTo(2.5, { x: e.clientX, y: e.clientY }, true);
+      } else lastTap = { x: e.clientX, y: e.clientY, at: e.timeStamp };
+    }
+  };
 }
 
 // Full-screen photo pages to the right of the contract. Page 0 is the contract
@@ -18,7 +96,6 @@ function isZoomedIn() {
 // affects how it prints.
 export default function ContractPhotos({ photos }: { photos: JobPhoto[] }) {
   const [page, setPage] = React.useState(0);
-  const [zoomed, setZoomed] = React.useState(false);
   const [failed, setFailed] = React.useState<Record<string, boolean>>({});
   const trackRef = React.useRef<HTMLDivElement | null>(null);
   const current = Math.min(page, photos.length);
@@ -40,26 +117,49 @@ export default function ContractPhotos({ photos }: { photos: JobPhoto[] }) {
     place,
     restX: () => -current * window.innerWidth
   });
+  const currentRef = React.useRef(current);
+  const [zoom] = React.useState(createPhotoZoom);
   const placeRef = React.useRef(place);
   React.useLayoutEffect(() => {
     placeRef.current = place;
   });
-  React.useLayoutEffect(() => placeRef.current(0), [current]);
+  React.useLayoutEffect(() => {
+    currentRef.current = current;
+    zoom.reset();
+    document.querySelectorAll<HTMLElement>("[data-photo]").forEach((el) => {
+      el.style.transform = "";
+    });
+    placeRef.current(0);
+  }, [current, zoom]);
 
   React.useEffect(() => {
     const onDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.("button,select,input,textarea,a")) return;
+      const onPhoto = currentRef.current > 0 && Boolean(target?.closest?.("[data-photo-layer]"));
+      if (onPhoto) zoom.down(e);
       // A second finger is a pinch, not a swipe.
-      if (!e.isPrimary) return swipe.cancel();
-      if (e.pointerType === "mouse" || isZoomedIn()) return;
-      if ((e.target as HTMLElement | null)?.closest?.("button,select,input,textarea,a")) return;
+      if (!e.isPrimary || zoom.fingers() > 1) return swipe.cancel();
+      if (e.pointerType === "mouse" || zoom.isZoomed()) return;
       swipe.down(e);
     };
-    const onMove = (e: PointerEvent) => swipe.move(e);
-    const onUp = (e: PointerEvent) => swipe.end(e);
-    const onCancel = (e: PointerEvent) => swipe.end(e, true);
+    const onMove = (e: PointerEvent) => {
+      zoom.move(e);
+      swipe.move(e);
+    };
+    const onUp = (e: PointerEvent) => {
+      zoom.up(e);
+      swipe.end(e);
+    };
+    const onCancel = (e: PointerEvent) => {
+      zoom.up(e);
+      swipe.end(e, true);
+    };
     const onBeforePrint = () => swipe.reset();
-    const onResize = () => placeRef.current(0);
-    const onZoom = () => setZoomed(isZoomedIn());
+    const onResize = () => {
+      zoom.reset();
+      placeRef.current(0);
+    };
 
     const stopKeeping = swipe.area(document.body);
     window.addEventListener("pointerdown", onDown);
@@ -68,7 +168,6 @@ export default function ContractPhotos({ photos }: { photos: JobPhoto[] }) {
     window.addEventListener("pointercancel", onCancel);
     window.addEventListener("beforeprint", onBeforePrint);
     window.addEventListener("resize", onResize);
-    window.visualViewport?.addEventListener("resize", onZoom);
     return () => {
       stopKeeping?.();
       window.removeEventListener("pointerdown", onDown);
@@ -77,37 +176,38 @@ export default function ContractPhotos({ photos }: { photos: JobPhoto[] }) {
       window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("beforeprint", onBeforePrint);
       window.removeEventListener("resize", onResize);
-      window.visualViewport?.removeEventListener("resize", onZoom);
       const contract = contractEl();
       if (contract) contract.style.transform = contract.style.transition = "";
     };
-  }, [swipe]);
+  }, [swipe, zoom]);
 
   const goTo = (next: number) => {
+    zoom.reset();
     if (next === current + 1) swipe.go(1);
     else if (next === current - 1) swipe.go(-1);
     else setPage(next);
   };
 
-  // Leaves sideways drags to the swipe, except when zoomed in, where they pan.
+  // The contract scrolls up and down and swipes sideways, but doesn't zoom.
   React.useEffect(() => {
-    document.body.style.touchAction = zoomed ? "" : "pan-y pinch-zoom";
+    document.body.style.touchAction = "pan-y";
     return () => {
       document.body.style.touchAction = "";
     };
-  }, [zoomed]);
+  }, []);
 
   return createPortal(
     <>
       <div
         className="noPrint"
+        data-photo-layer=""
         style={{
           position: "fixed",
           inset: 0,
           zIndex: 40,
           overflow: "hidden",
           pointerEvents: current ? "auto" : "none",
-          touchAction: zoomed ? "auto" : "pinch-zoom"
+          touchAction: "none"
         }}
       >
         <div ref={trackRef} style={{ position: "absolute", inset: 0 }}>
@@ -121,6 +221,7 @@ export default function ContractPhotos({ photos }: { photos: JobPhoto[] }) {
                 bottom: 0,
                 left: `${(i + 1) * 100}vw`,
                 width: "100vw",
+                overflow: "hidden",
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
@@ -137,13 +238,14 @@ export default function ContractPhotos({ photos }: { photos: JobPhoto[] }) {
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={p.src}
+                  data-photo={current === i + 1 ? "current" : "near"}
                   alt={p.note || (i === 0 ? "Job photo" : `Job photo ${i + 1}`)}
                   draggable={false}
                   onError={() => setFailed((prev) => ({ ...prev, [p.src]: true }))}
                   style={{ flex: "1 1 0", minHeight: 0, width: "100%", objectFit: "contain" }}
                 />
               ) : null}
-              {p.note ? <div style={{ maxWidth: 640, textAlign: "center", fontSize: 14, fontWeight: 600 }}>{p.note}</div> : null}
+              {p.note ? <div style={{ position: "relative", padding: "2px 10px", borderRadius: 4, background: "rgba(12,15,9,.72)", maxWidth: 640, textAlign: "center", fontSize: 14, fontWeight: 600 }}>{p.note}</div> : null}
             </div>
           ))}
         </div>

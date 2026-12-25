@@ -25,6 +25,15 @@ import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
 import { DEFAULT_MATERIAL_UNIT_PRICES, fetchRemotePriceSheet, readLocalPriceSheet, savePriceSheet, writeLocalPriceSheet } from "@/lib/priceSheet";
 import type { QuoteItem, SectionKey } from "@/lib/types";
 
+type PreInstallPhoto = {
+  src: string;
+  srcPath?: string;
+  note: string;
+  createdAt: number;
+  // What was drawn on it. Undefined until it has been drawn on or loaded.
+  ink?: SavedPhotoInk | null;
+};
+
 const sectionOptions: { key: SectionKey; label: string }[] = [
   { key: "materials", label: "Materials & Expenses" },
   { key: "labor", label: "Fence Installation / Labor" },
@@ -593,7 +602,7 @@ function EstimatesPageInner() {
     }>
   >([]);
   const [notes, setNotes] = useState("");
-  const [preInstallPhotos, setPreInstallPhotos] = useState<Array<{ src: string; srcPath?: string; note: string; createdAt: number }>>([]);
+  const [preInstallPhotos, setPreInstallPhotos] = useState<PreInstallPhoto[]>([]);
   const preInstallPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const [notePhotoIdx, setNotePhotoIdx] = useState<number | null>(null);
   const preInstallPendingRef = useRef<Set<number>>(new Set());
@@ -4392,12 +4401,12 @@ function EstimatesPageInner() {
   const storageKey = "vf_estimate_drafts_v1";
   const unsavedSnapshotKey = "vf_estimate_unsaved_snapshot_v1";
 
-  function stripDataUrlsFromPreInstall(input: Array<{ src: string; srcPath?: string; note: string; createdAt: number }>) {
-    if (!Array.isArray(input)) return [] as Array<{ src: string; srcPath?: string; note: string; createdAt: number }>;
+  function stripDataUrlsFromPreInstall(input: PreInstallPhoto[]) {
+    if (!Array.isArray(input)) return [] as PreInstallPhoto[];
     return input.filter((p) => p && typeof (p as any).src === "string" && !String((p as any).src || "").startsWith("data:"));
   }
 
-  function mergePreInstallForStorage(input: Array<{ src: string; srcPath?: string; note: string; createdAt: number }>, sanitizedData: Array<{ src: string; note: string; createdAt: number }>) {
+  function mergePreInstallForStorage(input: PreInstallPhoto[], sanitizedData: PreInstallPhoto[]) {
     const remote = Array.isArray(input)
       ? input
           .filter((p) => p && typeof (p as any).src === "string" && !String((p as any).src || "").startsWith("data:"))
@@ -4405,14 +4414,15 @@ function EstimatesPageInner() {
             src: String((p as any).src || ""),
             srcPath: typeof (p as any).srcPath === "string" ? (p as any).srcPath : undefined,
             note: String((p as any).note || ""),
-            createdAt: Number((p as any).createdAt) || Date.now()
+            createdAt: Number((p as any).createdAt) || Date.now(),
+            ink: (inkForStorage(p.ink ?? null, p.src) ?? undefined) as SavedPhotoInk | undefined
           }))
           .filter((p) => Boolean(p.src))
       : [];
 
     const local = Array.isArray(sanitizedData)
       ? sanitizedData
-          .map((p) => ({ src: String((p as any).src || ""), note: String((p as any).note || ""), createdAt: Number((p as any).createdAt) || Date.now() }))
+          .map((p) => ({ src: String((p as any).src || ""), note: String((p as any).note || ""), createdAt: Number((p as any).createdAt) || Date.now(), ink: (inkForStorage(p.ink ?? null, p.src) ?? undefined) as SavedPhotoInk | undefined }))
           .filter((p) => Boolean(p.src))
       : [];
 
@@ -5700,19 +5710,20 @@ function EstimatesPageInner() {
   }
 
   const MAX_PROJECT_PHOTO_CHARS = 650_000;
+  const MAX_PREINSTALL_PHOTO_CHARS = 420_000;
 
   // The copy kept inside the estimate. One over the limit would be dropped when
   // saving, so step down until it fits.
-  async function projectPhotoForStorage(file: File) {
+  async function photoForStorage(file: File, maxChars = MAX_PROJECT_PHOTO_CHARS) {
     let data: string | null = null;
     for (const [side, quality] of [[1280, 0.72], [1280, 0.55], [1024, 0.55], [800, 0.5]]) {
       data = await fileToCompressedDataUrl(file, side, quality);
-      if (!data || data.length <= MAX_PROJECT_PHOTO_CHARS) break;
+      if (!data || data.length <= maxChars) break;
     }
     return data;
   }
 
-  const [drawSource, setDrawSource] = useState<{ photo: File | string; ink: PhotoInk | null; justAdded: boolean } | null>(null);
+  const [drawSource, setDrawSource] = useState<{ photo: File | string; ink: PhotoInk | null; justAdded: boolean; preInstall?: number } | null>(null);
   const latestProjectPhotoRef = useRef<File | null>(null);
   const projectPhotoUrlRef = useRef<string | null>(null);
   useEffect(() => {
@@ -5735,14 +5746,42 @@ function EstimatesPageInner() {
     setProjectPhotoInk(null);
     const originalFile = drawn?.original instanceof File ? drawn.original : undefined;
     const [data, original] = await Promise.all([
-      projectPhotoForStorage(file),
-      originalFile ? projectPhotoForStorage(originalFile) : (drawn?.original as string | undefined)
+      photoForStorage(file),
+      originalFile ? photoForStorage(originalFile) : (drawn?.original as string | undefined)
     ]);
     if (!data || latestProjectPhotoRef.current !== file) return;
     setProjectPhotoDataUrl(data);
     setProjectPhotoUrl(data);
     setProjectPhotoPath(null);
     if (drawn && drawn.ink.strokes.length && original) setProjectPhotoInk({ ...drawn.ink, original, file: originalFile });
+  }
+
+  async function setPreInstallDrawing(idx: number, file: File, ink: PhotoInk, original: string) {
+    const createdAt = preInstallPhotos[idx]?.createdAt;
+    const change = (update: (p: PreInstallPhoto) => PreInstallPhoto) =>
+      setPreInstallPhotos((prev) => prev.map((p, i) => (i === idx && p.createdAt === createdAt ? update(p) : p)));
+
+    const originalBlob = original.startsWith("data:") ? dataUrlToBlob(original) : null;
+    const [data, smallOriginal] = await Promise.all([
+      photoForStorage(file, MAX_PREINSTALL_PHOTO_CHARS),
+      originalBlob && original.length > MAX_PREINSTALL_PHOTO_CHARS
+        ? photoForStorage(new File([originalBlob], "original.jpg", { type: originalBlob.type }), MAX_PREINSTALL_PHOTO_CHARS)
+        : original
+    ]);
+    if (!data || !smallOriginal) {
+      setSaveError("Couldn't add that drawing. Try drawing it again.");
+      return;
+    }
+    change((p) => ({ ...p, src: data, srcPath: undefined, ink: ink.strokes.length ? { ...ink, original: smallOriginal } : null }));
+
+    if (!draftId) return;
+    void uploadDraftPhoto({ draftId, file, filename: "drawing.jpg", kind: "preinstall" }).then((res) => {
+      if (res.ok) change((p) => (p.src === data ? { ...p, src: res.url, srcPath: res.path } : p));
+    });
+    if (!originalBlob || !ink.strokes.length) return;
+    void uploadDraftPhoto({ draftId, file: originalBlob, filename: "original.jpg", kind: "preinstall" }).then((res) => {
+      if (res.ok) change((p) => (p.ink?.original === smallOriginal ? { ...p, ink: { ...p.ink, original: res.url } } : p));
+    });
   }
 
   // Swap the original for a link once it uploads, which keeps the estimate small.
@@ -5763,9 +5802,8 @@ function EstimatesPageInner() {
 
   function sanitizePhotosForStorage(input: {
     projectPhotoDataUrl: string | null;
-    preInstallPhotos: Array<{ src: string; note: string; createdAt: number }>;
+    preInstallPhotos: PreInstallPhoto[];
   }) {
-    const MAX_PREINSTALL_PHOTO_CHARS = 420_000;
     const MAX_TOTAL_PREINSTALL_CHARS = 1_200_000;
 
     const project =
@@ -5780,7 +5818,7 @@ function EstimatesPageInner() {
       : [];
 
     const cappedEach = cleanedPre.filter((p) => String((p as any).src || "").length <= MAX_PREINSTALL_PHOTO_CHARS);
-    const outPre: Array<{ src: string; note: string; createdAt: number }> = [];
+    const outPre: PreInstallPhoto[] = [];
     let total = 0;
     for (const p of cappedEach) {
       const src = String((p as any).src || "");
@@ -5788,9 +5826,16 @@ function EstimatesPageInner() {
       outPre.push({
         src,
         note: String((p as any).note || ""),
-        createdAt: Number((p as any).createdAt) || Date.now()
+        createdAt: Number((p as any).createdAt) || Date.now(),
+        ink: p.ink
       });
       total += src.length;
+    }
+    // Every photo comes first; what's left goes to keeping drawings erasable.
+    for (const p of outPre) {
+      const size = p.ink?.original.length ?? 0;
+      if (total + size > MAX_TOTAL_PREINSTALL_CHARS) p.ink = undefined;
+      else total += size;
     }
 
     return {
@@ -5802,9 +5847,9 @@ function EstimatesPageInner() {
   }
 
   function normalizePreInstallPhotos(input: unknown) {
-    if (!Array.isArray(input)) return [] as Array<{ src: string; srcPath?: string; note: string; createdAt: number }>;
+    if (!Array.isArray(input)) return [] as PreInstallPhoto[];
 
-    const out: Array<{ src: string; srcPath?: string; note: string; createdAt: number }> = [];
+    const out: PreInstallPhoto[] = [];
     for (const v of input) {
       if (typeof v === "string") {
         const src = String(v || "");
@@ -5819,7 +5864,8 @@ function EstimatesPageInner() {
           src,
           srcPath: typeof (v as any).srcPath === "string" ? (v as any).srcPath : undefined,
           note: typeof (v as any).note === "string" ? (v as any).note : "",
-          createdAt: Number((v as any).createdAt) || Date.now()
+          createdAt: Number((v as any).createdAt) || Date.now(),
+          ink: inkFromStorage((v as any).ink, src)
         });
       }
     }
@@ -7291,8 +7337,13 @@ function EstimatesPageInner() {
     const loadedInk = inkFromStorage((d as any).projectPhotoInk, loadedPhoto);
     setProjectPhotoInk(loadedInk);
     // Copies trimmed for the lists leave the strokes out; the full draft has them.
-    if (loadedPhoto && !loadedInk && storageId && storageId !== "__snapshot__") {
+    const loadedPreInstall = normalizePreInstallPhotos((d as any).preInstallPhotos);
+    const mayLackInk = (loadedPhoto && !loadedInk) || loadedPreInstall.some((p) => !p.ink);
+    if (mayLackInk && storageId && storageId !== "__snapshot__") {
       void fetchDraft({ id: storageId }).then((res) => {
+        const full = res.ok ? normalizePreInstallPhotos((res.draft as any)?.preInstallPhotos).filter((p) => p.ink) : [];
+        if (full.length)
+          setPreInstallPhotos((prev) => prev.map((p) => (p.ink ? p : { ...p, ink: full.find((f) => f.src === p.src)?.ink ?? p.ink })));
         const ink = res.ok ? inkFromStorage((res.draft as any)?.projectPhotoInk, loadedPhoto) : null;
         if (ink && projectPhotoUrlRef.current === loadedPhoto) setProjectPhotoInk((prev) => prev ?? ink);
       });
@@ -7673,7 +7724,7 @@ function EstimatesPageInner() {
     setDoubleGateCount(Number(d.doubleGateCount ?? 0));
     setReferenceLength(Number(d.referenceLength ?? 0));
     setNotes(String(d.notes ?? ""));
-    setPreInstallPhotos(normalizePreInstallPhotos((d as any).preInstallPhotos));
+    setPreInstallPhotos(loadedPreInstall);
     setSegments(
       Array.isArray(d.segments)
         ? d.segments.map((s: any) => {
@@ -8240,8 +8291,12 @@ function EstimatesPageInner() {
             ink={drawSource.ink}
             onSave={(file, ink) => {
               setDrawSource(null);
-              void setProjectPhotoFile(file, { ink, original: drawSource.photo });
-              if (ink.strokes.length) void scanProjectPhoto(file);
+              if (drawSource.preInstall !== undefined) {
+                void setPreInstallDrawing(drawSource.preInstall, file, ink, drawSource.photo as string);
+              } else {
+                void setProjectPhotoFile(file, { ink, original: drawSource.photo });
+                if (ink.strokes.length) void scanProjectPhoto(file);
+              }
               setSaveNotice("Drawing added. Tap Save to keep it with this estimate.");
               window.setTimeout(() => setSaveNotice(null), 4000);
             }}
@@ -10438,7 +10493,7 @@ function EstimatesPageInner() {
 
             const startIdx = preInstallPhotos.length;
             const baseTs = Date.now();
-            const placeholders: Array<{ src: string; srcPath?: string; note: string; createdAt: number }> = files.map((_, i) => ({
+            const placeholders: PreInstallPhoto[] = files.map((_, i) => ({
               src: "",
               srcPath: undefined,
               note: "",
@@ -10460,7 +10515,7 @@ function EstimatesPageInner() {
               const createdAt = baseTs + i;
               fileToCompressedDataUrl(file, 1280, 0.72).then((data) => {
                 if (!data) return;
-                setPreInstallPhotos((prev) => prev.map((p) => (p.createdAt === createdAt ? { ...p, src: data } : p)));
+                setPreInstallPhotos((prev) => prev.map((p) => (p.createdAt === createdAt && !p.src ? { ...p, src: data } : p)));
                 if (preInstallPendingRef.current.has(createdAt)) {
                   preInstallPendingRef.current.delete(createdAt);
                   setPreInstallPendingCount(preInstallPendingRef.current.size);
@@ -10475,7 +10530,7 @@ function EstimatesPageInner() {
                   kind: "preinstall"
                 });
                 if (uploaded.ok) {
-                  setPreInstallPhotos((prev) => prev.map((p) => (p.createdAt === createdAt ? { ...p, src: uploaded.url, srcPath: uploaded.path } : p)));
+                  setPreInstallPhotos((prev) => prev.map((p) => (p.createdAt === createdAt && p.ink === undefined ? { ...p, src: uploaded.url, srcPath: uploaded.path } : p)));
                   if (preInstallPendingRef.current.has(createdAt)) {
                     preInstallPendingRef.current.delete(createdAt);
                     setPreInstallPendingCount(preInstallPendingRef.current.size);
@@ -10491,7 +10546,7 @@ function EstimatesPageInner() {
                   kind: "preinstall"
                 });
                 if (!uploaded2.ok) return;
-                setPreInstallPhotos((prev) => prev.map((p) => (p.createdAt === createdAt ? { ...p, src: uploaded2.url, srcPath: uploaded2.path } : p)));
+                setPreInstallPhotos((prev) => prev.map((p) => (p.createdAt === createdAt && p.ink === undefined ? { ...p, src: uploaded2.url, srcPath: uploaded2.path } : p)));
                 if (preInstallPendingRef.current.has(createdAt)) {
                   preInstallPendingRef.current.delete(createdAt);
                   setPreInstallPendingCount(preInstallPendingRef.current.size);
@@ -10508,7 +10563,8 @@ function EstimatesPageInner() {
         {preInstallPhotos.length ? (
           <div className="mt-3 grid grid-cols-4 gap-2">
             {preInstallPhotos.map((p, idx) => (
-              <div key={`${idx}`} className="relative rounded-xl overflow-hidden border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)]">
+              <div key={`${idx}`} className="grid gap-1 content-start">
+              <div className="relative rounded-xl overflow-hidden border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)]">
                 <button
                   type="button"
                   data-no-swipe="true"
@@ -10545,6 +10601,16 @@ function EstimatesPageInner() {
                     Add note
                   </button>
                 )}
+              </div>
+              <SecondaryButton
+                data-no-swipe="true"
+                className="w-full px-2 py-2 text-[12px]"
+                disabled={!p.src}
+                aria-label={`Draw on pre-install photo ${idx + 1}`}
+                onClick={() => setDrawSource({ photo: p.ink?.original ?? p.src, ink: p.ink ?? null, justAdded: false, preInstall: idx })}
+              >
+                Draw
+              </SecondaryButton>
               </div>
             ))}
           </div>

@@ -63,6 +63,9 @@ body{
   }
 }
 
+/* iPads won't let you type in a box inside something marked unselectable. */
+input, textarea{ -webkit-user-select: text; user-select: text; }
+
 /* iOS-ish scroll + tap */
 * { -webkit-tap-highlight-color: transparent; }
 ::-webkit-scrollbar { width: 10px; }
