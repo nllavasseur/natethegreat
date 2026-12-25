@@ -417,6 +417,14 @@ function notifyDraftsChanged() {
   }
 }
 
+// List projections carry no lock columns, so absent lock fields mean "unknown",
+// not "unlocked" (an explicit unlock is stored as queueLocked: false).
+function pickQueueLock(preferred: DraftEntry, fallback: DraftEntry) {
+  const known = preferred.queueLocked != null || preferred.queueLockedAt != null;
+  const { queueLocked, queueLockedAt } = known ? preferred : fallback;
+  return { queueLocked, queueLockedAt };
+}
+
 function mergeDraftLists(local: DraftEntry[], remote: DraftEntry[]) {
   const byId = new Map<string, DraftEntry>();
   local.forEach((d) => {
@@ -491,14 +499,13 @@ function mergeDraftLists(local: DraftEntry[], remote: DraftEntry[]) {
       merged.holdDate = (prev as any).holdDate;
       merged.allowSaturday = (prev as any).allowSaturday;
       merged.allowSunday = (prev as any).allowSunday;
-      merged.queueLocked = (prev as any).queueLocked;
-      merged.queueLockedAt = (prev as any).queueLockedAt;
+      Object.assign(merged, pickQueueLock(prev, d));
       byId.set(id, merged as DraftEntry);
       return;
     }
 
     // Prefer whichever copy is newer; fall back to local if equal.
-    if (nextTs > prevTs) byId.set(id, { ...prev, ...d });
+    if (nextTs > prevTs) byId.set(id, { ...prev, ...d, ...pickQueueLock(d, prev) });
   });
   return Array.from(byId.values());
 }
@@ -791,7 +798,9 @@ export default function CalendarPage() {
 
   const label = monthStart.toLocaleString(undefined, { month: "long", year: "numeric" });
   const today = new Date();
-  const today0 = React.useMemo(() => startOfDay(today), [today]);
+  const todayKey = toKey(today);
+  // Keyed by day: a new identity per render would rerun every queue effect.
+  const today0 = React.useMemo(() => startOfDay(new Date(todayKey + "T12:00:00")), [todayKey]);
 
   const requestOpenDayPreview = React.useCallback(() => {
     if (Date.now() < suppressDayPreviewOpenUntilRef.current) return;
@@ -807,7 +816,7 @@ export default function CalendarPage() {
       delete next[sid];
       return next;
     });
-    void (async () => {
+    return (async () => {
       const res = await setQueueLockedPipeline({ id: sid, locked, startIso, fallback: fallback as any });
       setPendingSaveById((prev) => {
         const next: any = { ...(prev as any) };
@@ -2332,7 +2341,18 @@ export default function CalendarPage() {
     return sold;
   }, [blockedDays.set, draftsPatched, isNonWorkingDayForJob, nextWorkdayForJob, today0, workdaySequenceForJob]);
 
+  const autoLockInFlightRef = React.useRef(new Set<string>());
   React.useEffect(() => {
+    // The drafts only reflect a lock change once its save resolves, so skip
+    // jobs that are still saving or each rerender would save them again.
+    const autoSetLocked = (job: any, locked: boolean, startIso?: string) => {
+      const id = String(job.id);
+      const inFlight = autoLockInFlightRef.current;
+      if (inFlight.has(id)) return;
+      inFlight.add(id);
+      void setQueueLocked(id, locked, startIso, job).finally(() => inFlight.delete(id));
+    };
+
     // Auto-lock only when the #1 job is active today (unless explicitly unlocked).
     // This prevents future jobs from being anchored prematurely.
     const first = (soldQueue || [])[0] as any;
@@ -2341,7 +2361,7 @@ export default function CalendarPage() {
     // Only #1 may be locked. If older data has other rows locked, unlock them.
     (soldQueue || []).slice(1).forEach((j: any) => {
       if (!j) return;
-      if ((j as any).queueLocked === true) setQueueLocked(String((j as any).id), false, undefined, j);
+      if ((j as any).queueLocked === true) autoSetLocked(j, false);
     });
 
     const todayIso = toKey(today0);
@@ -2377,7 +2397,7 @@ export default function CalendarPage() {
     const isLocked = (first as any).queueLocked === true || hasLockTs;
     if (isLocked) return;
 
-    setQueueLocked(String((first as any).id), true, startIso || undefined, first);
+    autoSetLocked(first, true, startIso || undefined);
   }, [soldQueue, setQueueLocked, today0]);
 
   React.useLayoutEffect(() => {
