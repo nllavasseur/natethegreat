@@ -5303,9 +5303,9 @@ export default function CalendarPage() {
           }}
         >
           <div className="absolute inset-0 bg-black/40" onClick={() => setCalMoveTarget(null)} />
-          <div className="relative w-full max-w-[320px]" onPointerDown={(e) => e.stopPropagation()}>
+          <div className="relative w-full max-w-[460px]" onPointerDown={(e) => e.stopPropagation()}>
             <GlassCard
-              className="p-3"
+              className="p-4"
               style={{ background: "rgb(30, 40, 34)", backdropFilter: "none", WebkitBackdropFilter: "none" }}
             >
               <div className="flex items-center justify-between gap-2">
@@ -5318,7 +5318,7 @@ export default function CalendarPage() {
                 >
                   ‹
                 </SecondaryButton>
-                <div className="text-[13px] font-extrabold">
+                <div className="text-[17px] font-extrabold">
                   {startOfMonth(calMoveCursor).toLocaleString(undefined, { month: "long", year: "numeric" })}
                 </div>
                 <SecondaryButton
@@ -5332,15 +5332,15 @@ export default function CalendarPage() {
                 </SecondaryButton>
               </div>
 
-              <div className="mt-2 grid grid-cols-7 gap-1">
+              <div className="mt-3 grid grid-cols-7 gap-1.5">
                 {weekday.map((w) => (
-                  <div key={w} className="text-[10px] text-[var(--muted)] font-extrabold text-center">
+                  <div key={w} className="text-[12px] text-[var(--muted)] font-extrabold text-center">
                     {w.slice(0, 2)}
                   </div>
                 ))}
               </div>
 
-              <div className="mt-1 grid grid-cols-7 gap-1">
+              <div className="mt-1.5 grid grid-cols-7 gap-1.5">
                 {miniCellsFor(calMoveCursor).map((c) => {
                   const dayKey = toKey(c.date);
                   const dayJobs = jobsByDay.get(dayKey) ?? [];
@@ -5370,7 +5370,7 @@ export default function CalendarPage() {
                         setHighlightQueueId(t.id);
                       }}
                       className={
-                        "relative h-9 rounded-xl border text-[12px] font-black " +
+                        "relative h-14 rounded-xl border text-[15px] font-black " +
                         (c.inMonth
                           ? "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.12)]"
                           : "border-transparent text-[rgba(255,255,255,.30)]") +
@@ -5380,18 +5380,18 @@ export default function CalendarPage() {
                     >
                       {c.date.getDate()}
                       {(ests.length || installs.length) ? (
-                        <div className="absolute bottom-1 left-0 right-0 flex justify-center gap-0.5">
+                        <div className="absolute bottom-1.5 left-0 right-0 flex justify-center gap-1">
                           {ests.slice(0, 3).map((j: any, i: number) => (
                             <span
                               key={`e${i}`}
-                              className="h-1.5 w-1.5 rounded-sm"
+                              className="h-2 w-2 rounded-sm"
                               style={{ background: (j as any).color || ESTIMATE_DOT_COLOR }}
                             />
                           ))}
                           {installs.slice(0, 2).map((j: any, i: number) => (
                             <span
                               key={`i${i}`}
-                              className="h-1.5 w-2.5 rounded-sm"
+                              className="h-2 w-3 rounded-sm"
                               style={{ background: (j as any).color || "rgba(255,255,255,.4)" }}
                             />
                           ))}
@@ -5407,7 +5407,7 @@ export default function CalendarPage() {
                   type="button"
                   data-no-swipe="true"
                   onClick={() => setCalMoveTarget(null)}
-                  className="rounded-2xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-4 py-2 text-[12px] font-black"
+                  className="rounded-2xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-5 py-2.5 text-[14px] font-black"
                 >
                   Close
                 </button>
