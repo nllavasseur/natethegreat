@@ -3312,10 +3312,14 @@ export default function CalendarPage() {
     const leftPage = key === "orderMaterials";
     saveTaskReturn({ jobId: job.id, toDo: toDoOpen, jobTasks: Boolean(tasksJob), leftPage });
     if (key === "call811") return openInGoogleMaps(job.address);
-    if (key === "notifyCustomer") {
+    if (key === "notifyCustomer" || key === "collectDeposit") {
       const first = customerFirstName(String(j.customerName || ""));
       const start = new Date(`${job.startIso}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
-      const text = `Hi${first ? ` ${first}` : ""}, this is ${readSavedMe()?.name || "Vasseur Fencing"}${readSavedMe()?.name ? " with Vasseur Fencing" : ""}. Your fence install is scheduled to start ${start}.`;
+      const text = `Hi${first ? ` ${first}` : ""}, this is ${readSavedMe()?.name || "Vasseur Fencing"}${readSavedMe()?.name ? " with Vasseur Fencing" : ""}. ${
+        key === "collectDeposit"
+          ? "I'd like to set up a time to meet and collect the deposit for your fence. What day and time work best for you?"
+          : `Your fence install is scheduled to start ${start}.`
+      }`;
       window.location.assign(`sms:${job.phone.replace(/[^0-9+]/g, "")}?&body=${encodeURIComponent(text)}`);
       return;
     }

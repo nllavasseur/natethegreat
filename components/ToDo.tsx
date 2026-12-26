@@ -12,6 +12,7 @@ export type ToDoJob = { id: string; name: string; startIso: string; address: str
 
 // What tapping a task's words does. The box beside it checks it off.
 const ACTIONS: Partial<Record<string, { hint: string; needs?: "address" | "phone"; missing?: string }>> = {
+  collectDeposit: { hint: "Text to set up a time to meet", needs: "phone", missing: "No phone number saved" },
   orderMaterials: { hint: "Open the contract" },
   call811: { hint: "Open the address in Google Maps", needs: "address", missing: "No address saved" },
   notifyCustomer: { hint: "Text the customer", needs: "phone", missing: "No phone number saved" }
