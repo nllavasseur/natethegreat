@@ -1,17 +1,22 @@
 "use client";
 
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import React from "react";
+import { createPortal } from "react-dom";
 import { canFinish, NoteForm, NoteMessage, OfficeNote, officeTargets } from "@/components/CrewNotes";
 import PullToRefresh from "@/components/PullToRefresh";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { deleteCrewNote, fetchAllNotes, fetchPeople, isFor, NOTES_CHANGED, notesChanged, noteTo, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { toKey } from "@/lib/schedule";
+import { pageScroller } from "@/lib/quotesPlace";
 import { searchRank } from "@/lib/search";
 import { readSavedMe } from "@/lib/staff";
+import { useSwipe } from "@/lib/useSwipe";
 
 const CHECK_MS = 15_000;
-const FIRST = 50;
+const GAP_PX = 16;
+// The months on either side only need enough to fill the screen.
+const SIDE_NOTES = 12;
 const KINDS = [
   { key: "all", label: "All" },
   { key: "todo", label: "Not done" },
@@ -21,7 +26,7 @@ const KINDS = [
 type Kind = (typeof KINDS)[number]["key"];
 
 const longDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
-const monthName = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+const monthName = (month: string) => new Date(`${month}-01T12:00:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 // Filed under the day it was for, or the day it was sent.
 const dateOf = (n: CrewNote) => n.day ?? toKey(new Date(n.created_at));
 
@@ -40,10 +45,14 @@ export default function NotesPage() {
   const [query, setQuery] = React.useState("");
   const [who, setWho] = React.useState("");
   const [kind, setKind] = React.useState<Kind>("all");
-  const [limit, setLimit] = React.useState(FIRST);
+  const [monthPicked, setMonthPicked] = React.useState("");
+  // Which way the month is sliding, so the title changes as the finger lifts.
+  const [heading, setHeading] = React.useState<-1 | 0 | 1>(0);
   const [writing, setWriting] = React.useState(false);
   const [message, setMessage] = React.useState("");
   const [meId, setMeId] = React.useState("");
+  const [portalReady, setPortalReady] = React.useState(false);
+  const router = useRouter();
   const clearMessage = React.useCallback(() => setMessage(""), []);
 
   const load = React.useCallback(async () => {
@@ -55,7 +64,10 @@ export default function NotesPage() {
   }, []);
   React.useEffect(() => {
     const again = () => document.visibilityState === "visible" && void load();
-    const first = window.setTimeout(again, 0);
+    const first = window.setTimeout(() => {
+      setPortalReady(true);
+      again();
+    }, 0);
     const poll = window.setInterval(again, CHECK_MS);
     window.addEventListener(NOTES_CHANGED, again);
     document.addEventListener("visibilitychange", again);
@@ -72,9 +84,60 @@ export default function NotesPage() {
   const found = (data?.notes ?? [])
     .filter((n) => !person || n.posted_by === person.id || isFor(n, person))
     .filter((n) => kind === "all" || (kind === "daily" ? Boolean(n.day) : canFinish(n, people) && Boolean(n.done_at) === (kind === "done")))
-    .filter((n) => searchRank(query, [n.body, n.job_name, n.posted_by_name, noteTo(n), longDay(dateOf(n)), monthName(dateOf(n))]) !== null)
+    .filter((n) => searchRank(query, [n.body, n.job_name, n.posted_by_name, noteTo(n), longDay(dateOf(n)), monthName(dateOf(n).slice(0, 7))]) !== null)
     .sort((a, b) => dateOf(b).localeCompare(dateOf(a)) || b.created_at.localeCompare(a.created_at));
-  const shown = found.slice(0, limit);
+  // Only months with something in them, oldest first, so swiping back goes back.
+  const months = [...new Set(found.map((n) => dateOf(n).slice(0, 7)))].sort();
+  const thisMonth = toKey(new Date()).slice(0, 7);
+  const month = months.includes(monthPicked) ? monthPicked : (months.filter((m) => m <= thisMonth).at(-1) ?? months[0] ?? "");
+  const at = months.indexOf(month);
+
+  const trackRef = React.useRef<HTMLDivElement | null>(null);
+  // How far down the list the next month starts, so its top is what slides in.
+  const dropRef = React.useRef(0);
+  const scrollRef = React.useRef({ top: 0, drop: 0 });
+  const swipe = useSwipe({
+    el: () => trackRef.current,
+    width: () => (trackRef.current?.offsetWidth ?? window.innerWidth) + GAP_PX,
+    has: (side) => Boolean(months[at + side]),
+    firmEnds: true,
+    peek: (shown) => {
+      const track = trackRef.current;
+      if (!track) return;
+      track.style.minHeight = "";
+      const header = document.querySelector("nav[aria-label='Top navigation']")?.getBoundingClientRect().bottom ?? 0;
+      if (shown) dropRef.current = Math.max(0, Math.max(0, header) + 8 - track.getBoundingClientRect().top);
+      let tallest = 0;
+      for (const panel of track.querySelectorAll<HTMLElement>("[data-side]")) {
+        const isSide = panel.dataset.side !== "0";
+        panel.style.willChange = shown ? "transform" : "";
+        if (isSide) panel.style.top = `${dropRef.current}px`;
+        tallest = Math.max(tallest, panel.offsetHeight + (isSide ? dropRef.current : 0));
+      }
+      if (shown) track.style.minHeight = `${tallest}px`;
+    },
+    onRelease: setHeading,
+    commit: (side) => {
+      // Before the lists change: a shorter one can move the scroll by itself.
+      scrollRef.current = { top: pageScroller()?.scrollTop ?? 0, drop: dropRef.current };
+      setHeading(0);
+      setMonthPicked(months[at + side]);
+    },
+    onCommitted: (side) => {
+      const { top, drop } = scrollRef.current;
+      const scroller = pageScroller();
+      if (!drop || !scroller) return;
+      scroller.scrollTop = top - drop;
+      // If another swipe has already caught it, the month just left is still
+      // sliding away: keep it where it was on screen.
+      const left = trackRef.current?.querySelector<HTMLElement>(`[data-side="${-side}"]`);
+      if (left) left.style.top = `${-drop}px`;
+      const next = trackRef.current?.querySelector<HTMLElement>(`[data-side="${side}"]`);
+      if (next) next.style.top = "0px";
+      dropRef.current = 0;
+    }
+  });
+  const area = React.useCallback((el: HTMLDivElement | null) => swipe.area(el), [swipe]);
 
   const remove = async (n: CrewNote) => {
     if (!window.confirm("Delete this note for everyone? You won't be able to look back at it.")) return;
@@ -85,58 +148,98 @@ export default function NotesPage() {
       setMessage("That didn't delete. Check your signal and try again.");
     }
   };
-  const pick = (change: () => void) => () => {
-    change();
-    setLimit(FIRST);
+
+  const renderMonth = (m: string, limit?: number) => {
+    const list = found.filter((n) => dateOf(n).startsWith(m)).slice(0, limit);
+    return list.map((n, i) => (
+      <React.Fragment key={n.id}>
+        {i && dateOf(list[i - 1]) === dateOf(n) ? null : <div className={"text-[13px] font-extrabold text-[rgba(255,255,255,.9)]" + (i ? " pt-2" : "")}>{longDay(dateOf(n))}</div>}
+        <GlassCard className="p-3">
+          {n.day ? <div className="mb-1 text-[12px] font-extrabold text-[rgb(255,214,10)]">Daily note</div> : null}
+          <OfficeNote note={n} reads={data!.reads} people={people} onError={setMessage} />
+          <button type="button" onClick={() => void remove(n)} className="mt-1 min-h-9 text-[12px] font-extrabold text-[var(--muted)] underline underline-offset-2">Delete</button>
+        </GlassCard>
+      </React.Fragment>
+    ));
   };
+  const titleMonth = months[at + heading] ?? month;
 
   return (
-    <div className="vf-sharp space-y-3 pb-[calc(env(safe-area-inset-bottom)+40px)]">
+    <div className="vf-sharp space-y-3 pb-[calc(env(safe-area-inset-bottom)+136px)]">
       <PullToRefresh onRefresh={load} />
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="!text-xl font-black !normal-case !tracking-tight">Notes</h1>
-        <div className="flex gap-2">
-          <Link href="/calendar"><SecondaryButton className="min-h-11">Calendar</SecondaryButton></Link>
-          <PrimaryButton className="min-h-11" onClick={() => setWriting(true)}>New note</PrimaryButton>
-        </div>
-      </div>
+      <h1 className="!text-xl font-black !normal-case !tracking-tight">Notes</h1>
 
       <input
         value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setLimit(FIRST);
-        }}
+        onChange={(e) => setQuery(e.target.value)}
         placeholder="Search words, names, jobs or dates…"
         aria-label="Search notes"
         className="w-full rounded-xl border px-3 py-2.5 text-[16px] outline-none"
       />
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Who">
-        <Chip on={!person} onClick={pick(() => setWho(""))}>Everyone</Chip>
-        {others.map((p) => <Chip key={p.id} on={who === p.id} onClick={pick(() => setWho(p.id))}>{p.name}</Chip>)}
+        <Chip on={!person} onClick={() => setWho("")}>Everyone</Chip>
+        {others.map((p) => <Chip key={p.id} on={who === p.id} onClick={() => setWho(p.id)}>{p.name}</Chip>)}
       </div>
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Kind">
-        {KINDS.map((k) => <Chip key={k.key} on={kind === k.key} onClick={pick(() => setKind(k.key))}>{k.label}</Chip>)}
+        {KINDS.map((k) => <Chip key={k.key} on={kind === k.key} onClick={() => setKind(k.key)}>{k.label}</Chip>)}
       </div>
 
       {failed ? <div role="alert" className="text-sm font-extrabold">Couldn&apos;t load your notes. {data ? "These may be out of date. " : ""}Check your signal, then pull down to try again.</div> : null}
-      {shown.map((n, i) => {
-        const date = dateOf(n);
-        const before = shown[i - 1] ? dateOf(shown[i - 1]) : "";
-        return (
-          <React.Fragment key={n.id}>
-            {date.slice(0, 7) !== before.slice(0, 7) ? <h2 className="pt-3 !text-lg font-black !normal-case !tracking-tight">{monthName(date)}</h2> : null}
-            {date !== before ? <div className="text-[13px] font-extrabold text-[rgba(255,255,255,.9)]">{longDay(date)}</div> : null}
-            <GlassCard className="p-3">
-              {n.day ? <div className="mb-1 text-[12px] font-extrabold text-[rgb(255,214,10)]">Daily note</div> : null}
-              <OfficeNote note={n} reads={data!.reads} people={people} onError={setMessage} />
-              <button type="button" onClick={() => void remove(n)} className="mt-1 min-h-9 text-[12px] font-extrabold text-[var(--muted)] underline underline-offset-2">Delete</button>
-            </GlassCard>
-          </React.Fragment>
-        );
-      })}
-      {found.length > shown.length ? <SecondaryButton className="min-h-11 w-full" onClick={() => setLimit((n) => n + 100)}>Show older notes</SecondaryButton> : null}
-      {shown.length || failed ? null : <div className="text-sm">{!data ? "Loading…" : data.notes.length ? "No notes match." : "No notes yet."}</div>}
+      {month ? (
+        <>
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <div className="relative min-w-0">
+              <h2 className="!text-xl font-black !normal-case !tracking-tight">{monthName(titleMonth)} ▾</h2>
+              <select aria-label="Month" value={month} onChange={(e) => setMonthPicked(e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer text-[16px] text-black opacity-0">
+                {[...months].reverse().map((m) => <option key={m} value={m}>{monthName(m)}</option>)}
+              </select>
+            </div>
+            <div className="shrink-0 text-[13px] font-extrabold text-[rgba(255,255,255,.9)]">
+              {found.filter((n) => dateOf(n).startsWith(titleMonth)).length} note{found.filter((n) => dateOf(n).startsWith(titleMonth)).length === 1 ? "" : "s"}
+            </div>
+          </div>
+          <div
+            ref={area}
+            className="-mx-4 min-h-[60dvh] px-2"
+            style={{ touchAction: "pan-y", overflowX: "clip" }}
+            onPointerDownCapture={(e) => swipe.down(e)}
+            onPointerMoveCapture={(e) => swipe.move(e)}
+            onPointerUpCapture={(e) => swipe.end(e)}
+            onPointerCancelCapture={(e) => swipe.end(e, true)}
+            onClickCapture={(e) => {
+              if (!swipe.justSwiped()) return;
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+          >
+            <div ref={trackRef} className="vf-swipe-track relative">
+              {([-1, 0, 1] as const).map((side) => {
+                const m = months[at + side];
+                return m ? (
+                  <div key={m} data-side={side} inert={side !== 0} className={"grid grid-cols-[minmax(0,1fr)] content-start gap-2 px-2" + (side ? " absolute top-0 w-full" : "")} style={side ? { [side === 1 ? "left" : "right"]: `calc(100% + ${GAP_PX}px)` } : undefined}>
+                    {renderMonth(m, side ? SIDE_NOTES : undefined)}
+                  </div>
+                ) : null;
+              })}
+            </div>
+          </div>
+        </>
+      ) : null}
+      {month || failed ? null : <div className="text-sm">{!data ? "Loading…" : data.notes.length ? "No notes match." : "No notes yet."}</div>}
+
+      {portalReady
+        ? createPortal(
+            <div className="vf-sharp fixed inset-x-0 bottom-0 z-50 px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]" aria-label="Notes actions">
+              <div className="mx-auto max-w-[980px] rounded-2xl border border-[var(--stroke)] bg-[rgb(31,36,27)] p-4 shadow-glass">
+                <div className="mx-auto grid max-w-[560px] grid-cols-2 gap-3">
+                  <SecondaryButton className="min-h-12" onClick={() => router.push("/calendar")}>Back to calendar</SecondaryButton>
+                  <PrimaryButton className="min-h-12" onClick={() => setWriting(true)}>New note</PrimaryButton>
+                </div>
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
 
       {writing ? (
         <NoteForm
