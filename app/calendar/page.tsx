@@ -3359,7 +3359,7 @@ export default function CalendarPage() {
       onSelect: () => {
         setTaskOpen(true);
         setTaskDate(toKey(day));
-        setTaskTime("07:00");
+        setTaskTime("09:00");
         setTaskDesc("");
       }
     },
