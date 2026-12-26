@@ -40,6 +40,7 @@ import NotePhotos from "@/components/NotePhotos";
 import PushCard from "@/components/PushCard";
 import { JobTasksPanel, ToDoPanel, toDoSummary, type ToDoJob } from "@/components/ToDo";
 import { tasksFor } from "@/lib/jobReminders";
+import { clearTaskReturn, readTaskReturn, saveTaskReturn } from "@/lib/taskReturn";
 import { useJobTasks } from "@/lib/useJobTasks";
 import { deleteCrewNote, fetchCrewNotes, fetchPeople, noteTo, NOTES_CHANGED, notesChanged, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { readSavedMe } from "@/lib/staff";
@@ -2061,7 +2062,20 @@ export default function CalendarPage() {
   // Notes to you, or to the whole office, that no one has checked off.
   const toDo = crewNotes.notes.filter((n) => canFinish(n, people) && (n.audience === "office" || n.to_user === meId) && !n.done_at && (!n.day || n.day <= toKey(new Date())));
   const [toDoOpen, setToDoOpen] = React.useState(false);
+  const [toDoFocus, setToDoFocus] = React.useState("");
   const [tasksJob, setTasksJob] = React.useState<ToDoJob | null>(null);
+  const [taskReturn, setTaskReturn] = React.useState(readTaskReturn);
+  React.useEffect(() => {
+    clearTaskReturn();
+    // Back in view with everything still open: nothing to bring back.
+    const onShow = () => document.visibilityState === "visible" && clearTaskReturn();
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("pageshow", onShow);
+    };
+  }, []);
   const waitingTimeOff = timeOff.filter((t) => t.status === "pending");
   const comingTimeOff = timeOff.filter((t) => t.status === "approved" && isUpcoming(t));
   const decide = async (t: TimeOff, approve: boolean) => {
@@ -2166,6 +2180,19 @@ export default function CalendarPage() {
   const nextUp = toDoNow.upcoming[0]?.job;
   const isNextUp = (id: string) => toDoNow.upcoming.some((u) => u.job.id === id);
   const lateStarts = new Set(toDoNow.upcoming.filter((u) => u.due.some((t) => t.level === "late")).map((u) => u.job.startIso));
+
+  React.useEffect(() => {
+    if (!taskReturn) return;
+    const job = toDoJobs.find((j) => j.id === taskReturn.jobId);
+    if (!job) return;
+    const t = window.setTimeout(() => {
+      if (taskReturn.toDo) setToDoOpen(true);
+      if (taskReturn.jobTasks) setTasksJob(job);
+      setToDoFocus(job.id);
+      setTaskReturn(null);
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [taskReturn, toDoJobs]);
 
   // The first time the calendar opens each day, if anything is due.
   const shouldRemind = jobTasks.ready && toDoNow.count > 0;
@@ -3282,6 +3309,8 @@ export default function CalendarPage() {
   const actOnTask = (job: ToDoJob, key: string) => {
     const j = soldQueue.find((q) => String(q.id) === job.id);
     if (!j) return;
+    const leftPage = key === "orderMaterials";
+    saveTaskReturn({ jobId: job.id, toDo: toDoOpen, jobTasks: Boolean(tasksJob), leftPage });
     if (key === "call811") return openInGoogleMaps(job.address);
     if (key === "notifyCustomer") {
       const first = customerFirstName(String(j.customerName || ""));
@@ -3291,8 +3320,9 @@ export default function CalendarPage() {
       return;
     }
     if (key !== "orderMaterials") return;
-    // Back from the contract lands on this job's day.
-    saveCalendarPlace({ month: `${job.startIso.slice(0, 7)}-01`, day: job.startIso, pageTop: pageScroller()?.scrollTop ?? 0, jobId: job.id, jobTop: 80 });
+    // The day only comes back if it was open too.
+    if (dayPreviewOpen) saveCalendarPlace({ month: `${toKey(selected).slice(0, 7)}-01`, day: toKey(selected), pageTop: pageScroller()?.scrollTop ?? 0, jobId: job.id, jobTop: 80 });
+    else clearCalendarPlace();
     openContractPreview(j);
   };
 
@@ -3835,7 +3865,10 @@ export default function CalendarPage() {
       {menu ? <ActionMenu menu={menu} onClose={closeMenu} /> : null}
 
       {toDoOpen ? (
-        <ToDoPanel summary={toDoNow} tasks={jobTasks} notes={toDo} reads={crewNotes.reads} people={people} todayKey={todayKey} onAct={actOnTask} onOpenJob={setTasksJob} onClose={() => setToDoOpen(false)} />
+        <ToDoPanel summary={toDoNow} tasks={jobTasks} notes={toDo} reads={crewNotes.reads} people={people} todayKey={todayKey} focusJobId={toDoFocus} onAct={actOnTask} onOpenJob={setTasksJob} onClose={() => {
+          setToDoOpen(false);
+          setToDoFocus("");
+        }} />
       ) : null}
       {tasksJob ? <JobTasksPanel job={tasksJob} tasks={jobTasks} todayKey={todayKey} quiet={!isNextUp(tasksJob.id)} onAct={actOnTask} onClose={() => setTasksJob(null)} /> : null}
       {noteForm ? (

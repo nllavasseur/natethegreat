@@ -20,10 +20,13 @@ export function openInGoogleMaps(address: string) {
     window.open(web, "_blank", "noopener,noreferrer");
     return;
   }
-  // Leaving for the app hides this page. If it's still showing, the app isn't there.
+  // Leaving for the app hides this page, and so does being asked first. If neither
+  // happens, the app isn't there.
   const fallback = window.setTimeout(() => {
-    if (document.visibilityState === "visible") window.location.href = web;
-  }, 1500);
-  document.addEventListener("visibilitychange", () => window.clearTimeout(fallback), { once: true });
+    if (document.visibilityState === "visible" && document.hasFocus()) window.location.href = web;
+  }, 2000);
+  const stop = () => window.clearTimeout(fallback);
+  document.addEventListener("visibilitychange", stop, { once: true });
+  window.addEventListener("blur", stop, { once: true });
   window.location.href = `comgooglemaps://?q=${q}`;
 }

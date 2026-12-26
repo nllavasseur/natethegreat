@@ -29,14 +29,18 @@ export function markCalendarReturn() {
   }
 }
 
+export function isCalendarReturn() {
+  const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  const wentBack = nav?.type === "back_forward" && new URL(nav.name).pathname === "/calendar";
+  return wentBack || Boolean(window.sessionStorage.getItem(RETURN_KEY));
+}
+
 // Null unless the user is coming back from a job, so opening the calendar from
 // the menu starts on today.
 export function readCalendarReturn(): CalendarPlace | null {
   if (typeof window === "undefined") return null;
   try {
-    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-    const wentBack = nav?.type === "back_forward" && new URL(nav.name).pathname === "/calendar";
-    if (!wentBack && !window.sessionStorage.getItem(RETURN_KEY)) return null;
+    if (!isCalendarReturn()) return null;
     return JSON.parse(window.sessionStorage.getItem(PLACE_KEY) || "null");
   } catch {
     return null;

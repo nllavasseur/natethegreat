@@ -102,10 +102,16 @@ export function toDoSummary({ jobs, tasks, notes, todayKey }: { jobs: ToDoJob[];
   return { upcoming: tasks.ready ? upcoming : [], count: (tasks.ready ? due.length : 0) + notes.length, late: tasks.ready ? due.filter((t) => t.level === "late").length : 0 };
 }
 
-export function ToDoPanel({ summary, tasks, notes, reads, people, todayKey, onAct, onOpenJob, onClose }: { summary: ReturnType<typeof toDoSummary>; tasks: Tasks; notes: CrewNote[]; reads: NoteRead[]; people: Person[]; todayKey: string; onAct: ToDoAction; onOpenJob: (job: ToDoJob) => void; onClose: () => void }) {
+export function ToDoPanel({ summary, tasks, notes, reads, people, todayKey, focusJobId, onAct, onOpenJob, onClose }: { summary: ReturnType<typeof toDoSummary>; tasks: Tasks; notes: CrewNote[]; reads: NoteRead[]; people: Person[]; todayKey: string; focusJobId?: string; onAct: ToDoAction; onOpenJob: (job: ToDoJob) => void; onClose: () => void }) {
   const [error, setError] = React.useState("");
   // Checked off here: they stay in view, so a wrong tap can be undone.
   const [checked, setChecked] = React.useState<Record<string, string[]>>({});
+  // Coming back to a job partway down the list.
+  const listRef = React.useRef<HTMLDivElement | null>(null);
+  const isLoaded = summary.upcoming.length > 0;
+  React.useEffect(() => {
+    if (isLoaded && focusJobId) listRef.current?.querySelector(`[data-to-do-job="${CSS.escape(focusJobId)}"]`)?.scrollIntoView({ block: "start" });
+  }, [focusJobId, isLoaded]);
   const check = async (jobId: string, t: JobTask) => {
     setError("");
     setChecked((prev) => ({ ...prev, [jobId]: [...new Set([...(prev[jobId] ?? []), t.key])] }));
@@ -115,7 +121,7 @@ export function ToDoPanel({ summary, tasks, notes, reads, people, todayKey, onAc
     <Panel label="To do" onClose={onClose}>
       <div className="text-lg font-black">To do</div>
       {error ? <div role="alert" className="mt-2 text-sm font-extrabold text-[rgb(255,170,170)]">{error}</div> : null}
-      <div className="mt-2 grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto overscroll-contain">
+      <div ref={listRef} className="mt-2 grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-y-auto overscroll-contain">
         {notes.length ? (
           <div className="rounded-2xl border border-[rgba(255,214,10,.4)] bg-[rgba(255,214,10,.08)] p-3">
             <div className="text-sm font-black text-[rgb(255,214,10)]">Notes</div>
@@ -127,7 +133,7 @@ export function ToDoPanel({ summary, tasks, notes, reads, people, todayKey, onAc
         {summary.upcoming.map(({ job, left }) => {
           const shown = tasksFor(tasks.rows.get(job.id), job.startIso, todayKey).filter((t) => (!t.done && t.level !== "later") || checked[job.id]?.includes(t.key));
           return (
-            <div key={job.id} className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
+            <div key={job.id} data-to-do-job={job.id} className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="break-words text-base font-black">{job.name}</div>
