@@ -35,6 +35,8 @@ import {
   type DraftEntry
 } from "@/lib/schedule";
 import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
+import QuotePicker, { type PickedQuote } from "@/components/QuotePicker";
+import { ActionMenu, DotsButton, type MenuAction, type OpenMenu } from "@/components/ActionMenu";
 import { searchItems } from "@/lib/search";
 import { getCalendarDraftsSession, setCalendarDraftsSession } from "@/lib/sessionDraftsCache";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
@@ -44,6 +46,7 @@ import {
   moveSoldJobRelative as moveSoldJobRelativePipeline,
   moveSoldJobToPosition as moveSoldJobToPositionPipeline,
   resetLaborDays as resetLaborDaysPipeline,
+  placeInQueue,
   setHoldDate as setHoldDatePipeline,
   setQueueLocked as setQueueLockedPipeline,
   toggleWeekendAllowed as toggleWeekendAllowedPipeline
@@ -695,6 +698,8 @@ function intersectsMonth(start: Date, end: Date, monthStart: Date) {
   return start.getTime() < monthEndExclusive.getTime() && end.getTime() >= monthStart.getTime();
 }
 
+const dayLabel = (iso: string) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : "");
+
 export default function CalendarPage() {
   const [cursor, setCursor] = React.useState(() => new Date());
   const [selected, setSelected] = React.useState(() => new Date());
@@ -747,6 +752,16 @@ export default function CalendarPage() {
   const [moveOpenId, setMoveOpenId] = React.useState<string | null>(null);
   const [movePreviewPos, setMovePreviewPos] = React.useState<number | null>(null);
   const [moveError, setMoveError] = React.useState<string>("");
+  const [menu, setMenu] = React.useState<OpenMenu | null>(null);
+  // Adding a saved quote to the day that's open.
+  const [picking, setPicking] = React.useState<"job" | "estimate" | null>(null);
+  const [pickBusyId, setPickBusyId] = React.useState("");
+  const [pickError, setPickError] = React.useState("");
+  const [placing, setPlacing] = React.useState<DraftEntry | null>(null);
+  const [placeError, setPlaceError] = React.useState("");
+  // The saved quote behind the estimate form, when it came from the list.
+  const efSourceRef = React.useRef<any>(null);
+  const closeMenu = React.useCallback(() => setMenu(null), []);
   const [holdOpenId, setHoldOpenId] = React.useState<string | null>(null);
   const [holdDraftIso, setHoldDraftIso] = React.useState<string>("");
   const [highlightQueueId, setHighlightQueueId] = React.useState<string | null>(null);
@@ -2502,7 +2517,8 @@ export default function CalendarPage() {
 
       if (efEditId) {
         // Editing an existing estimate: merge the form fields into it.
-        const existing = (store as any)[efEditId] || (drafts || []).find((d) => String((d as any).id) === efEditId) || {};
+        const picked = efSourceRef.current?.id === efEditId ? efSourceRef.current : null;
+        const existing = picked || (store as any)[efEditId] || (drafts || []).find((d) => String((d as any).id) === efEditId) || {};
         const draft = {
           ...(existing as any),
           id: efEditId,
@@ -2520,7 +2536,7 @@ export default function CalendarPage() {
           window.localStorage.setItem("vf_estimate_drafts_v1", JSON.stringify(store));
         } catch {
         }
-        setDrafts((prev) => (Array.isArray(prev) ? prev.map((d) => (String((d as any).id) === efEditId ? draft : d)) : [draft]));
+        setDrafts((prev) => [...prev.filter((d) => String((d as any).id) !== efEditId), draft]);
         try {
           void upsertDraft({ id: efEditId, data: draft });
         } catch {
@@ -2642,14 +2658,15 @@ export default function CalendarPage() {
     return cells;
   };
 
-  const openEstimateFormForEdit = (j: any) => {
+  const openEstimateFormForEdit = (j: any, picked = false) => {
     const id = String((j as any).id);
+    efSourceRef.current = picked ? j : null;
     // Prefer the full local draft — the day-sheet row may be a skeletal merged
     // entry missing fields like email.
     let full: any = j;
     try {
       const local = (readDraftStore() as any)[id];
-      if (local) full = local;
+      if (local && !picked) full = local;
     } catch {
     }
     const sched = new Date(String((full as any).scheduledAt || ""));
@@ -3061,65 +3078,153 @@ export default function CalendarPage() {
     else daySwipe.move(e);
   };
 
+  const openPicker = (kind: "job" | "estimate") => {
+    setPickError("");
+    setPickBusyId("");
+    setPicking(kind);
+  };
+
+  const pickQuote = async (quote: PickedQuote) => {
+    setPickBusyId(quote.id);
+    setPickError("");
+    // The list only has a summary; what gets saved needs the whole quote.
+    const res = await fetchDraft({ id: quote.id });
+    setPickBusyId("");
+    if (!res.ok) return setPickError("Couldn't open that quote. Check your signal and try again.");
+    if (!res.draft) return setPickError("That quote was deleted.");
+    const full = { ...res.draft, id: quote.id, status: quote.status };
+    if (picking === "estimate") {
+      setPicking(null);
+      openEstimateFormForEdit(full, true);
+      return;
+    }
+    const days = Number(full.laborDays) > 0 ? Number(full.laborDays) : Number(full.laborManualDays);
+    setPlaceError("");
+    setPlacing({ ...full, laborDays: days > 0 ? days : 1 });
+  };
+
+  // Where the job would land each way, worked out by the calendar's own scheduler.
+  const placements = React.useMemo(() => {
+    if (!placing) return null;
+    const id = String(placing.id);
+    const dayKey = toKey(selected);
+    const weekday = selected.getDay();
+    const others = draftsPatched.filter((d) => String((d as any).id) !== id);
+    const queue = buildSoldQueue({ drafts: others, workdays, today0 });
+    const started = (j: (typeof queue)[number]) => j.installDate <= toKey(today0);
+    const first = queue.reduce((n, j, i) => (started(j) ? i + 1 : n), 0);
+    const planAt = (at: number, hold: boolean) => {
+      const rankOf = (j?: DraftEntry) => Number((j as any)?.queueRank);
+      const before = at ? rankOf(queue[at - 1]) : 0;
+      const after = queue[at] ? rankOf(queue[at]) : before + 2;
+      const change = {
+        queueRank: (before + after) / 2,
+        holdDate: hold ? dayKey : undefined,
+        ...(hold && weekday === 6 ? { allowSaturday: true } : {}),
+        ...(hold && weekday === 0 ? { allowSunday: true } : {})
+      };
+      const job = {
+        ...placing, ...change, status: "sold", calendarHidden: false, canonicalJob: undefined, queueLocked: false, queueLockedAt: undefined,
+        startDate: undefined, installDate: undefined, scheduledAt: undefined
+      } as unknown as DraftEntry;
+      const next = buildSoldQueue({ drafts: [...others, job], workdays, today0 });
+      const spot = next.findIndex((j) => String(j.id) === id);
+      const was = new Map(queue.map((j) => [String(j.id), j.installDate]));
+      return {
+        job,
+        change,
+        // Two jobs sharing a rank leave no room between them.
+        fits: before < change.queueRank && change.queueRank < after,
+        startIso: next[spot]?.installDate ?? "",
+        after: next[spot - 1] ? String(next[spot - 1].customerName || next[spot - 1].title || "the job before it") : "",
+        later: next.filter((j) => String(j.id) !== id && j.installDate > (was.get(String(j.id)) ?? "")).length,
+        // Held jobs this would push off the date they were promised.
+        bumped: next
+          .filter((j) => String(j.id) !== id && (j as any).holdDate && j.installDate > (was.get(String(j.id)) ?? ""))
+          .map((j) => `${j.customerName || j.title || "A held job"} off its held date, to ${dayLabel(j.installDate)}`)
+      };
+    };
+    // Held: ahead of any job that would still be going that day. Flexible: the
+    // spot that starts soonest from that day on, as late in the queue as it can be.
+    const holdAt = queue.findIndex((j, i) => i >= first && toKey(j.end) >= dayKey);
+    const flexible = Array.from({ length: queue.length - first + 1 }, (_, i) => planAt(queue.length - i, false));
+    return {
+      hold: planAt(holdAt < 0 ? queue.length : holdAt, true),
+      flexible: flexible.filter((p) => p.startIso >= dayKey).reduce<(typeof flexible)[number] | null>((best, p) => (best && best.startIso <= p.startIso ? best : p), null) ?? flexible[0]
+    };
+  }, [draftsPatched, placing, selected, today0, workdays]);
+
+  const placeJob = async (plan: NonNullable<typeof placements>["hold"]) => {
+    if (!placing) return;
+    if (!plan.fits) return setPlaceError("Move any job in the Job Queue up or down once, then try this again.");
+    const id = String(placing.id);
+    localMutationEpochRef.current = Date.now();
+    setDrafts((prev) => [...prev.filter((d) => String((d as any).id) !== id), { ...plan.job, updatedAt: Date.now() }]);
+    setPlacing(null);
+    setPicking(null);
+    setSelected(new Date(`${plan.startIso}T12:00:00`));
+    const { remote } = await placeInQueue({ id, draft: placing as any, ...plan.change });
+    localMutationEpochRef.current = Date.now();
+    if (!remote.ok) setSaveErrorById((prev) => ({ ...(prev as any), [id]: String(remote.draftReason || remote.canonicalReason || "REMOTE_SAVE_FAILED") }));
+  };
+
+  const dayActions = (day: Date): MenuAction[] => [
+    {
+      label: "New estimate",
+      onSelect: () => {
+        setEfEditId(null);
+        setEfName("");
+        setEfAddress("");
+        setEfPhone("");
+        setEfEmail("");
+        setEfTime("18:00");
+        setEfAssignee("");
+        setEstimateFormOpen(true);
+      }
+    },
+    {
+      label: "Block",
+      onSelect: () => {
+        const k = toKey(day);
+        setBlockStart(k);
+        setBlockEnd(k);
+        setBlockOpen(true);
+      }
+    },
+    {
+      label: "Task",
+      onSelect: () => {
+        setTaskOpen(true);
+        setTaskDate(toKey(day));
+        setTaskTime("09:00");
+        setTaskDesc("");
+      }
+    },
+    {
+      label: "Add job",
+      note: startOfDay(day).getTime() < today0.getTime() ? "Pick today or later" : "From your quotes",
+      disabled: startOfDay(day).getTime() < today0.getTime(),
+      divider: true,
+      onSelect: () => openPicker("job")
+    },
+    { label: "Add estimate", note: "From your quotes", onSelect: () => openPicker("estimate") }
+  ];
+
   const renderDayEditor = (day: Date) => {
     const dayJobs = jobsForDay(day);
     const dayBlocks = blockedDays.byKey.get(toKey(day)) ?? [];
     const dayTasks = tasksByDay.get(toKey(day)) ?? [];
     return (
       <>
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div className="flex items-center justify-between gap-3">
               <div className="min-w-0 text-2xl font-black tracking-tight truncate whitespace-nowrap">
                 {day.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
               </div>
-              <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
-                <button
-                  type="button"
-                  data-no-swipe="true"
-                  onClick={() => {
-                    setTaskOpen(true);
-                    setTaskDate(toKey(day));
-                    setTaskTime("09:00");
-                    setTaskDesc("");
-                  }}
-                  className="rounded-2xl border px-3 py-2 text-[12px] font-black border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.12)] hover:bg-[rgba(31,200,120,.18)]"
-                >
-                  Task
-                </button>
-                <button
-                  type="button"
-                  data-no-swipe="true"
-                  onClick={() => {
-                    const k = toKey(day);
-                    setBlockStart(k);
-                    setBlockEnd(k);
-                    setBlockOpen(true);
-                  }}
-                  className="rounded-2xl border px-3 py-2 text-[12px] font-black border-[rgba(255,80,80,.55)] bg-[rgba(255,80,80,.18)] hover:bg-[rgba(255,80,80,.24)]"
-                >
-                  Block
-                </button>
-                <button
-                  type="button"
-                  data-no-swipe="true"
-                  onClick={() => {
-                    setEfEditId(null);
-                    setEfName("");
-                    setEfAddress("");
-                    setEfPhone("");
-                    setEfEmail("");
-                    setEfTime("18:00");
-                    setEfAssignee("");
-                    setEstimateFormOpen(true);
-                  }}
-                  className="rounded-2xl border px-3 py-2 text-[12px] font-black border-[rgba(90,160,255,.55)] bg-[rgba(90,160,255,.14)] hover:bg-[rgba(90,160,255,.22)]"
-                >
-                  Estimate
-                </button>
-              </div>
+              <DotsButton label="Options for this day" title="This day" actions={dayActions(day)} onOpen={setMenu} />
             </div>
 
               {dayBlocks.length ? (
-                <div className="mt-3 grid gap-2">
+                <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2">
                   {dayBlocks.map((b) => (
                     <div
                       key={b.id}
@@ -3127,19 +3232,21 @@ export default function CalendarPage() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="text-[12px] font-black">Blocked</div>
-                        <button
-                          type="button"
-                          data-no-swipe="true"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setBlockOuts(deleteBlockOutLocal(b.id));
-                            saveBlockOutsRemote();
-                          }}
-                          className="rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-2.5 py-1 text-[11px] font-black"
-                        >
-                          Delete
-                        </button>
+                        <DotsButton
+                          label={`Options for ${b.description || "blocked day"}`}
+                          title="Blocked"
+                          onOpen={setMenu}
+                          actions={[
+                            {
+                              label: "Delete block",
+                              danger: true,
+                              onSelect: () => {
+                                setBlockOuts(deleteBlockOutLocal(b.id));
+                                void saveBlockOutsRemote();
+                              }
+                            }
+                          ]}
+                        />
                       </div>
                       <div className="mt-1">
                         <div className="inline-flex max-w-full rounded-full border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] px-2 py-1 text-[11px] font-extrabold text-[rgba(255,255,255,.90)] truncate">
@@ -3158,7 +3265,7 @@ export default function CalendarPage() {
               ))}
 
               {dayTasks.length ? (
-                <div className="mt-3 grid gap-2">
+                <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2">
                   {dayTasks.map((t) => (
                     <div
                       key={t.id}
@@ -3172,27 +3279,29 @@ export default function CalendarPage() {
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            data-no-swipe="true"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              const ts = Date.now();
-                              const next = readTaskStore().map((x) =>
-                                x.id === t.id ? ({ ...(x as any), deletedAt: ts, updatedAt: ts } as CalendarTask) : x
-                              );
-                              writeTaskStore(next);
-                              setTasks(next);
-                              saveTasksRemote();
-                            }}
-                            className="rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-2.5 py-1 text-[11px] font-black"
-                          >
-                            Delete
-                          </button>
                           <div className="h-3 w-3 grid place-items-center" style={{ color: "rgba(31,200,120,.95)" }} aria-hidden="true">
                             <span className="text-[14px] leading-none">★</span>
                           </div>
+                          <DotsButton
+                            label={`Options for ${t.description || "task"}`}
+                            title={t.description || "Task"}
+                            onOpen={setMenu}
+                            actions={[
+                              {
+                                label: "Delete task",
+                                danger: true,
+                                onSelect: () => {
+                                  const ts = Date.now();
+                                  const next = readTaskStore().map((x) =>
+                                    x.id === t.id ? ({ ...(x as any), deletedAt: ts, updatedAt: ts } as CalendarTask) : x
+                                  );
+                                  writeTaskStore(next);
+                                  setTasks(next);
+                                  saveTasksRemote();
+                                }
+                              }
+                            ]}
+                          />
                         </div>
                       </div>
                     </div>
@@ -3201,45 +3310,53 @@ export default function CalendarPage() {
               ) : null}
 
               {dayJobs.length ? (
-                <div className="mt-3 grid gap-2">
+                <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2">
                   {dayJobs.map((j) => {
                     const pos = soldQueue.findIndex((q) => q.id === j.id);
                     const phone = String((j as any).customerPhone || (j as any).phone || (j as any).phoneNumber || "");
                     const address = String((j as any).projectAddress || (j as any).address || "");
-                    const canCall = Boolean(phone);
-                    const canNav = Boolean(address);
-                    const openNav = () => openInMaps(address);
-                    const openCall = () => {
-                      if (!phone) return;
-                      const p = phone.replace(/[^0-9+]/g, "");
-                      window.location.assign(`tel:${p}`);
-                    };
-                    const messageButton = (
-                      <button
-                        type="button"
-                        data-no-swipe="true"
-                        disabled={!canCall}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          const name = customerFirstName(String(j.customerName || ""));
-                          window.location.assign(`sms:${phone.replace(/[^0-9+]/g, "")}?&body=${encodeURIComponent(name ? `Hi ${name}` : "Hi")}`);
-                        }}
-                        className={
-                          "rounded-xl border px-3 py-2 text-[12px] font-black " +
-                          (canCall
-                            ? "border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] hover:bg-[rgba(31,200,120,.18)]"
-                            : "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50")
-                        }
-                      >
-                        Message
-                      </button>
-                    );
                     const jobStatus = String((j as any).status || "");
                     const jobHold = String((j as any).holdDate || "").slice(0, 10);
                     const jobLabor = Number.isFinite(Number((j as any).spanDays)) && Number((j as any).spanDays) > 0
                       ? Number((j as any).spanDays)
                       : computeSpanDays((j as any).laborDays);
+                    const number = phone.replace(/[^0-9+]/g, "");
+                    const isEstimate = jobStatus === "estimate";
+                    const move = (type: "estimate" | "job") => {
+                      setCalMoveCursor(new Date(day));
+                      setCalMoveTarget({ type, id: String(j.id) });
+                    };
+                    const actions: MenuAction[] = [
+                      { label: "Call", disabled: !number, onSelect: () => window.location.assign(`tel:${number}`) },
+                      {
+                        label: "Message",
+                        disabled: !number,
+                        onSelect: () => {
+                          const name = customerFirstName(String(j.customerName || ""));
+                          window.location.assign(`sms:${number}?&body=${encodeURIComponent(name ? `Hi ${name}` : "Hi")}`);
+                        }
+                      },
+                      { label: "Navigate", disabled: !address, onSelect: () => openInMaps(address) },
+                      ...(isEstimate
+                        ? [
+                            { label: "Edit", divider: true, onSelect: () => openEstimateFormForEdit(j) },
+                            { label: "Move", onSelect: () => move("estimate") }
+                          ]
+                        : []),
+                      ...(jobStatus === "sold" && !(j as any).canonicalJob ? [{ label: "Move", divider: true, onSelect: () => move("job") }] : []),
+                      ...(jobStatus === "sold"
+                        ? [
+                            {
+                              label: jobHold ? "Change hold" : "Hold",
+                              divider: Boolean((j as any).canonicalJob),
+                              onSelect: () => {
+                                setHoldOpenId(j.id);
+                                setHoldDraftIso(jobHold);
+                              }
+                            }
+                          ]
+                        : [])
+                    ];
                     return (
                       <div
                         key={j.id}
@@ -3275,51 +3392,7 @@ export default function CalendarPage() {
                               {j.projectAddress || ""}
                             </div>
                           </div>
-                          <div className="flex flex-wrap items-center justify-end gap-2 min-w-0">
-                            {String((j as any).status) === "estimate" ? (
-                              <>
-                                <button
-                                  type="button"
-                                  data-no-swipe="true"
-                                  onClick={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    openEstimateFormForEdit(j);
-                                  }}
-                                  className="rounded-xl border border-[rgba(90,160,255,.55)] bg-[rgba(90,160,255,.14)] hover:bg-[rgba(90,160,255,.22)] px-2.5 py-1.5 text-[11px] font-black"
-                                >
-                                  Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  data-no-swipe="true"
-                                  onClick={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    setCalMoveCursor(new Date(day));
-                                    setCalMoveTarget({ type: "estimate", id: String((j as any).id) });
-                                  }}
-                                  className="rounded-xl border border-[rgba(255,196,90,.55)] bg-[rgba(255,196,90,.14)] hover:bg-[rgba(255,196,90,.22)] px-2.5 py-1.5 text-[11px] font-black"
-                                >
-                                  Move
-                                </button>
-                              </>
-                            ) : null}
-                            {String((j as any).status) === "sold" && !(j as any).canonicalJob ? (
-                              <button
-                                type="button"
-                                data-no-swipe="true"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  setCalMoveCursor(new Date(day));
-                                  setCalMoveTarget({ type: "job", id: String((j as any).id) });
-                                }}
-                                className="rounded-xl border border-[rgba(255,196,90,.55)] bg-[rgba(255,196,90,.14)] hover:bg-[rgba(255,196,90,.22)] px-2.5 py-1.5 text-[11px] font-black"
-                              >
-                                Move
-                              </button>
-                            ) : null}
+                          <div className="flex shrink-0 items-center justify-end gap-2.5">
                             {pos >= 0 ? <div className="text-[14px] font-black text-white">#{pos + 1}</div> : null}
                             <div
                               className={"h-3 w-3 " + ((j as any).status === "estimate" ? "rounded-none" : "rounded-full")}
@@ -3329,6 +3402,12 @@ export default function CalendarPage() {
                                 boxShadow: "0 0 0 1px rgba(0,0,0,.25), 0 0 10px rgba(0,0,0,.15)"
                               }}
                               aria-hidden="true"
+                            />
+                            <DotsButton
+                              label={`Options for ${j.customerName || "this job"}`}
+                              title={String(j.customerName || "Job")}
+                              actions={actions}
+                              onOpen={setMenu}
                             />
                           </div>
                         </div>
@@ -3347,51 +3426,13 @@ export default function CalendarPage() {
                           {totalLfFromDraft(j) ? ` · ${Math.round(totalLfFromDraft(j))} LF` : ""}
                         </div>
 
-                        {(canCall || canNav) ? (
-                          <div className="mt-2 grid auto-cols-fr grid-flow-col gap-2">
-                            <button
-                              type="button"
-                              data-no-swipe="true"
-                              disabled={!canCall}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                openCall();
-                              }}
-                              className={
-                                "rounded-xl border px-3 py-2 text-[12px] font-black " +
-                                (canCall
-                                  ? "border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] hover:bg-[rgba(31,200,120,.18)]"
-                                  : "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50")
-                              }
-                            >
-                              Call
-                            </button>
-                            {jobStatus === "estimate" ? messageButton : null}
-                            <button
-                              type="button"
-                              data-no-swipe="true"
-                              disabled={!canNav}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                openNav();
-                              }}
-                              className={
-                                "rounded-xl border px-3 py-2 text-[12px] font-black " +
-                                (canNav
-                                  ? "border-[rgba(80,160,255,.45)] bg-[rgba(80,160,255,.12)] hover:bg-[rgba(80,160,255,.18)]"
-                                  : "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50")
-                              }
-                            >
-                              Navigate
-                            </button>
-                          </div>
+                        {jobHold && jobStatus === "sold" ? (
+                          <div className="mt-1 text-[12px] font-extrabold text-[rgb(120,225,170)]">Held for {new Date(`${jobHold}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</div>
                         ) : null}
 
                         {jobStatus === "sold" ? (
                           <div
-                            className="mt-2 grid gap-2"
+                            className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2"
                             onClick={(e) => {
                               e.preventDefault();
                               e.stopPropagation();
@@ -3400,31 +3441,6 @@ export default function CalendarPage() {
                               e.stopPropagation();
                             }}
                           >
-                            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
-                              {messageButton}
-                              <button
-                                type="button"
-                                data-no-swipe="true"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  if (holdOpenId === j.id) {
-                                    setHoldOpenId(null);
-                                    return;
-                                  }
-                                  setHoldOpenId(j.id);
-                                  setHoldDraftIso(jobHold);
-                                }}
-                                className={
-                                  "rounded-xl border px-3 py-2 text-[12px] font-black truncate " +
-                                  (jobHold
-                                    ? "border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.14)] hover:bg-[rgba(31,200,120,.20)]"
-                                    : "border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)]")
-                                }
-                              >
-                                {jobHold ? `Hold ${jobHold}` : "Hold"}
-                              </button>
-                            </div>
                             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
                               <div className="inline-flex w-full min-w-0 items-stretch justify-center rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(0,0,0,.18)] overflow-hidden">
                                 <button
@@ -3564,7 +3580,7 @@ export default function CalendarPage() {
       <PullToRefresh onRefresh={refreshCalendar} isBlocked={() => jobDragActiveRef.current} />
       {portalReady && dayPreviewOpen ? createPortal(
         <div
-          className="vf-sharp fixed inset-0 z-[70] overflow-x-clip grid place-items-center p-3"
+          className="vf-sharp fixed inset-0 z-[70] overflow-x-clip grid grid-cols-[minmax(0,1fr)] place-items-center p-3"
           role="dialog"
           aria-modal="true"
           ref={dayArea}
@@ -3629,6 +3645,70 @@ export default function CalendarPage() {
           </div>
         </div>
       , document.body) : null}
+
+      {menu ? <ActionMenu menu={menu} onClose={closeMenu} /> : null}
+
+      {portalReady && picking ? createPortal(
+        <QuotePicker
+          kind={picking}
+          title={`Add ${picking} · ${dayLabel(toKey(selected))}`}
+          known={draftsPatched}
+          whenOf={(id) => {
+            const j = soldQueue.find((q) => String(q.id) === id);
+            return j ? j.install.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+          }}
+          busyId={pickBusyId}
+          error={pickError}
+          onPick={(q) => void pickQuote(q)}
+          onClose={() => setPicking(null)}
+        />,
+        document.body
+      ) : null}
+
+      {portalReady && placing && placements ? createPortal(
+        <div className="vf-sharp fixed inset-0 z-[88] grid place-items-center p-4" role="dialog" aria-modal="true" aria-label="Add job" data-no-swipe="true">
+          <div className="absolute inset-0 touch-none bg-black/60" onClick={() => setPlacing(null)} />
+          <div className="relative w-full max-w-[420px] rounded-3xl border border-[rgba(255,255,255,.2)] bg-[rgb(30,40,34)] p-4">
+            <div className="break-words text-lg font-black">{placing.customerName || placing.title || "Add job"}</div>
+            <div className="mt-0.5 text-sm text-[var(--muted)]">
+              {computeSpanDays(placing.laborDays)} day{computeSpanDays(placing.laborDays) === 1 ? "" : "s"}
+              {placing.status === "sold" ? " · Already sold. This moves it." : " · Adding it marks the quote sold."}
+            </div>
+            <div className="mt-3 grid gap-2">
+              {([
+                ["hold", `Hold ${dayLabel(toKey(selected))}`],
+                ["flexible", "Flexible"]
+              ] as const).map(([key, label]) => {
+                const plan = placements[key];
+                const missed = key === "hold" && plan.startIso !== toKey(selected);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={!plan.startIso}
+                    onClick={() => void placeJob(plan)}
+                    className={"rounded-2xl border px-4 py-3 text-left " + (key === "hold" ? "border-[rgba(31,200,120,.6)] bg-[rgba(31,200,120,.2)]" : "border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.08)]")}
+                  >
+                    <span className="block text-base font-extrabold">{label}</span>
+                    <span className="mt-0.5 block text-[13px] text-[rgba(255,255,255,.85)]">
+                      {missed
+                        ? `That day isn't open, so it would start ${dayLabel(plan.startIso)}.`
+                        : key === "hold"
+                          ? "Keeps this date. Other jobs move around it."
+                          : `Starts ${dayLabel(plan.startIso)}${plan.after ? `, right after ${plan.after}` : ""}. Moves if that changes.`}
+                      {plan.later ? ` ${plan.later} job${plan.later === 1 ? " starts" : "s start"} later.` : " No other jobs move."}
+                    </span>
+                    {plan.bumped.length ? <span className="mt-1 block text-[13px] font-extrabold text-[rgb(255,214,10)]">Pushes {plan.bumped.join(" and ")}.</span> : null}
+                  </button>
+                );
+              })}
+            </div>
+            {placeError ? <div role="alert" className="mt-2 text-sm font-extrabold text-[rgb(255,170,170)]">{placeError}</div> : null}
+            <SecondaryButton className="mt-3 min-h-11 w-full" onClick={() => setPlacing(null)}>Back</SecondaryButton>
+          </div>
+        </div>,
+        document.body
+      ) : null}
 
       {portalReady && queueOpen ? createPortal(
         <div
@@ -4283,7 +4363,7 @@ export default function CalendarPage() {
               className="p-4"
               style={{ background: "rgb(30,40,34)", backdropFilter: "none", WebkitBackdropFilter: "none" }}
             >
-              <div className="text-sm font-black">{efEditId ? "Edit estimate" : "New estimate"}</div>
+              <div className="text-sm font-black">{efEditId ? "Edit estimate" : "New estimate"} · {dayLabel(toKey(selected))}</div>
               <div className="mt-3 grid gap-2">
                 <div>
                   <div className="text-[11px] text-[var(--muted)] mb-1">Name</div>

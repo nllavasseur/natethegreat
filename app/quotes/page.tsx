@@ -33,6 +33,7 @@ import {
   writeQuotesRange,
   type QuotesRangeKey
 } from "@/lib/quotesRange";
+import { quoteSearchFields } from "@/lib/quoteSearch";
 import { searchItems } from "@/lib/search";
 import { getQuotesDraftsSession, setQuotesDraftsSession } from "@/lib/sessionDraftsCache";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
@@ -1871,28 +1872,7 @@ export default function QuotesPage() {
   // Built per page on first use, so a swipe only computes the page it reveals.
   const stacksForPage = useMemo(() => {
     const query = searchQuery.trim();
-    // One or two letters match names only; nearly every quote has some address
-    // or style word starting with them.
-    const namesOnly = /^\p{L}{1,2}$/u.test(query);
-    // Any run of phone digits works, such as the last four.
-    const phoneDigits = /^[\d\s()+.-]{3,}$/.test(query) ? query.replace(/\D/g, "") : "";
-    const searchFields = (c: any) => {
-      if (namesOnly) return [c.customerName || c.title];
-      const phone = String(c.phoneNumber || "").replace(/\D/g, "");
-      return [
-        c.customerName,
-        c.estimateTitle,
-        c.projectAddress,
-        phoneDigits.length >= 3 && phone.includes(phoneDigits) ? query : c.phoneNumber,
-        c.styleLabel,
-        c.style,
-        c.material,
-        c.status,
-        c.scheduledAt,
-        c.startDate,
-        c.installDate
-      ];
-    };
+    const searchFields = quoteSearchFields(query);
 
     const cardsForPage = (page: StatusPage) => {
       const recency = (c: any) => {

@@ -199,16 +199,62 @@ export function buildSoldQueue({ drafts, workdays, today0 }: { drafts: DraftEntr
 
   const maxDate = (a: Date, b: Date) => (a.getTime() >= b.getTime() ? a : b);
 
+  const holdOf = (d: DraftEntry) => {
+    const iso = String((d as any).holdDate || "");
+    return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : "";
+  };
+
+  // A held job gets its days before the queue is laid out, so a job ahead of it
+  // that grows goes around it instead of pushing it off its date. Work already
+  // under way comes first.
+  const heldDays = new Map<string, Date[]>();
+  const underWay = new Set<string>();
+  soldJobs.forEach((d) => {
+    const isLocked = (d as any).queueLocked !== false && ((d as any).queueLocked === true || Number((d as any).queueLockedAt) > 0);
+    const iso = isLocked && !holdOf(d) ? lockAnchorIso(d) || legacyAnchorIso(d) : "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso > toKey(today0)) return;
+    workdaySequenceForJob(new Date(iso + "T12:00:00"), computeSpanDays((d as any).laborDays), asBool((d as any).allowSaturday), asBool((d as any).allowSunday))
+      .forEach((day) => underWay.add(toKey(day)));
+  });
+  soldJobs.forEach((d) => {
+    const hold = holdOf(d);
+    if (!hold || hold < toKey(today0)) return;
+    const [sat, sun] = [asBool((d as any).allowSaturday), asBool((d as any).allowSunday)];
+    let start = nextWorkdayForJob(new Date(hold + "T12:00:00"), sat, sun);
+    for (let guard = 0; guard < 365; guard++) {
+      const days = workdaySequenceForJob(start, computeSpanDays((d as any).laborDays), sat, sun);
+      const taken = days.find((day) => occupied.has(toKey(day)) || underWay.has(toKey(day)));
+      if (!taken) {
+        heldDays.set(String((d as any).id), days);
+        days.forEach((day) => {
+          occupied.add(toKey(day));
+          occupiedEndByDay.set(toKey(day), days[days.length - 1]);
+        });
+        return;
+      }
+      start = nextWorkdayForJob(addDays(taken, 1), sat, sun);
+    }
+  });
+
   let lastQueuedEnd: Date | null = null;
   soldJobs.forEach((d) => {
+    const held = heldDays.get(String((d as any).id));
+    if (held) {
+      const end = held[held.length - 1];
+      scheduledStartById.set(String((d as any).id), toKey(held[0]));
+      effectiveSpanById.set(String((d as any).id), held.length);
+      // The jobs behind it still wait for it.
+      lastQueuedEnd = lastQueuedEnd ? maxDate(lastQueuedEnd, end) : end;
+      return;
+    }
+
     const span = computeSpanDays((d as any).laborDays);
     const allowSat = asBool((d as any).allowSaturday);
     const allowSun = asBool((d as any).allowSunday);
 
     // For SOLD jobs, queue is the control center. Only an explicit hold date
     // is allowed to constrain scheduling; prior estimate scheduling should not.
-    const holdRequestedRaw = String((d as any).holdDate || "");
-    const holdRequested = /^\d{4}-\d{2}-\d{2}$/.test(holdRequestedRaw) ? holdRequestedRaw : "";
+    const holdRequested = holdOf(d);
 
     const lockTs = Number((d as any).queueLockedAt);
     const hasLockTs = Number.isFinite(lockTs) && lockTs > 0;
@@ -359,7 +405,7 @@ export function buildSoldQueue({ drafts, workdays, today0 }: { drafts: DraftEntr
     return { start: fallbackSeq[0], end: fallbackSeq[fallbackSeq.length - 1], seq: fallbackSeq };
   };
 
-  sold.forEach((j) => {
+  [...sold.filter((j) => heldDays.has(String(j.id))), ...sold.filter((j) => !heldDays.has(String(j.id)))].forEach((j) => {
     const allowSat = asBool((j as any).allowSaturday);
     const allowSun = asBool((j as any).allowSunday);
     const spanDays = Math.max(1, Number((j as any).spanDays) || 1);

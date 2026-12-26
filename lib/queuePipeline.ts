@@ -329,6 +329,42 @@ export async function setStatusFromQuotes(params: {
   return { ok: true as const, draft: { ...next, ...remote.closed }, remoteOk: remote.ok, remote };
 }
 
+// Puts a quote on the install calendar at one spot in the queue, selling it first
+// if it isn't sold yet. The rank can fall between two jobs, so only this one is saved.
+export async function placeInQueue(params: {
+  id: string;
+  draft: QueueDraft;
+  queueRank: number;
+  // Held for this day, or undefined to follow the job ahead of it.
+  holdDate?: string;
+  allowSaturday?: boolean;
+  allowSunday?: boolean;
+}) {
+  const sid = String(params.id);
+  if (params.draft.status !== "sold") await setStatusFromQuotes({ id: sid, status: "sold", draftSnapshot: params.draft });
+  const store = readStore();
+  const next: QueueDraft = {
+    ...ensureStoreEntry(store, sid, params.draft),
+    id: sid,
+    status: "sold",
+    calendarHidden: false,
+    queueRank: params.queueRank,
+    holdDate: params.holdDate,
+    ...(params.allowSaturday ? { allowSaturday: true } : {}),
+    ...(params.allowSunday ? { allowSunday: true } : {}),
+    queueLocked: false,
+    queueLockedAt: undefined,
+    startDate: undefined,
+    installDate: undefined,
+    updatedAt: now()
+  };
+  store[sid] = next;
+  writeStore(store);
+  const remote = await safeUpsert(sid, next);
+  notifyDraftsChanged();
+  return { draft: { ...next, ...remote.closed }, remote };
+}
+
 export async function adjustLaborDays(params: { id: string; delta: number; fallback?: QueueDraft }) {
   const sid = String(params.id);
   const store = readStore();
