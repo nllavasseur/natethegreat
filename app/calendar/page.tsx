@@ -46,6 +46,9 @@ const QUEUE_BTN_GREEN =
 const formatQueueDay = (iso: string) =>
   new Date(iso + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 
+// Space between months in the Move calendar.
+const MOVE_GAP_PX = 16;
+
 const ESTIMATE_DOT_COLOR = "hsla(210, 96%, 66%, 0.92)";
 const RESERVED_INSTALL_HUE_MIN = 195;
 const RESERVED_INSTALL_HUE_MAX = 225;
@@ -2460,6 +2463,9 @@ export default function CalendarPage() {
     }
   }, [soldQueue, queueOpen]);
 
+  const moveMonthsAway = calMoveTarget
+    ? (calMoveCursor.getFullYear() - monthStart.getFullYear()) * 12 + calMoveCursor.getMonth() - monthStart.getMonth()
+    : 0;
   const monthJobs = React.useMemo(() => {
     const y = monthStart.getFullYear();
     const m = monthStart.getMonth();
@@ -2800,16 +2806,16 @@ export default function CalendarPage() {
       if (lastCompletedEnd && j.end.getTime() < lastCompletedEnd.getTime() && !isLastCompleted) return false;
 
       // Cover the previous and next months too so adjacent pages render
-      // during month swipes.
+      // during month swipes, and as far as the Move calendar has been swiped.
       return (
-        j.install.getTime() < new Date(y, m + 2, 1).getTime() &&
-        j.end.getTime() >= new Date(y, m - 1, 1).getTime()
+        j.install.getTime() < new Date(y, m + 2 + Math.max(0, moveMonthsAway), 1).getTime() &&
+        j.end.getTime() >= new Date(y, m - 1 + Math.min(0, moveMonthsAway), 1).getTime()
       );
     });
 
     parsed.sort((a, b) => String(a.id).localeCompare(String(b.id)));
     return parsed;
-  }, [blockedDays.set, draftsPatched, isNonWorkingDayForJob, monthStart, nextWorkdayForJob, soldQueue, today0, workdaySequenceForJob]);
+  }, [blockedDays.set, draftsPatched, isNonWorkingDayForJob, monthStart, moveMonthsAway, nextWorkdayForJob, soldQueue, today0, workdaySequenceForJob]);
 
   const [savedJobColors, setSavedJobColors] = React.useState(readLocalJobColors);
   // The month comes and goes as you swipe, so only the queue and jobs on screen
@@ -3242,6 +3248,7 @@ export default function CalendarPage() {
     }
   };
 
+  // Always six weeks, so every month is the same height.
   const miniCellsFor = (mc: Date) => {
     const ms = startOfMonth(mc);
     const md = daysInMonth(mc);
@@ -3256,7 +3263,7 @@ export default function CalendarPage() {
     for (let day = 1; day <= md; day++) {
       cells.push({ date: new Date(ms.getFullYear(), ms.getMonth(), day), inMonth: true });
     }
-    for (let day = 1; cells.length < 35; day++) {
+    for (let day = 1; cells.length < 42; day++) {
       cells.push({ date: new Date(ms.getFullYear(), ms.getMonth() + 1, day), inMonth: false });
     }
     return cells;
@@ -3608,6 +3615,15 @@ export default function CalendarPage() {
       dragSuppressClickUntilRef.current = Date.now() + 350;
     }
   });
+
+  const moveTrackRef = React.useRef<HTMLDivElement | null>(null);
+  const moveMonthSwipe = useSwipe({
+    el: () => moveTrackRef.current,
+    width: () => (moveTrackRef.current?.offsetWidth ?? window.innerWidth) + MOVE_GAP_PX,
+    has: () => true,
+    commit: (side) => setCalMoveCursor((prev) => new Date(prev.getFullYear(), prev.getMonth() + side, 1))
+  });
+  const moveMonthArea = React.useCallback((el: HTMLDivElement | null) => moveMonthSwipe.area(el), [moveMonthSwipe]);
 
   const dayTrackRef = React.useRef<HTMLDivElement | null>(null);
   const dayCardRef = React.useRef<HTMLDivElement | null>(null);
@@ -5019,7 +5035,19 @@ export default function CalendarPage() {
         <div
           className="vf-sharp fixed inset-0 z-[90] grid place-items-center p-4"
           data-no-swipe="true"
+          ref={moveMonthArea}
+          style={{ touchAction: "pan-y" }}
           onPointerDown={(e) => {
+            e.stopPropagation();
+            moveMonthSwipe.down(e);
+          }}
+          onPointerMove={(e) => moveMonthSwipe.move(e)}
+          onPointerUp={(e) => moveMonthSwipe.end(e)}
+          onPointerCancel={(e) => moveMonthSwipe.end(e, true)}
+          // A day moves the job as soon as it's tapped, so a swipe must never count.
+          onClickCapture={(e) => {
+            if (!moveMonthSwipe.justSwiped()) return;
+            e.preventDefault();
             e.stopPropagation();
           }}
           onClick={(e) => {
@@ -5027,103 +5055,97 @@ export default function CalendarPage() {
           }}
         >
           <div className="absolute inset-0 bg-black/40" onClick={() => setCalMoveTarget(null)} />
-          <div className="relative w-full max-w-[460px]" onPointerDown={(e) => e.stopPropagation()}>
+          <div className="relative w-full max-w-[460px]">
             <GlassCard
-              className="p-4"
+              className="p-4 select-none"
               style={{ background: "rgb(30, 40, 34)", backdropFilter: "none", WebkitBackdropFilter: "none" }}
             >
-              <div className="flex items-center justify-between gap-2">
-                <SecondaryButton
-                  onClick={() => {
-                    const d = new Date(calMoveCursor);
-                    d.setMonth(d.getMonth() - 1);
-                    setCalMoveCursor(d);
-                  }}
-                >
-                  ‹
-                </SecondaryButton>
-                <div className="text-[17px] font-extrabold">
-                  {startOfMonth(calMoveCursor).toLocaleString(undefined, { month: "long", year: "numeric" })}
-                </div>
-                <SecondaryButton
-                  onClick={() => {
-                    const d = new Date(calMoveCursor);
-                    d.setMonth(d.getMonth() + 1);
-                    setCalMoveCursor(d);
-                  }}
-                >
-                  ›
-                </SecondaryButton>
-              </div>
-
-              <div className="mt-3 grid grid-cols-7 gap-1.5">
-                {weekday.map((w) => (
-                  <div key={w} className="text-[12px] text-[var(--muted)] font-extrabold text-center">
-                    {w.slice(0, 2)}
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-1.5 grid grid-cols-7 gap-1.5">
-                {miniCellsFor(calMoveCursor).map((c) => {
-                  const dayKey = toKey(c.date);
-                  const dayJobs = jobsByDay.get(dayKey) ?? [];
-                  const ests = dayJobs.filter((j: any) => String((j as any).status) === "estimate");
-                  const installs = dayJobs.filter((j: any) => String((j as any).status) !== "estimate");
-                  const isCurrent = dayJobs.some((j: any) => String((j as any).id) === String(calMoveTarget.id));
-                  const isPast = startOfDay(c.date).getTime() < today0.getTime();
-                  const disabled = calMoveTarget.type === "job" && isPast;
-                  return (
-                    <button
-                      key={c.date.toISOString()}
-                      type="button"
-                      data-no-swipe="true"
-                      disabled={disabled}
-                      onClick={() => {
-                        const t = calMoveTarget;
-                        if (!t) return;
-                        setCalMoveTarget(null);
-                        if (t.type === "estimate") {
-                          rescheduleEstimate(t.id, dayKey);
-                          return;
-                        }
-                        // Queue-managed sold job: hold until that day (same as
-                        // dropping on an empty day during a drag).
-                        if (disabled) return;
-                        setHoldDate(t.id, dayKey);
-                        setHighlightQueueId(t.id);
-                      }}
-                      className={
-                        "relative h-14 rounded-xl border text-[15px] font-black " +
-                        (c.inMonth
-                          ? "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.12)]"
-                          : "border-transparent text-[rgba(255,255,255,.30)]") +
-                        (disabled ? " opacity-40" : "") +
-                        (isCurrent ? " ring-2 ring-[rgba(31,200,120,.75)]" : "")
-                      }
-                    >
-                      {c.date.getDate()}
-                      {(ests.length || installs.length) ? (
-                        <div className="absolute bottom-1.5 left-0 right-0 flex justify-center gap-1">
-                          {ests.slice(0, 3).map((j: any, i: number) => (
-                            <span
-                              key={`e${i}`}
-                              className="h-2 w-2 rounded-sm"
-                              style={{ background: (j as any).color || ESTIMATE_DOT_COLOR }}
-                            />
-                          ))}
-                          {installs.slice(0, 2).map((j: any, i: number) => (
-                            <span
-                              key={`i${i}`}
-                              className="h-2 w-3 rounded-sm"
-                              style={{ background: (j as any).color || "rgba(255,255,255,.4)" }}
-                            />
+              <div className="-mx-1 px-1 pb-1" style={{ overflow: "clip" }}>
+                <div ref={moveTrackRef} className="vf-swipe-track relative" style={{ willChange: "transform" }}>
+                  {[-1, 0, 1].map((side) => {
+                    const month = new Date(calMoveCursor.getFullYear(), calMoveCursor.getMonth() + side, 1);
+                    return (
+                      <div
+                        key={toKey(month)}
+                        inert={side !== 0}
+                        className={side ? "absolute top-0 w-full" : undefined}
+                        style={side ? { [side === 1 ? "left" : "right"]: `calc(100% + ${MOVE_GAP_PX}px)` } : undefined}
+                      >
+                        <div className="text-center text-[17px] font-extrabold">
+                          {month.toLocaleString(undefined, { month: "long", year: "numeric" })}
+                        </div>
+                        <div className="mt-3 grid grid-cols-7 gap-1.5">
+                          {weekday.map((w) => (
+                            <div key={w} className="text-[12px] text-[var(--muted)] font-extrabold text-center">
+                              {w.slice(0, 2)}
+                            </div>
                           ))}
                         </div>
-                      ) : null}
-                    </button>
-                  );
-                })}
+                        <div className="mt-1.5 grid grid-cols-7 gap-1.5">
+                          {miniCellsFor(month).map((c) => {
+                            const dayKey = toKey(c.date);
+                            const dayJobs = jobsByDay.get(dayKey) ?? [];
+                            const ests = dayJobs.filter((j: any) => String((j as any).status) === "estimate");
+                            const installs = dayJobs.filter((j: any) => String((j as any).status) !== "estimate");
+                            const isCurrent = dayJobs.some((j: any) => String((j as any).id) === String(calMoveTarget.id));
+                            const isPast = startOfDay(c.date).getTime() < today0.getTime();
+                            const disabled = calMoveTarget.type === "job" && isPast;
+                            return (
+                              <button
+                                key={c.date.toISOString()}
+                                type="button"
+                                data-no-swipe="true"
+                                disabled={disabled}
+                                onClick={() => {
+                                  const t = calMoveTarget;
+                                  if (!t) return;
+                                  setCalMoveTarget(null);
+                                  if (t.type === "estimate") {
+                                    rescheduleEstimate(t.id, dayKey);
+                                    return;
+                                  }
+                                  // Queue-managed sold job: hold until that day (same as
+                                  // dropping on an empty day during a drag).
+                                  if (disabled) return;
+                                  setHoldDate(t.id, dayKey);
+                                  setHighlightQueueId(t.id);
+                                }}
+                                className={
+                                  "relative h-14 rounded-xl border text-[15px] font-black " +
+                                  (c.inMonth
+                                    ? "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.12)]"
+                                    : "border-transparent text-[rgba(255,255,255,.30)]") +
+                                  (disabled ? " opacity-40" : "") +
+                                  (isCurrent ? " ring-2 ring-[rgba(31,200,120,.75)]" : "")
+                                }
+                              >
+                                {c.date.getDate()}
+                                {(ests.length || installs.length) ? (
+                                  <div className="absolute bottom-1.5 left-0 right-0 flex justify-center gap-1">
+                                    {ests.slice(0, 3).map((j: any, i: number) => (
+                                      <span
+                                        key={`e${i}`}
+                                        className="h-2 w-2 rounded-sm"
+                                        style={{ background: (j as any).color || ESTIMATE_DOT_COLOR }}
+                                      />
+                                    ))}
+                                    {installs.slice(0, 2).map((j: any, i: number) => (
+                                      <span
+                                        key={`i${i}`}
+                                        className="h-2 w-3 rounded-sm"
+                                        style={{ background: (j as any).color || "rgba(255,255,255,.4)" }}
+                                      />
+                                    ))}
+                                  </div>
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="mt-3 flex justify-start">
