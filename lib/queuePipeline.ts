@@ -162,7 +162,23 @@ type RemoteUpsertResult = {
   closed?: ClosedStatus;
 };
 
-async function safeUpsert(id: string, data: any, statusChange = false): Promise<RemoteUpsertResult> {
+const upserts = new Map<string, { latest: number; done: Promise<unknown> }>();
+
+// Saves for one job go in order, so an older one can't land last. One that is
+// still waiting when a newer one arrives is skipped: each carries the whole job.
+function safeUpsert(id: string, data: any, statusChange = false): Promise<RemoteUpsertResult> {
+  const sid = String(id);
+  const before = upserts.get(sid);
+  const mine = (before?.latest ?? 0) + 1;
+  const result = (before?.done ?? Promise.resolve()).then((): Promise<RemoteUpsertResult> | RemoteUpsertResult => {
+    if (!statusChange && upserts.get(sid)?.latest !== mine) return { ok: true, canonicalOk: true, draftOk: true };
+    return upsertNow(sid, data, statusChange);
+  });
+  upserts.set(sid, { latest: mine, done: result.catch(() => null) });
+  return result;
+}
+
+async function upsertNow(id: string, data: any, statusChange = false): Promise<RemoteUpsertResult> {
   const sid = String(id);
 
   // A queue edit carries the whole job, including "sold". If another device has

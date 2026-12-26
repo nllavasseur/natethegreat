@@ -759,6 +759,7 @@ export default function CalendarPage() {
   const [dayPreviewOpen, setDayPreviewOpen] = React.useState(false);
   const suppressDayPreviewOpenUntilRef = React.useRef(0);
   const localMutationEpochRef = React.useRef(0);
+  const latestSaveRef = React.useRef<Record<string, number>>({});
   const [pendingSaveById, setPendingSaveById] = React.useState<Record<string, { startedAt: number; op: string }>>({});
   const [saveErrorById, setSaveErrorById] = React.useState<Record<string, string>>({});
   const [drafts, setDrafts] = React.useState<DraftEntry[]>(() => getCalendarDraftsSession<DraftEntry[]>() ?? []);
@@ -809,6 +810,7 @@ export default function CalendarPage() {
   const [highlightQueueId, setHighlightQueueId] = React.useState<string | null>(null);
   const highlightTimeoutRef = React.useRef<number | null>(null);
   const queueListRef = React.useRef<HTMLDivElement | null>(null);
+  const [changedWeekends, setChangedWeekends] = React.useState<string[]>([]);
   const queueAnchorRef = React.useRef<{ id: string; anchorTop: number } | null>(null);
   const completesBackfillAtRef = React.useRef(0);
   const debouncedRefreshFnRef = React.useRef<(() => void) | null>(null);
@@ -849,6 +851,7 @@ export default function CalendarPage() {
   const setQueueLocked = React.useCallback((id: string, locked: boolean, startIso?: string, fallback?: DraftEntry) => {
     const sid = String(id);
     localMutationEpochRef.current = Date.now();
+    const save = (latestSaveRef.current[sid] = (latestSaveRef.current[sid] ?? 0) + 1);
     setPendingSaveById((prev) => ({ ...(prev as any), [sid]: { startedAt: Date.now(), op: "lock" } }));
     setSaveErrorById((prev) => {
       const next: any = { ...(prev as any) };
@@ -857,6 +860,8 @@ export default function CalendarPage() {
     });
     return (async () => {
       const res = await setQueueLockedPipeline({ id: sid, locked, startIso, fallback: fallback as any });
+      // Tapped again since: that save has the newest version.
+      if (latestSaveRef.current[sid] !== save) return;
       setPendingSaveById((prev) => {
         const next: any = { ...(prev as any) };
         delete next[sid];
@@ -1826,6 +1831,7 @@ export default function CalendarPage() {
   const toggleWeekendAllowed = React.useCallback((id: string, which: "sat" | "sun", fallback?: DraftEntry) => {
     const sid = String(id);
     localMutationEpochRef.current = Date.now();
+    const save = (latestSaveRef.current[sid] = (latestSaveRef.current[sid] ?? 0) + 1);
     setPendingSaveById((prev) => ({ ...(prev as any), [sid]: { startedAt: Date.now(), op: "weekend" } }));
     setSaveErrorById((prev) => {
       const next: any = { ...(prev as any) };
@@ -1849,6 +1855,8 @@ export default function CalendarPage() {
 
     void (async () => {
       const res = await toggleWeekendAllowedPipeline({ id: sid, which, fallback: fallback as any });
+      // Tapped again since: that save has the newest version.
+      if (latestSaveRef.current[sid] !== save) return;
       setPendingSaveById((prev) => {
         const next: any = { ...(prev as any) };
         delete next[sid];
@@ -1879,6 +1887,7 @@ export default function CalendarPage() {
   const resetLaborDays = React.useCallback((id: string, fallback?: DraftEntry) => {
     const sid = String(id);
     localMutationEpochRef.current = Date.now();
+    const save = (latestSaveRef.current[sid] = (latestSaveRef.current[sid] ?? 0) + 1);
     setPendingSaveById((prev) => ({ ...(prev as any), [sid]: { startedAt: Date.now(), op: "labor" } }));
     setSaveErrorById((prev) => {
       const next: any = { ...(prev as any) };
@@ -1912,6 +1921,8 @@ export default function CalendarPage() {
 
     void (async () => {
       const res = await resetLaborDaysPipeline({ id: sid, fallback: fallback as any });
+      // Tapped again since: that save has the newest version.
+      if (latestSaveRef.current[sid] !== save) return;
       setPendingSaveById((prev) => {
         const next: any = { ...(prev as any) };
         delete next[sid];
@@ -1941,6 +1952,7 @@ export default function CalendarPage() {
   const setHoldDate = React.useCallback((id: string, iso: string | undefined) => {
     const sid = String(id);
     localMutationEpochRef.current = Date.now();
+    const save = (latestSaveRef.current[sid] = (latestSaveRef.current[sid] ?? 0) + 1);
     setPendingSaveById((prev) => ({ ...(prev as any), [sid]: { startedAt: Date.now(), op: "hold" } }));
     setSaveErrorById((prev) => {
       const next: any = { ...(prev as any) };
@@ -1957,6 +1969,8 @@ export default function CalendarPage() {
     );
     void (async () => {
       const res = await setHoldDatePipeline({ id: sid, iso, fallback: (drafts.find((d) => String(d.id) === sid) as any) });
+      // Tapped again since: that save has the newest version.
+      if (latestSaveRef.current[sid] !== save) return;
       setPendingSaveById((prev) => {
         const next: any = { ...(prev as any) };
         delete next[sid];
@@ -1987,6 +2001,7 @@ export default function CalendarPage() {
   const adjustLaborDays = React.useCallback((id: string, delta: number, fallback?: DraftEntry) => {
     const sid = String(id);
     localMutationEpochRef.current = Date.now();
+    const save = (latestSaveRef.current[sid] = (latestSaveRef.current[sid] ?? 0) + 1);
     setPendingSaveById((prev) => ({ ...(prev as any), [sid]: { startedAt: Date.now(), op: "labor" } }));
     setSaveErrorById((prev) => {
       const next: any = { ...(prev as any) };
@@ -2015,6 +2030,8 @@ export default function CalendarPage() {
 
     void (async () => {
       const res = await adjustLaborDaysPipeline({ id: sid, delta, fallback: fallback as any });
+      // Tapped again since: that save has the newest version.
+      if (latestSaveRef.current[sid] !== save) return;
       setPendingSaveById((prev) => {
         const next: any = { ...(prev as any) };
         delete next[sid];
@@ -2851,22 +2868,22 @@ export default function CalendarPage() {
       const dotColor = installColorMap.get(j.id) ?? colorForInstallId(j.id);
 
       const seqInfo = (() => {
-        if (!startIso) return { endIso: "", usedWeekend: { sat: false, sun: false } };
+        if (!startIso) return { endIso: "", touches: { sat: false, sun: false } };
         try {
           const start = new Date(startIso + "T12:00:00");
           const seq = workdaySequenceForJob(start, Math.max(1, labor || 0), allowSat, allowSun);
           const last = seq[seq.length - 1];
           const endIso = last instanceof Date && Number.isFinite(last.getTime()) ? toKey(last) : "";
+          // Weekend days between the first and last day, worked or skipped.
           let sat = false;
           let sun = false;
-          seq.forEach((d) => {
-            const day = d.getDay();
-            if (day === 6) sat = true;
-            if (day === 0) sun = true;
-          });
-          return { endIso, usedWeekend: { sat, sun } };
+          for (let d = seq[0]; d <= last; d = addDays(d, 1)) {
+            if (d.getDay() === 6) sat = true;
+            if (d.getDay() === 0) sun = true;
+          }
+          return { endIso, touches: { sat, sun } };
         } catch {
-          return { endIso: "", usedWeekend: { sat: false, sun: false } };
+          return { endIso: "", touches: { sat: false, sun: false } };
         }
       })();
 
@@ -2895,7 +2912,7 @@ export default function CalendarPage() {
         locked,
         dotColor,
         endIso: seqInfo.endIso,
-        usedWeekend: seqInfo.usedWeekend,
+        touches: seqInfo.touches,
         isLastDay,
         canComplete
       };
@@ -4282,7 +4299,13 @@ export default function CalendarPage() {
                   <div className="px-1 text-sm text-[var(--muted)]">No sold jobs in queue.</div>
                 ) : null}
                 {soldQueueComputed.map((row) => {
-                  const { j, idx, allowSat, allowSun, style, lf, labor, hold, startIso, locked, dotColor, endIso } = row;
+                  const { j, idx, allowSat, allowSun, style, lf, labor, hold, startIso, locked, dotColor, endIso, touches } = row;
+                  const weekendDays = (
+                    [
+                      ["sat", "Sat", allowSat],
+                      ["sun", "Sun", allowSun]
+                    ] as const
+                  ).filter(([which]) => touches[which] || changedWeekends.includes(`${j.id}:${which}`));
                   const canMove = !hold && !locked;
                   const originalDays = Math.round(Number((j as any).originalLaborDays) || 0);
                   const details = [style, lf ? `${Math.round(lf)} LF` : "", j.projectAddress].filter(Boolean).join(" · ");
@@ -4340,104 +4363,110 @@ export default function CalendarPage() {
                         {hold ? <span className="text-[rgb(255,206,110)]"> · On hold</span> : null}
                       </div>
 
-                      <div className="mt-2.5 grid grid-cols-2 gap-2">
-                        <div className="grid h-10 grid-cols-[1fr_auto_1fr] overflow-hidden rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(0,0,0,.18)]">
-                          <button
-                            type="button"
-                            data-no-swipe="true"
-                            onClick={() => adjustLaborDays(j.id, -1, j)}
-                            className="bg-[rgba(255,255,255,.06)] text-[16px] font-black hover:bg-[rgba(255,255,255,.10)]"
-                            aria-label="Decrease labor days"
-                          >
-                            -
-                          </button>
-                          <div className="grid min-w-[60px] place-items-center px-1 text-[13px] font-black">
-                            {labor} day{Number(labor) === 1 ? "" : "s"}
+                      {/* Arrows on the right edge, one above the other, to reach with a thumb. */}
+                      <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)_3.5rem] gap-2">
+                        <div className="grid min-w-0 gap-2">
+                          <div className="flex min-w-0 gap-2">
+                            <div className="grid h-11 min-w-0 flex-1 grid-cols-[1fr_auto_1fr] overflow-hidden rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(0,0,0,.18)]">
+                              <button
+                                type="button"
+                                data-no-swipe="true"
+                                onClick={() => adjustLaborDays(j.id, -1, j)}
+                                className="bg-[rgba(255,255,255,.06)] text-[16px] font-black hover:bg-[rgba(255,255,255,.10)]"
+                                aria-label="Decrease labor days"
+                              >
+                                -
+                              </button>
+                              <div className="grid min-w-[52px] place-items-center px-1 text-[13px] font-black">
+                                {labor} day{Number(labor) === 1 ? "" : "s"}
+                              </div>
+                              <button
+                                type="button"
+                                data-no-swipe="true"
+                                onClick={() => adjustLaborDays(j.id, 1, j)}
+                                className="bg-[rgba(255,255,255,.06)] text-[16px] font-black hover:bg-[rgba(255,255,255,.10)]"
+                                aria-label="Increase labor days"
+                              >
+                                +
+                              </button>
+                            </div>
+                            {weekendDays.length ? (
+                              <div className="flex h-11 shrink-0 divide-x divide-[rgba(255,255,255,.14)] overflow-hidden rounded-xl border border-[rgba(255,255,255,.14)]">
+                                {weekendDays.map(([which, label, on]) => (
+                                  <button
+                                    key={which}
+                                    type="button"
+                                    data-no-swipe="true"
+                                    aria-pressed={on}
+                                    onClick={() => {
+                                      // Stays up after its day drops off the job, so it can be changed back.
+                                      setChangedWeekends((prev) => [...prev, `${j.id}:${which}`]);
+                                      toggleWeekendAllowed(j.id, which, j);
+                                    }}
+                                    className={
+                                      "w-11 text-[13px] font-black " +
+                                      (on ? "bg-[rgba(255,80,80,.34)]" : "bg-[rgba(255,255,255,.06)] text-[var(--muted)] hover:bg-[rgba(255,255,255,.10)]")
+                                    }
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
+                            ) : null}
                           </div>
-                          <button
-                            type="button"
-                            data-no-swipe="true"
-                            onClick={() => adjustLaborDays(j.id, 1, j)}
-                            className="bg-[rgba(255,255,255,.06)] text-[16px] font-black hover:bg-[rgba(255,255,255,.10)]"
-                            aria-label="Increase labor days"
-                          >
-                            +
-                          </button>
-                        </div>
-                        <div className="grid h-10 grid-cols-2 overflow-hidden rounded-xl border border-[rgba(255,255,255,.14)]">
-                          {(
-                            [
-                              ["sat", "Sat", allowSat],
-                              ["sun", "Sun", allowSun]
-                            ] as const
-                          ).map(([which, label, on]) => (
+                          <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2">
+                            <button type="button" data-no-swipe="true" onClick={() => handleComplete(j.id)} className={"h-11 " + QUEUE_BTN_GREEN}>
+                              Complete
+                            </button>
                             <button
-                              key={which}
                               type="button"
                               data-no-swipe="true"
-                              aria-pressed={on}
-                              onClick={() => toggleWeekendAllowed(j.id, which, j)}
-                              className={
-                                "text-[13px] font-black " +
-                                (which === "sat" ? "border-r border-[rgba(255,255,255,.14)] " : "") +
-                                (on ? "bg-[rgba(255,80,80,.34)]" : "bg-[rgba(255,255,255,.06)] text-[var(--muted)] hover:bg-[rgba(255,255,255,.10)]")
-                              }
+                              aria-expanded={holdOpenId === j.id}
+                              onClick={() => {
+                                setHoldOpenId(holdOpenId === j.id ? null : j.id);
+                                setHoldDraftIso(hold);
+                              }}
+                              className={"h-11 " + (hold ? QUEUE_BTN_GREEN : QUEUE_BTN)}
                             >
-                              {label}
+                              Hold
                             </button>
-                          ))}
+                            <button
+                              type="button"
+                              data-no-swipe="true"
+                              disabled={!canMove}
+                              onClick={() => {
+                                setMoveOpenId(j.id);
+                                setMovePreviewPos(idx + 1);
+                                setMoveError("");
+                              }}
+                              className="h-11 rounded-xl border border-[rgba(255,196,90,.55)] bg-[rgba(255,196,90,.14)] text-[12px] font-black hover:bg-[rgba(255,196,90,.22)]"
+                            >
+                              Move
+                            </button>
+                          </div>
                         </div>
-                      </div>
-
-                      <div className="mt-2 grid grid-cols-[2.5rem_2.5rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)] gap-2">
-                        <button
-                          type="button"
-                          data-no-swipe="true"
-                          disabled={!canMove || idx <= 0}
-                          onClick={() => void moveQueue(j.id, -1)}
-                          className={"h-10 " + QUEUE_BTN}
-                          aria-label="Move up"
-                        >
-                          ▲
-                        </button>
-                        <button
-                          type="button"
-                          data-no-swipe="true"
-                          disabled={!canMove || idx >= soldQueueComputed.length - 1}
-                          onClick={() => void moveQueue(j.id, 1)}
-                          className={"h-10 " + QUEUE_BTN}
-                          aria-label="Move down"
-                        >
-                          ▼
-                        </button>
-                        <button
-                          type="button"
-                          data-no-swipe="true"
-                          disabled={!canMove}
-                          onClick={() => {
-                            setMoveOpenId(j.id);
-                            setMovePreviewPos(idx + 1);
-                            setMoveError("");
-                          }}
-                          className="h-10 rounded-xl border border-[rgba(255,196,90,.55)] bg-[rgba(255,196,90,.14)] text-[12px] font-black hover:bg-[rgba(255,196,90,.22)]"
-                        >
-                          Move
-                        </button>
-                        <button
-                          type="button"
-                          data-no-swipe="true"
-                          aria-expanded={holdOpenId === j.id}
-                          onClick={() => {
-                            setHoldOpenId(holdOpenId === j.id ? null : j.id);
-                            setHoldDraftIso(hold);
-                          }}
-                          className={"h-10 " + (hold ? QUEUE_BTN_GREEN : QUEUE_BTN)}
-                        >
-                          Hold
-                        </button>
-                        <button type="button" data-no-swipe="true" onClick={() => handleComplete(j.id)} className={"h-10 " + QUEUE_BTN_GREEN}>
-                          Complete
-                        </button>
+                        <div className="grid grid-rows-2 gap-2">
+                          <button
+                            type="button"
+                            data-no-swipe="true"
+                            disabled={!canMove || idx <= 0}
+                            onClick={() => void moveQueue(j.id, -1)}
+                            className={"h-11 " + QUEUE_BTN_GREEN}
+                            aria-label="Move up"
+                          >
+                            ▲
+                          </button>
+                          <button
+                            type="button"
+                            data-no-swipe="true"
+                            disabled={!canMove || idx >= soldQueueComputed.length - 1}
+                            onClick={() => void moveQueue(j.id, 1)}
+                            className={"h-11 " + QUEUE_BTN_GREEN}
+                            aria-label="Move down"
+                          >
+                            ▼
+                          </button>
+                        </div>
                       </div>
 
                       {originalDays > 0 && originalDays !== Number(labor) ? (
@@ -4641,6 +4670,7 @@ export default function CalendarPage() {
                       data-no-swipe="true"
                       onClick={() => {
                         setQueueOpen(true);
+                        setChangedWeekends([]);
                       }}
                       className="rounded-2xl border px-4 py-3 text-[13px] font-black border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.14)] hover:bg-[rgba(31,200,120,.20)]"
                       aria-label="Job Queue"
