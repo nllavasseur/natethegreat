@@ -2074,6 +2074,7 @@ export default function QuotesPage() {
     el: () => swipeTrackRef.current,
     width: () => (swipeTrackRef.current?.offsetWidth ?? window.innerWidth) + PAGE_GAP_PX,
     has: (side) => Boolean(pageOn(side)),
+    firmEnds: true,
     // The pages on either side are already there. This only lines them up with
     // the screen, straight on the elements, so nothing has to render first.
     peek: (shown) => {

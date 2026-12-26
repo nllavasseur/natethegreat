@@ -84,6 +84,8 @@ export type SwipeOptions = {
   // Distance between one page and the next.
   width: () => number;
   has: (side: Side) => boolean;
+  // Stay put when there is no page that way, instead of stretching.
+  firmEnds?: boolean;
   // A neighbor is about to be seen. They should already be on the page: building
   // one here makes the swipe wait for it.
   peek?: (side: Peek) => void;
@@ -201,7 +203,7 @@ export function useSwipe(options: SwipeOptions) {
       const side: Side = raw < 0 ? 1 : -1;
       const has = o().has(side);
       show(raw && has ? side : 0);
-      x = has ? raw : raw * 0.25;
+      x = has ? raw : o().firmEnds ? 0 : raw * 0.25;
     };
 
     return {
