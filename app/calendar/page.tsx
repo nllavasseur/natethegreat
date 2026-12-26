@@ -2735,6 +2735,32 @@ export default function CalendarPage() {
     }
   };
 
+  // Only takes off the date. The quote stays in Quotes, as an estimate.
+  const removeEstimateFromCalendar = async (j: DraftEntry) => {
+    const id = String((j as any).id);
+    if (!window.confirm(`Take ${j.customerName || j.title || "this estimate"} off the calendar? The estimate stays in Quotes.`)) return;
+    const before = (readDraftStore() as any)[id] || (drafts || []).find((d) => String((d as any).id) === id) || j;
+    const show = (draft: any) => {
+      try {
+        window.localStorage.setItem("vf_estimate_drafts_v1", JSON.stringify({ ...readDraftStore(), [id]: draft }));
+      } catch {
+        // storage is full; the saved copy still changes
+      }
+      setDrafts((prev) => prev.map((d) => (String((d as any).id) === id ? draft : d)));
+      notifyDraftsChanged();
+    };
+    // An old start date would otherwise put it back on the calendar.
+    const draft = { ...before, id, status: "estimate", scheduledAt: null, startDate: null, installDate: null, updatedAt: Date.now() };
+    show(draft);
+    const saved = await upsertDraft({ id, data: draft });
+    if (!saved.ok) {
+      show(before);
+      setNoteMessage("That didn't save, so the estimate is still on the calendar. Check your signal and try again.");
+      return;
+    }
+    void upsertCanonicalQuote({ id, data: draft });
+  };
+
   // Always six weeks, so every month is the same height.
   const miniCellsFor = (mc: Date) => {
     const ms = startOfMonth(mc);
@@ -3548,7 +3574,8 @@ export default function CalendarPage() {
                       ...(isEstimate
                         ? [
                             { label: "Edit", divider: true, onSelect: () => openEstimateFormForEdit(j) },
-                            { label: "Move", onSelect: () => move("estimate") }
+                            { label: "Move", onSelect: () => move("estimate") },
+                            { label: "Remove from calendar", danger: true, onSelect: () => void removeEstimateFromCalendar(j) }
                           ]
                         : []),
                       ...(jobStatus === "sold" && !(j as any).canonicalJob ? [{ label: "Move", divider: true, onSelect: () => move("job") }] : []),
