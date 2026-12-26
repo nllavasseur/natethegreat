@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import ContractPhotos from "@/components/ContractPhotos";
 import { markCalendarReturn } from "@/lib/calendarPlace";
 import { jobPhotos, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
+import { contractEmailUrl } from "@/lib/contractEmail";
 import { money } from "@/lib/money";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
 import { DEFAULT_WORKSPACE_ID, fetchDraft, resolveWorkspaceId } from "@/lib/draftsStore";
@@ -1952,9 +1953,13 @@ export default function EstimateContractPage() {
       if (!data) return;
       const to = String(data.estimate?.customer?.email || "").trim();
       if (!to) return;
-      const subject = `Vasseur Fencing estimate ${String(data.estimate?.id || "").trim() || ""}`.trim();
-      const body = `Hi ${String(data.estimate?.customer?.name || "").trim() || ""},\n\nAttached is your estimate.\n\nThanks,\nVasseur Fencing`;
-      const url = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      const url = contractEmailUrl({
+        to,
+        customerName: String(data.estimate?.customer?.name || ""),
+        sender: String(data.company?.salespersonName || ""),
+        phone: String(data.company?.phone || "(231) 260-0635"),
+        email: String(data.company?.email || "")
+      });
       window.location.href = url;
     } catch {
       // ignore
