@@ -705,6 +705,7 @@ function intersectsMonth(start: Date, end: Date, monthStart: Date) {
   return start.getTime() < monthEndExclusive.getTime() && end.getTime() >= monthStart.getTime();
 }
 
+const DOUBLE_TAP_MS = 450;
 const REMINDED_KEY = "vf_reminded_day_v1";
 const dayLabel = (iso: string) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : "");
 
@@ -770,6 +771,7 @@ export default function CalendarPage() {
   // The saved quote behind the estimate form, when it came from the list.
   const efSourceRef = React.useRef<any>(null);
   const closeMenu = React.useCallback(() => setMenu(null), []);
+  const lastDayTapRef = React.useRef({ key: "", at: 0 });
   const [holdOpenId, setHoldOpenId] = React.useState<string | null>(null);
   const [holdDraftIso, setHoldDraftIso] = React.useState<string>("");
   const [highlightQueueId, setHighlightQueueId] = React.useState<string | null>(null);
@@ -2941,9 +2943,13 @@ export default function CalendarPage() {
                 onContextMenu={(e) => e.preventDefault()}
                 onClick={() => {
                   if (Date.now() < dragSuppressClickUntilRef.current) return;
-                  // Tapping a day only selects it — details render in the
-                  // card below; the editor opens from that card instead.
+                  // One tap selects the day and shows it in the card below.
+                  // A second quick tap on it opens it.
+                  const last = lastDayTapRef.current;
+                  const isDouble = last.key === dayKey && Date.now() - last.at < DOUBLE_TAP_MS;
+                  lastDayTapRef.current = { key: isDouble ? "" : dayKey, at: Date.now() };
                   setSelected(c.date);
+                  if (isDouble) requestOpenDayPreview();
                 }}
                 className={
                   "select-none rounded-2xl border p-1 text-left h-[clamp(44px,calc((100dvh-320px)/5),96px)] transition " +
