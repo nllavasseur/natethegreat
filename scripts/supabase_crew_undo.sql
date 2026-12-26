@@ -17,6 +17,10 @@ begin
     execute format('drop policy if exists "Signed-in users" on public.%I', t);
     execute format('create policy "Signed-in users" on public.%I for all to authenticated using (true) with check (true)', t);
   end loop;
+  -- Quotes were limited to this workspace.
+  alter policy "Signed-in users" on public.drafts
+    using (workspace_id = 'b0fbbfe6-9ee1-4e1b-bb9a-cb51ef240df7')
+    with check (workspace_id = 'b0fbbfe6-9ee1-4e1b-bb9a-cb51ef240df7');
 end $$;
 
 drop policy if exists "Job photos: see" on storage.objects;
