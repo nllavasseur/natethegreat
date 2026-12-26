@@ -3104,11 +3104,10 @@ export default function CalendarPage() {
   };
 
   // Where the job would land each way, worked out by the calendar's own scheduler.
-  const placements = React.useMemo(() => {
-    if (!placing) return null;
+  const placementsFor = React.useCallback((placing: DraftEntry, day: Date) => {
     const id = String(placing.id);
-    const dayKey = toKey(selected);
-    const weekday = selected.getDay();
+    const dayKey = toKey(day);
+    const weekday = day.getDay();
     const others = draftsPatched.filter((d) => String((d as any).id) !== id);
     const queue = buildSoldQueue({ drafts: others, workdays, today0 });
     const started = (j: (typeof queue)[number]) => j.installDate <= toKey(today0);
@@ -3149,23 +3148,47 @@ export default function CalendarPage() {
     const holdAt = queue.findIndex((j, i) => i >= first && toKey(j.end) >= dayKey);
     const flexible = Array.from({ length: queue.length - first + 1 }, (_, i) => planAt(queue.length - i, false));
     return {
+      // Every spot in the queue, last one first.
+      spots: flexible,
       hold: planAt(holdAt < 0 ? queue.length : holdAt, true),
       flexible: flexible.filter((p) => p.startIso >= dayKey).reduce<(typeof flexible)[number] | null>((best, p) => (best && best.startIso <= p.startIso ? best : p), null) ?? flexible[0]
     };
-  }, [draftsPatched, placing, selected, today0, workdays]);
+  }, [draftsPatched, today0, workdays]);
+  const placements = React.useMemo(() => (placing ? placementsFor(placing, selected) : null), [placementsFor, placing, selected]);
 
-  const placeJob = async (plan: NonNullable<typeof placements>["hold"]) => {
-    if (!placing) return;
-    if (!plan.fits) return setPlaceError("Move any job in the Job Queue up or down once, then try this again.");
-    const id = String(placing.id);
+  const savePlacement = async (draft: DraftEntry, plan: NonNullable<typeof placements>["hold"]) => {
+    const id = String(draft.id);
     localMutationEpochRef.current = Date.now();
     setDrafts((prev) => [...prev.filter((d) => String((d as any).id) !== id), { ...plan.job, updatedAt: Date.now() }]);
-    setPlacing(null);
-    setPicking(null);
     setSelected(new Date(`${plan.startIso}T12:00:00`));
-    const { remote } = await placeInQueue({ id, draft: placing as any, ...plan.change });
+    const { remote } = await placeInQueue({ id, draft: draft as any, ...plan.change });
     localMutationEpochRef.current = Date.now();
     if (!remote.ok) setSaveErrorById((prev) => ({ ...(prev as any), [id]: String(remote.draftReason || remote.canonicalReason || "REMOTE_SAVE_FAILED") }));
+  };
+
+  const placeJob = (plan: NonNullable<typeof placements>["hold"]) => {
+    if (!placing) return;
+    if (!plan.fits) return setPlaceError("Move any job in the Job Queue up or down once, then try this again.");
+    setPlacing(null);
+    setPicking(null);
+    void savePlacement(placing, plan);
+  };
+
+  // Only changes the job's place in the queue: the spot that starts closest to
+  // the day tapped. Nothing is held, so the rest stay back to back.
+  const moveJobToDay = (id: string, dayKey: string) => {
+    const job = soldQueue.find((j) => String(j.id) === id);
+    const draft = draftsPatched.find((d) => String((d as any).id) === id);
+    if (!job || !draft) return;
+    const day = new Date(`${dayKey}T12:00:00`);
+    const away = (p: { startIso: string }) => Math.abs(new Date(`${p.startIso}T12:00:00`).getTime() - day.getTime());
+    const best = placementsFor(draft, day)
+      .spots.filter((p) => p.fits && p.startIso)
+      // As close as another spot but where it already is: they meant the other one.
+      .sort((a, b) => away(a) - away(b) || Number(a.startIso === job.installDate) - Number(b.startIso === job.installDate))[0];
+    if (!best) return;
+    setHighlightQueueId(id);
+    void savePlacement(draft, best);
   };
 
   const dayActions = (day: Date): MenuAction[] => [
@@ -3686,7 +3709,7 @@ export default function CalendarPage() {
                     key={key}
                     type="button"
                     disabled={!plan.startIso}
-                    onClick={() => void placeJob(plan)}
+                    onClick={() => placeJob(plan)}
                     className={"rounded-2xl border px-4 py-3 text-left " + (key === "hold" ? "border-[rgba(31,200,120,.6)] bg-[rgba(31,200,120,.2)]" : "border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.08)]")}
                   >
                     <span className="block text-base font-extrabold">{label}</span>
@@ -4558,11 +4581,7 @@ export default function CalendarPage() {
                                     rescheduleEstimate(t.id, dayKey);
                                     return;
                                   }
-                                  // Queue-managed sold job: hold until that day (same as
-                                  // dropping on an empty day during a drag).
-                                  if (disabled) return;
-                                  setHoldDate(t.id, dayKey);
-                                  setHighlightQueueId(t.id);
+                                  if (!disabled) moveJobToDay(t.id, dayKey);
                                 }}
                                 className={
                                   "relative h-14 rounded-xl border text-[15px] font-black " +

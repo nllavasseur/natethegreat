@@ -240,11 +240,10 @@ export function buildSoldQueue({ drafts, workdays, today0 }: { drafts: DraftEntr
   soldJobs.forEach((d) => {
     const held = heldDays.get(String((d as any).id));
     if (held) {
-      const end = held[held.length - 1];
+      // The jobs behind it don't wait: they fill the open days ahead of it, and
+      // one that doesn't fit goes after.
       scheduledStartById.set(String((d as any).id), toKey(held[0]));
       effectiveSpanById.set(String((d as any).id), held.length);
-      // The jobs behind it still wait for it.
-      lastQueuedEnd = lastQueuedEnd ? maxDate(lastQueuedEnd, end) : end;
       return;
     }
 
