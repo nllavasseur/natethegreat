@@ -14,6 +14,10 @@ const STATUS = {
   denied: { label: "Denied", className: "border-[rgba(255,80,80,.5)] bg-[rgba(255,80,80,.22)]" }
 };
 
+// An iPhone draws date boxes wider than their space, and collapses empty ones,
+// unless its own styling is off.
+const DATE_BOX = "vf-date-box block box-border min-h-[46px] min-w-0 max-w-full appearance-none";
+
 export default function CrewTimeOffPage() {
   const { me, timeOff, refresh, today } = useCrew();
   const [start, setStart] = React.useState("");
@@ -47,7 +51,7 @@ export default function CrewTimeOffPage() {
       <PullToRefresh onRefresh={refresh} />
       <GlassCard className="p-4">
         <form
-          className="grid gap-3"
+          className="grid grid-cols-[minmax(0,1fr)] gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             void run(
@@ -64,14 +68,14 @@ export default function CrewTimeOffPage() {
           }}
         >
           <div className="text-base font-extrabold">Ask for a day off</div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
             <label className="grid min-w-0 gap-1">
               <span className="text-[12px] text-[var(--muted)]">First day</span>
-              <Input type="date" required min={toKey(today)} value={start} onChange={(e) => setStart(e.target.value)} />
+              <Input type="date" className={DATE_BOX} required min={toKey(today)} value={start} onChange={(e) => setStart(e.target.value)} />
             </label>
             <label className="grid min-w-0 gap-1">
               <span className="text-[12px] text-[var(--muted)]">Last day (if more than one)</span>
-              <Input type="date" min={start || toKey(today)} value={end} onChange={(e) => setEnd(e.target.value)} />
+              <Input type="date" className={DATE_BOX} min={start || toKey(today)} value={end} onChange={(e) => setEnd(e.target.value)} />
             </label>
           </div>
           <label className="grid gap-1">

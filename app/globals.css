@@ -127,3 +127,6 @@ input, textarea{ -webkit-user-select: text; user-select: text; }
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+
+/* An iPhone centers the date otherwise. */
+.vf-date-box::-webkit-date-and-time-value{ text-align: left; }
