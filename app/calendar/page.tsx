@@ -14,6 +14,7 @@ import {
   upsertCanonicalQuote
 } from "@/lib/canonicalStore";
 import { startChangePolling } from "@/lib/changePolling";
+import { assignJobColors, readLocalJobColors, syncJobColors } from "@/lib/jobColors";
 import { clearCalendarPlace, readCalendarReturn, saveCalendarPlace } from "@/lib/calendarPlace";
 import { openInMaps } from "@/lib/maps";
 import { useSwipe } from "@/lib/useSwipe";
@@ -39,39 +40,6 @@ const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const ESTIMATE_DOT_COLOR = "hsla(210, 96%, 66%, 0.92)";
 const RESERVED_INSTALL_HUE_MIN = 195;
 const RESERVED_INSTALL_HUE_MAX = 225;
-
-const INSTALL_DOT_PALETTE: string[] = [
-  "hsla(185, 92%, 50%, 0.80)",
-  "hsla(275, 90%, 66%, 0.80)",
-  "hsla(105, 78%, 50%, 0.80)",
-  "hsla(235, 92%, 66%, 0.80)",
-  "hsla(10, 92%, 62%, 0.80)",
-  "hsla(255, 92%, 68%, 0.80)",
-  "hsla(140, 78%, 48%, 0.80)",
-  "hsla(315, 92%, 62%, 0.80)",
-  "hsla(70, 84%, 55%, 0.80)",
-  "hsla(335, 92%, 60%, 0.80)",
-  "hsla(165, 86%, 48%, 0.80)",
-  "hsla(45, 92%, 58%, 0.80)",
-  "hsla(295, 90%, 64%, 0.80)",
-  "hsla(28, 92%, 60%, 0.80)",
-  "hsla(350, 92%, 60%, 0.80)"
-];
-
-function parseHueFromHsla(hsla: string) {
-  const m = String(hsla).match(/hsla\((\s*[-\d.]+)/i);
-  const hue = m ? Number(m[1]) : NaN;
-  return Number.isFinite(hue) ? ((hue % 360) + 360) % 360 : NaN;
-}
-
-function isGreenHue(h: number) {
-  return h >= 70 && h <= 170;
-}
-
-function isWarmHue(h: number) {
-  // red/orange family
-  return h >= 0 && h <= 55;
-}
 
 function hashInt(id: string) {
   let h = 0;
@@ -2813,74 +2781,37 @@ export default function CalendarPage() {
     return parsed;
   }, [blockedDays.set, draftsPatched, isNonWorkingDayForJob, monthStart, nextWorkdayForJob, soldQueue, today0, workdaySequenceForJob]);
 
-  const jobColors = React.useMemo(() => {
-    const map = new Map<string, string>();
-    monthJobs.forEach((j) => {
-      const status = (j as any).status as DraftEntry["status"];
-      map.set(j.id, status === "estimate" ? ESTIMATE_DOT_COLOR : colorForInstallId(j.id));
-    });
-    return map;
-  }, [monthJobs]);
-
-  const installColorMap = React.useMemo(() => {
-    const ordered: string[] = [];
-    const seen = new Set<string>();
-
-    // 1) Preserve sold queue order so adjacent queue items avoid similar hues.
-    soldQueue.forEach((j) => {
-      const id = String(j.id);
-      if (seen.has(id)) return;
-      seen.add(id);
-      ordered.push(id);
-    });
-
-    // 2) Then append other non-estimate jobs in chronological order.
-    const other = monthJobs
-      .filter((j) => {
-        const status = (j as any).status as DraftEntry["status"];
-        if (status === "estimate") return false;
-        const id = String(j.id);
-        return !seen.has(id);
-      })
-      .slice()
-      .sort((a, b) => {
-        const ad = String((a as any).installDate || (a as any).startDate || (a as any).scheduledAt || "");
-        const bd = String((b as any).installDate || (b as any).startDate || (b as any).scheduledAt || "");
-        if (ad !== bd) return ad.localeCompare(bd);
-        return String(a.id).localeCompare(String(b.id));
-      })
-      .map((j) => String(j.id));
-
-    other.forEach((id) => {
-      if (seen.has(id)) return;
-      seen.add(id);
-      ordered.push(id);
-    });
-
-    const out = new Map<string, string>();
-    let paletteCursor = 0;
-    let prevHue: number | null = null;
-    ordered.forEach((id) => {
-      for (let guard = 0; guard < INSTALL_DOT_PALETTE.length; guard++) {
-        const candidate = INSTALL_DOT_PALETTE[paletteCursor % INSTALL_DOT_PALETTE.length];
-        paletteCursor += 1;
-        const h = parseHueFromHsla(candidate);
-        const ok = prevHue == null
-          ? true
-          : (!((isGreenHue(prevHue) && isGreenHue(h)) || (isWarmHue(prevHue) && (isWarmHue(h) || (h >= 20 && h <= 85)))));
-        if (ok) {
-          out.set(id, candidate);
-          prevHue = h;
-          return;
-        }
-      }
-      // Fallback if we somehow couldn't find a good candidate.
-      const fallback = INSTALL_DOT_PALETTE[Math.abs(hashInt(id)) % INSTALL_DOT_PALETTE.length];
-      out.set(id, fallback);
-      prevHue = parseHueFromHsla(fallback);
-    });
-    return out;
-  }, [monthJobs, soldQueue]);
+  const [savedJobColors, setSavedJobColors] = React.useState(readLocalJobColors);
+  // The month comes and goes as you swipe, so only the queue and jobs on screen
+  // count, and a job keeps its color once it has one.
+  const installIds = React.useMemo(
+    () => [
+      ...new Set([...soldQueue, ...monthJobs.filter((j) => (j as any).status !== "estimate")].map((j) => String(j.id)))
+    ],
+    [monthJobs, soldQueue]
+  );
+  const installColorMap = React.useMemo(
+    () => new Map(Object.entries(assignJobColors(savedJobColors, installIds))),
+    [installIds, savedJobColors]
+  );
+  const colorsSyncedRef = React.useRef(false);
+  const uncolored = installIds.filter((id) => !savedJobColors[id]).join(",");
+  React.useEffect(() => {
+    if (!installIds.length || (!uncolored && colorsSyncedRef.current)) return;
+    let cancelled = false;
+    // Waits for the job list to finish loading.
+    const t = window.setTimeout(async () => {
+      const colors = await syncJobColors(installIds).catch(() => null);
+      if (!colors || cancelled) return;
+      colorsSyncedRef.current = true;
+      setSavedJobColors(colors);
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uncolored, installIds.length > 0]);
 
   const soldQueueComputed = React.useMemo(() => {
     return soldQueue.map((j, idx) => {

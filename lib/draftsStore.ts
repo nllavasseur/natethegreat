@@ -29,6 +29,7 @@ type DraftRow = {
 const RESERVED_DRAFT_IDS = new Set([
   "vf_calendar_blockouts_v1",
   "vf_calendar_tasks_v1",
+  "vf_calendar_colors_v1",
   "vf_price_sheet_v1"
 ]);
 
