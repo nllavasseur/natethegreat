@@ -2222,7 +2222,9 @@ export default function QuotesPage() {
                     <div className="flex items-center justify-end gap-2">
                       {stackStatus === "sold" && hasIncompleteTasks ? (
                         <div className="relative" aria-label="Incomplete tasks" title="Incomplete tasks">
-                          <span className="h-3 w-3 rounded-full bg-[rgba(255,80,80,.95)] animate-pulse block" />
+                          {/* Doesn't blink: Safari gives anything moving its own layer, along with the
+                              cards after it, and can cut their right edge short. */}
+                          <span className="h-3 w-3 rounded-full bg-[rgba(255,80,80,.95)] block" />
                         </div>
                       ) : null}
                       {(stackStatus === "estimate" && !hasScheduled) || stackStatus === "pending" ? (
@@ -2893,7 +2895,7 @@ export default function QuotesPage() {
                   className={"grid grid-cols-[minmax(0,1fr)] gap-2 content-start" + (side ? " absolute w-full" : "")}
                   style={
                     side
-                      ? { top: 0, height: "100%", overflow: "clip", [side === 1 ? "left" : "right"]: `calc(100% + ${PAGE_GAP_PX}px)` }
+                      ? { top: 0, height: "100%", overflowX: "visible", overflowY: "clip", [side === 1 ? "left" : "right"]: `calc(100% + ${PAGE_GAP_PX}px)` }
                       : undefined
                   }
                 >
