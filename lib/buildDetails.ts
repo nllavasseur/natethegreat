@@ -23,14 +23,15 @@ export type CrewDesign = {
 export type BuildRow = { label: string; value: string; changed?: boolean };
 
 const TRIMMED = ["wood_picture_framed", "wood_niko", "wood_casto", "wood_am", "wood_picture_framed_4ft", "wood_picture_framed_lattice", "wood_board_on_board_fence"];
+// Always topped with 2x4s, one way or the other.
+const CAPPED = [...TRIMMED, "wood_hog_wire", "wood_shadowbox_top_cap"];
 const PICKETED = [...TRIMMED, "wood_standard", "wood_board_on_board", "wood_scalloped", "wood_shadowbox_pickets", "wood_shadowbox_top_cap"];
 const WITH_HEIGHT = ["wood_standard", "wood_scalloped", "wood_horizontal"];
 
 // Styles the estimate page doesn't set up the way their name says.
 const USUAL_BY_NAME: Record<string, Partial<MaterialsDetails>> = {
-  "2 trim picture framed": { pictureFrameTrimPieces: 2, topCaps: true },
-  "four rail poplar 6x6": { postDim: "6x6" },
-  "hog-wire": { topCaps: true }
+  "2 trim picture framed": { pictureFrameTrimPieces: 2 },
+  "four rail poplar 6x6": { postDim: "6x6" }
 };
 
 const yesNo = (v: unknown) => (v ? "Yes" : "No");
@@ -65,10 +66,20 @@ function woodRows(b: CrewBuild, design: CrewDesign | null): BuildRow[] {
     if (d[three] !== undefined) add("Rails", d[three] ? "3 rail" : "4 rail", changed(three));
     if (d[mesh] !== undefined) add("Wire mesh", yesNo(d[mesh]), changed(mesh));
     if (d[caps] !== undefined || d.postCaps) add("Post caps", yesNo(d[caps] || d.postCaps), changed(caps, "postCaps"));
-    if (d.topCaps) add("Top", "Flat top", changed("topCaps"));
-  } else if (kind !== "wood_wire_mesh" && (d.topCaps !== undefined || d.postCaps !== undefined)) {
-    const cap = d.topCapMaterial ? `, ${d.topCapMaterial.toLowerCase()} 2x4 top cap` : "";
-    add("Top", d.topCaps ? `Flat top${cap}` : d.postCaps ? "Post caps, not flat top" : "Not flat top, no post caps", changed("topCaps", "postCaps") || Boolean(d.topCaps && changed("topCapMaterial")));
+    if (d.topCaps) add("Top caps", "Yes", changed("topCaps"));
+  } else if (CAPPED.includes(kind) && (d.topCaps !== undefined || d.postCaps !== undefined)) {
+    // Without post caps, 2x4x16s run over the posts and cover two panels each.
+    // With them, a 2x4x8 goes between the posts instead.
+    const material = d.postCaps ? d.railMaterial : d.topCaps ? d.topCapMaterial || d.railMaterial : "";
+    add(
+      "Top caps",
+      (d.postCaps ? "2x4x8s" : "2x4x16s") + (material ? `, ${material.toLowerCase()}` : ""),
+      changed("postCaps") || Boolean(d.topCaps && changed("topCapMaterial"))
+    );
+    add("Post caps", yesNo(d.postCaps), changed("postCaps"));
+  } else if (kind !== "wood_wire_mesh") {
+    if (d.topCaps) add("Top caps", kind === "wood_horizontal" || isBuilder ? "Yes" : `2x4x16s${d.topCapMaterial ? `, ${d.topCapMaterial.toLowerCase()}` : ""}`, changed("topCaps"));
+    if (d.postCaps !== undefined) add("Post caps", yesNo(d.postCaps), changed("postCaps"));
   }
 
   if (TRIMMED.includes(kind) && d.pictureFrameTrimPieces) {
