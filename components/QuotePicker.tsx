@@ -201,7 +201,7 @@ export default function QuotePicker({
       <div className="pointer-events-none absolute inset-0 flex p-2" style={{ paddingTop: "calc(env(safe-area-inset-top) + 8px)", paddingBottom: "calc(env(safe-area-inset-bottom) + 8px)" }}>
         <div className="pointer-events-auto mx-auto flex h-full w-full max-w-[520px] flex-col overflow-hidden rounded-3xl border border-[rgba(255,255,255,.16)] bg-[rgb(24,33,27)] p-3">
           <div className="flex items-center justify-between gap-3 px-1">
-            <div className="min-w-0 truncate text-xl font-black">{title}</div>
+            <div className="min-w-0 text-lg font-black leading-tight">{title}</div>
             <button type="button" onClick={onClose} className="min-h-11 shrink-0 rounded-xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.08)] px-4 text-sm font-extrabold">
               Close
             </button>
