@@ -20,6 +20,7 @@ import { assignJobColors, readLocalJobColors, syncJobColors } from "@/lib/jobCol
 import { decideTimeOff, fetchTimeOff, isOffOn, isUpcoming, timeOffDates, type TimeOff } from "@/lib/timeOff";
 import { clearCalendarPlace, readCalendarReturn, saveCalendarPlace } from "@/lib/calendarPlace";
 import { openInMaps } from "@/lib/maps";
+import { DAY_GAP_PX, useDaySwipe } from "@/lib/useDaySwipe";
 import { useSwipe } from "@/lib/useSwipe";
 import { keepAligned, pageScroller } from "@/lib/quotesPlace";
 import {
@@ -105,7 +106,6 @@ type BlockOut = {
 };
 
 // Space between neighboring days in the day editor while swiping.
-const DAY_GAP_PX = 8;
 
 const BLOCKOUTS_REMOTE_ID = "vf_calendar_blockouts_v1";
 
@@ -2960,47 +2960,13 @@ export default function CalendarPage() {
   });
   const moveMonthArea = React.useCallback((el: HTMLDivElement | null) => moveMonthSwipe.area(el), [moveMonthSwipe]);
 
-  const dayTrackRef = React.useRef<HTMLDivElement | null>(null);
-  const dayCardRef = React.useRef<HTMLDivElement | null>(null);
-  const daySwipe = useSwipe({
-    el: () => dayTrackRef.current,
-    width: () => (dayTrackRef.current?.offsetWidth ?? window.innerWidth) + DAY_GAP_PX,
-    has: () => true,
-    // Already built, but out of sight until a swipe; a tablet is wide enough to
-    // show them otherwise.
-    peek: (shown) => {
-      const track = dayTrackRef.current;
-      track?.toggleAttribute("data-swiping", Boolean(shown));
-      if (track && !shown) {
-        track.removeAttribute("data-leaving");
-        delete track.dataset.left;
-      }
-    },
-    // On a tablet the day being left would still be on screen, beside the new
-    // one. It fades as the finger lifts, and stays gone if another swipe follows.
-    onRelease: (side) => {
-      const track = dayTrackRef.current;
-      if (!track || !side) return;
-      track.setAttribute("data-leaving", "");
-      if (track.dataset.left === String(side)) delete track.dataset.left;
-    },
-    commit: (side) => {
-      const track = dayTrackRef.current;
-      if (track) {
-        track.removeAttribute("data-leaving");
-        track.dataset.left = String(-side);
-      }
-      setSelected((prev) => {
-        const d = new Date(prev);
-        d.setDate(d.getDate() + side);
-        return d;
-      });
-    },
-    onCommitted: () => {
-      if (dayCardRef.current) dayCardRef.current.scrollTop = 0;
-    }
-  });
-  const dayArea = React.useCallback((el: HTMLDivElement | null) => daySwipe.area(el), [daySwipe]);
+  const { swipe: daySwipe, trackRef: dayTrackRef, cardRef: dayCardRef, area: dayArea } = useDaySwipe((side) =>
+    setSelected((prev) => {
+      const d = new Date(prev);
+      d.setDate(d.getDate() + side);
+      return d;
+    })
+  );
 
   // Coming back from a job: reopen the same day with that job in the same spot.
   const [placeOnOpen] = React.useState(readCalendarReturn);

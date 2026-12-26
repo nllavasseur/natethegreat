@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import React from "react";
+import { createPortal } from "react-dom";
 import PullToRefresh from "@/components/PullToRefresh";
 import { installDates, useCrew, type Install } from "@/components/crew/CrewShell";
-import { GlassCard } from "@/components/ui";
+import { GlassCard, SecondaryButton } from "@/components/ui";
 import { addDays, toKey } from "@/lib/schedule";
 import { isOffOn } from "@/lib/timeOff";
+import { DAY_GAP_PX, useDaySwipe } from "@/lib/useDaySwipe";
 import { useSwipe } from "@/lib/useSwipe";
 
 const GAP_PX = 8;
@@ -31,7 +33,7 @@ function InstallCard({ job }: { job: Install }) {
 }
 
 export default function CrewSchedulePage() {
-  const { me, installs, installsOn, blocked, today, timeOff, ready, refresh, month, setMonth, day, setDay } = useCrew();
+  const { me, installs, installsOn, blocked, today, timeOff, ready, refresh, month, setMonth, day, setDay, dayOpen, setDayOpen } = useCrew();
   const trackRef = React.useRef<HTMLDivElement | null>(null);
   const swipe = useSwipe({
     el: () => trackRef.current,
@@ -40,6 +42,11 @@ export default function CrewSchedulePage() {
     commit: (side) => setMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() + side, 1))
   });
   const area = React.useCallback((el: HTMLDivElement | null) => swipe.area(el), [swipe]);
+  const { swipe: daySwipe, trackRef: dayTrackRef, cardRef: dayCardRef, area: dayArea } = useDaySwipe((side) => {
+    const next = addDays(day, side);
+    setDay(next);
+    setMonth(new Date(next.getFullYear(), next.getMonth(), 1));
+  });
   // An employee only gets their own; the office preview has everyone's.
   const offLabel = (key: string) => {
     const names = (timeOff ?? []).filter((t) => isOffOn(t, key)).map((t) => t.name);
@@ -66,7 +73,10 @@ export default function CrewSchedulePage() {
                 type="button"
                 aria-label={[longDay(d), ...jobs.map((j) => j.name), isBlocked ? "Blocked" : "", offLabel(key)].filter(Boolean).join(", ")}
                 aria-pressed={key === toKey(day)}
-                onClick={() => setDay(d)}
+                onClick={() => {
+                  setDay(d);
+                  setDayOpen(true);
+                }}
                 className={
                   "flex h-14 flex-col items-stretch rounded-xl border p-1 text-left " +
                   (isBlocked ? "border-[rgba(255,80,80,.55)] bg-[rgba(180,20,20,.36)] " : "border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.2)] ") +
@@ -87,9 +97,23 @@ export default function CrewSchedulePage() {
     );
   };
 
-  const dayKey = toKey(day);
-  const dayJobs = installsOn(dayKey);
-  const later = installs.filter((j) => j.last >= toKey(today) && !dayJobs.includes(j));
+  const renderDay = (d: Date) => {
+    const key = toKey(d);
+    const jobs = installsOn(key);
+    return (
+      <>
+        <div className="text-xl font-black tracking-tight">{longDay(d)}</div>
+        {blocked.has(key) ? <div className="mt-1 text-sm font-extrabold text-[rgb(255,150,150)]">Blocked</div> : null}
+        {offLabel(key) ? <div className="mt-1 text-sm font-extrabold text-[rgb(255,214,10)]">{offLabel(key)}</div> : null}
+        <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2">
+          {jobs.map((j) => <InstallCard key={j.id} job={j} />)}
+          {jobs.length ? null : <div className="text-sm text-[var(--muted)]">{ready ? "No installs this day." : "Loading…"}</div>}
+        </div>
+      </>
+    );
+  };
+
+  const upcoming = installs.filter((j) => j.last >= toKey(today));
 
   return (
     <div className="space-y-4">
@@ -119,23 +143,66 @@ export default function CrewSchedulePage() {
         </div>
       </div>
 
-      <GlassCard className="p-3">
-        <div className="text-base font-extrabold">{longDay(day)}</div>
-        {blocked.has(dayKey) ? <div className="mt-1 text-sm font-extrabold text-[rgb(255,150,150)]">Blocked</div> : null}
-        {offLabel(dayKey) ? <div className="mt-1 text-sm font-extrabold text-[rgb(255,214,10)]">{offLabel(dayKey)}</div> : null}
-        <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2">
-          {dayJobs.map((j) => <InstallCard key={j.id} job={j} />)}
-          {dayJobs.length ? null : <div className="text-sm text-[var(--muted)]">{ready ? "No installs this day." : "Loading…"}</div>}
-        </div>
-      </GlassCard>
-
-      {later.length ? (
+      {upcoming.length ? (
         <GlassCard className="p-3">
-          <div className="text-base font-extrabold">Other installs</div>
+          <div className="text-base font-extrabold">Coming up</div>
           <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2">
-            {later.map((j) => <InstallCard key={j.id} job={j} />)}
+            {upcoming.map((j) => <InstallCard key={j.id} job={j} />)}
           </div>
         </GlassCard>
+      ) : null}
+
+      {dayOpen ? createPortal(
+        <div
+          className="vf-sharp fixed inset-0 z-[70] grid place-items-center overflow-x-clip p-3"
+          role="dialog"
+          aria-modal="true"
+          aria-label={longDay(day)}
+          ref={dayArea}
+          // On the whole screen, not just the card: a fast swipe can start where
+          // the card hasn't slid in yet.
+          onPointerDown={(e) => daySwipe.down(e)}
+          onPointerMove={(e) => daySwipe.move(e)}
+          onPointerUp={(e) => daySwipe.end(e)}
+          onPointerCancel={(e) => daySwipe.end(e, true)}
+          style={{ touchAction: "pan-y" }}
+        >
+          <div
+            className="absolute inset-0 bg-black/50"
+            // A tap closes, but not one that lands in the middle of fast swiping.
+            onClick={() => !daySwipe.justSwiped(700) && setDayOpen(false)}
+          />
+          <div
+            ref={dayTrackRef}
+            className="vf-swipe-track vf-day-track relative w-full max-w-[520px] select-none"
+            onClickCapture={(e) => {
+              if (!daySwipe.justSwiped()) return;
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            style={{ willChange: "transform", WebkitTouchCallout: "none" }}
+          >
+            {[-1, 0, 1].map((side) => {
+              const d = addDays(day, side);
+              return (
+                <div
+                  key={toKey(d)}
+                  ref={side ? undefined : dayCardRef}
+                  data-side={side}
+                  inert={side !== 0}
+                  className={"flex max-h-[80dvh] min-h-[45dvh] flex-col overflow-y-auto overflow-x-hidden overscroll-contain rounded-xl border border-[rgba(255,255,255,.2)] p-4 pb-0 shadow-glass" + (side ? " absolute top-1/2 w-full -translate-y-1/2" : "")}
+                  style={side ? { [side === 1 ? "left" : "right"]: `calc(100% + ${DAY_GAP_PX}px)` } : undefined}
+                >
+                  {renderDay(d)}
+                  <div className="sticky bottom-0 mt-auto bg-[rgb(24,33,27)] py-3">
+                    <SecondaryButton onClick={() => setDayOpen(false)}>Close</SecondaryButton>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>,
+        document.body
       ) : null}
     </div>
   );

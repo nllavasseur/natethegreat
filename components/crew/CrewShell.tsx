@@ -33,11 +33,13 @@ type Crew = {
   savedAt: number | null;
   ready: boolean;
   refresh: () => Promise<void>;
-  // The month and day being looked at, kept while a job is open.
+  // What was being looked at, so coming back from a job returns to it.
   month: Date;
   setMonth: React.Dispatch<React.SetStateAction<Date>>;
   day: Date;
   setDay: (d: Date) => void;
+  dayOpen: boolean;
+  setDayOpen: (open: boolean) => void;
 };
 
 const CrewContext = React.createContext<Crew | null>(null);
@@ -93,6 +95,7 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
   const [today, setToday] = React.useState(() => startOfDay(new Date()));
   const [month, setMonth] = React.useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
   const [day, setDay] = React.useState(today);
+  const [dayOpen, setDayOpen] = React.useState(false);
 
   React.useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
@@ -169,7 +172,7 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
       );
     return (
       <CrewContext.Provider
-        value={{ me, installs, installsOn, blocked, today, timeOff, savedAt, ready: Boolean(calendar), refresh, month, setMonth, day, setDay }}
+        value={{ me, installs, installsOn, blocked, today, timeOff, savedAt, ready: Boolean(calendar), refresh, month, setMonth, day, setDay, dayOpen, setDayOpen }}
       >
         {savedAt ? (
           <div role="status" className="mb-3 rounded-xl border border-[rgba(255,214,10,.45)] bg-[rgba(60,50,10,.6)] px-3 py-2 text-[12px] font-extrabold">
