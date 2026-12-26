@@ -1,5 +1,5 @@
 import type { CrewBuild, CrewDesign } from "@/lib/buildDetails";
-import { forgetMe } from "@/lib/staff";
+import { forgetMe, isNotSetUp } from "@/lib/staff";
 import type { DraftEntry } from "@/lib/schedule";
 import type { JobColors } from "@/lib/jobColors";
 import { supabase } from "@/lib/supabaseClient";
@@ -86,6 +86,18 @@ export async function fetchCrewJob(id: string) {
     write(JOBS_KEY, [lite, ...(read<CrewJob[]>(JOBS_KEY) ?? []).filter((j) => j.id !== id)].slice(0, MAX_SAVED_JOBS));
   }
   return res;
+}
+
+// Changes whenever the job is saved, and is tiny, so it can be asked for often.
+// Null when it couldn't be read; undefined before the database has it.
+export async function fetchCrewJobStamp(id: string): Promise<string | null | undefined> {
+  try {
+    const { data, error } = await supabase.rpc("vf_crew_job_stamp", { p_job: id });
+    if (isNotSetUp(error)) return undefined;
+    return error ? null : String(data ?? "gone");
+  } catch {
+    return null;
+  }
 }
 
 const CONTACT_FRESH_MS = 5 * 60_000;

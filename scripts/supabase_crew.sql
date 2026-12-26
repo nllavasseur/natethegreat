@@ -329,6 +329,17 @@ create table if not exists public.vf_install_photos (
 );
 create index if not exists vf_install_photos_job_idx on public.vf_install_photos (workspace_id, job_id, created_at);
 
+-- Changes whenever the job or its install photos do, so an open job knows to reload.
+create or replace function public.vf_crew_job_stamp(p_job text)
+returns text language sql stable security definer set search_path = '' as $$
+  select concat_ws('|', d.updated_at, q.updated_at, q.status,
+    (select count(*) || ' ' || max(p.created_at) from public.vf_install_photos p where p.workspace_id = q.workspace_id and p.job_id = q.id))
+  from public.vf_quotes q
+  join public.drafts d on d.workspace_id = q.workspace_id and d.draft_id = q.id
+  where q.id = p_job and q.id in (select public.vf_install_job_ids())
+    and q.workspace_id = (select s.workspace_id from public.vf_staff s where s.user_id = auth.uid() and s.active);
+$$;
+
 -- Employees can add to jobs they can see; the office can add to any.
 create or replace function public.vf_can_add_install_photo(p_job text)
 returns boolean language sql stable security definer set search_path = '' as $$
@@ -522,7 +533,7 @@ begin
     select p.oid::regprocedure as sig, p.proname as name from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.proname in (
       'vf_is_office', 'vf_is_crew', 'vf_me', 'vf_num', 'vf_list', 'vf_install_job_ids', 'vf_install_jobs', 'vf_can_see_install_job',
-      'vf_style_names', 'vf_crew_calendar', 'vf_crew_job', 'vf_can_add_install_photo', 'vf_stamp_install_photo',
+      'vf_style_names', 'vf_crew_calendar', 'vf_crew_job', 'vf_crew_job_stamp', 'vf_can_add_install_photo', 'vf_stamp_install_photo',
       'vf_crew_can_open_photo', 'vf_stamp_time_off', 'vf_decide_time_off', 'vf_add_crew', 'vf_set_crew_active')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);

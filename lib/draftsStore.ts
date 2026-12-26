@@ -1,6 +1,7 @@
 import { combinePreInstall, hasPreInstall } from "./preInstallPhotos";
 import { upcomingScheduledFilter } from "@/lib/quotesRange";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
+import { clearUnsent, isUnsent, markUnsent } from "@/lib/unsentEstimates";
 
 export const LEGACY_WORKSPACE_ID = "b0fbbfe6-9ee1-4e1b-bb9a-cb51ef240df7";
 export const DEFAULT_WORKSPACE_ID = process.env.NEXT_PUBLIC_WORKSPACE_ID || LEGACY_WORKSPACE_ID;
@@ -98,6 +99,22 @@ const GUARDED_DRAFT_FIELDS = [
   "jobTasks"
 ];
 
+// What the estimate itself says. Only saving the estimate may change these: a
+// queue move, status change or task sends that device's whole copy of the job,
+// which can be older than what someone else just saved.
+const ESTIMATE_FIELDS = [
+  "items", "takeoffMaterials", "takeoffManualItems", "takeoffPerPanelAddons", "takeoffUnitPriceOverrides", "takeoffQtyOverrides",
+  "materialUnitPrices", "totals", "segments", "comboCards", "activeComboCardId", "selectedFenceType", "selectedStyle", "materialsDetails",
+  "extraPosts", "fenceBuilder", "notes", "parties", "splitWithNeighborsEnabled", "tenPercentDiscountEnabled", "laborManualDays",
+  "laborManualCost", "gradingPrice", "treeRemovalPrice", "stumpGrindingPrice", "toughDigEnabled", "gradeEnabled", "doubleGateCount",
+  "referenceLength", "contract", "estimateSavedAt"
+];
+// The calendar can edit these too, but only on an estimate.
+const CONTACT_FIELDS = ["title", "customerName", "projectAddress", "phoneNumber", "email"];
+// Set from the calendar, so a late estimate must not put them back.
+const SCHEDULE_FIELDS = ["calendarHidden", "queueRank", "holdDate", "allowSaturday", "allowSunday", "queueLocked", "queueLockedAt", "laborDays", "originalLaborDays", "scheduledAt", "estimateAssignee", "startDate", "installDate"];
+const PHOTO_FIELDS = ["projectPhotoUrl", "projectPhotoDataUrl", "projectPhotoPath", "projectPhotoInk"];
+
 function isBlankField(v: any) {
   return v == null || v === "" || (Array.isArray(v) && v.length === 0);
 }
@@ -154,13 +171,17 @@ export async function fetchJobStatuses(ids: string[]) {
   }
 }
 
-export async function upsertDraft(params: { id: string; data: any; workspaceId?: string; statusChange?: boolean }) {
+export async function upsertDraft(params: { id: string; data: any; workspaceId?: string; statusChange?: boolean; fromEstimate?: boolean; retry?: boolean }) {
   if (!supabaseConfigured) return { ok: false as const, reason: "supabase_not_configured" as const };
+  // An estimate saved here that hasn't gone out yet goes along with whatever is sent next.
+  let fromEstimate = Boolean(params.fromEstimate) || isUnsent(params.id);
+  // Until this lands, so closing the app partway through doesn't lose track of it.
+  if (params.fromEstimate) markUnsent(params.id);
   const workspaceId = resolveWorkspaceId(params.workspaceId);
 
   try {
     const incoming = params.data;
-    const allowDestructiveUpdate = Boolean((incoming as any)?._allowDestructiveUpdate);
+    let allowDestructiveUpdate = Boolean((incoming as any)?._allowDestructiveUpdate) || fromEstimate;
     const incomingClean = (() => {
       try {
         if (!incoming || typeof incoming !== "object") return incoming;
@@ -185,8 +206,18 @@ export async function upsertDraft(params: { id: string; data: any; workspaceId?:
           .eq("draft_id", params.id)
           .maybeSingle();
 
+        // Without the saved copy there's no telling whether this one is older.
+        if ((existing as any)?.error && !fromEstimate) return { ok: false as const, reason: "error" as const, error: (existing as any).error };
+
         if ((existing as any)?.data) {
           const remoteDraft = (existing as any).data.draft ?? null;
+          const isLateEstimate = fromEstimate && (params.retry || !params.fromEstimate);
+          if (isLateEstimate && (Number(remoteDraft?.estimateSavedAt) || 0) > (Number(incomingClean?.estimateSavedAt) || 0)) {
+            // Someone saved the estimate again since; theirs is the one to keep.
+            if (params.retry) return { ok: false as const, reason: "stale_write" as const };
+            fromEstimate = false;
+            allowDestructiveUpdate = false;
+          }
           const remoteUpdatedAtMs = (() => {
             const raw = String((existing as any).data.updated_at ?? "");
             const ms = raw ? Date.parse(raw) : NaN;
@@ -226,6 +257,17 @@ export async function upsertDraft(params: { id: string; data: any; workspaceId?:
                   if (isBlankField(merged[f]) && !isBlankField((remoteDraft as any)[f])) merged[f] = (remoteDraft as any)[f];
                 }
               }
+              if (!fromEstimate) {
+                const kept = incomingClean.status === "estimate" ? ESTIMATE_FIELDS : [...ESTIMATE_FIELDS, ...CONTACT_FIELDS];
+                // Blank counts too once the estimate was saved with a time: it was cleared.
+                const all = Boolean((remoteDraft as any).estimateSavedAt);
+                for (const f of kept) if (all ? f in (remoteDraft as any) : !isBlankField((remoteDraft as any)[f])) merged[f] = (remoteDraft as any)[f];
+                if ("projectPhotoUrl" in (remoteDraft as any)) for (const f of PHOTO_FIELDS) merged[f] = (remoteDraft as any)[f];
+              }
+              if (params.retry) {
+                for (const f of SCHEDULE_FIELDS) merged[f] = (remoteDraft as any)[f];
+                if (["sold", "complete", "void"].includes((remoteDraft as any).status)) merged.status = (remoteDraft as any).status;
+              }
               // Even a full save only knows about the photos that device had.
               if (hasPreInstall(remoteDraft)) Object.assign(merged, combinePreInstall(incomingClean, remoteDraft));
               nextDraft = merged;
@@ -252,8 +294,14 @@ export async function upsertDraft(params: { id: string; data: any; workspaceId?:
       draft: nextDraft
     };
 
-    const { error } = await supabase.from("drafts").upsert(payload, { onConflict: "workspace_id,draft_id" });
+    const write = (row: DraftRow) => supabase.from("drafts").upsert(row, { onConflict: "workspace_id,draft_id" });
+    let { error } = await write(payload);
+    // The database refuses a save that empties something unless told it's meant,
+    // and takes the flag back off. Only sent when it asks, so it's never kept.
+    if (error && fromEstimate && /Destructive drafts update/i.test(error.message))
+      ({ error } = await write({ ...payload, draft: { ...nextDraft, _allowDestructiveUpdate: true } }));
     if (error) throw error;
+    if (fromEstimate) clearUnsent(params.id);
     return { ok: true as const };
   } catch (e) {
     return { ok: false as const, reason: "error" as const, error: e };

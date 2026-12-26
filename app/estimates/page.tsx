@@ -4486,6 +4486,7 @@ function EstimatesPageInner() {
     return {
       id,
       createdAt,
+      estimateSavedAt: Date.now(),
       title: String(estimateName || "").trim() || undefined,
       customerName,
       projectAddress,
@@ -4562,7 +4563,7 @@ function EstimatesPageInner() {
     setSaveNotice(null);
     try {
       let localWriteOk = false;
-      if (preInstallPendingCount > 0 || preInstallPhotos.some((p) => !String((p as any)?.src || "").trim())) {
+      if (photoWorking || preInstallPendingCount > 0 || preInstallPhotos.some((p) => !String((p as any)?.src || "").trim())) {
         setSaveError("Photos are still processing. Please wait a moment and try saving again.");
         return;
       }
@@ -4656,7 +4657,7 @@ function EstimatesPageInner() {
       setDraftId(id);
 
       try {
-        const res = await upsertDraft({ id, data: { ...(store[id] as any), _allowDestructiveUpdate: true } });
+        const res = await upsertDraft({ id, data: { ...(store[id] as any), _allowDestructiveUpdate: true }, fromEstimate: true });
         if (!res.ok && !localWriteOk) {
           setSaveError(res.reason === "supabase_not_configured" ? "Failed to save: Remote saving is not configured." : "Failed to save.");
         }
@@ -4688,7 +4689,7 @@ function EstimatesPageInner() {
     setSaveNotice(null);
     try {
       let localWriteOk = false;
-      if (preInstallPendingCount > 0 || preInstallPhotos.some((p) => !String((p as any)?.src || "").trim())) {
+      if (photoWorking || preInstallPendingCount > 0 || preInstallPhotos.some((p) => !String((p as any)?.src || "").trim())) {
         setSaveError("Photos are still processing. Please wait a moment and try saving again.");
         return;
       }
@@ -4784,7 +4785,7 @@ function EstimatesPageInner() {
       setDraftId(id);
 
       try {
-        const res = await upsertDraft({ id, data: { ...(store[id] as any), _allowDestructiveUpdate: true } });
+        const res = await upsertDraft({ id, data: { ...(store[id] as any), _allowDestructiveUpdate: true }, fromEstimate: true });
         if (!res.ok && !localWriteOk) {
           setSaveError(res.reason === "supabase_not_configured" ? "Failed to save: Remote saving is not configured." : "Failed to save.");
         }
@@ -5509,13 +5510,17 @@ function EstimatesPageInner() {
 
   const [drawSource, setDrawSource] = useState<{ photo: File | string; ink: PhotoInk | null; justAdded: boolean; preInstall?: number } | null>(null);
   const latestProjectPhotoRef = useRef<File | null>(null);
+  // A new photo or drawing isn't in the estimate until this is done.
+  const [photoWorking, setPhotoWorking] = useState(false);
   const projectPhotoUrlRef = useRef<string | null>(null);
   useEffect(() => {
     projectPhotoUrlRef.current = projectPhotoUrl;
   }, [projectPhotoUrl]);
 
   useEffect(() => {
-    if (!projectPhoto) latestProjectPhotoRef.current = null;
+    if (projectPhoto) return;
+    latestProjectPhotoRef.current = null;
+    setPhotoWorking(false);
   }, [projectPhoto]);
 
   function openProjectPhoto() {
@@ -5529,11 +5534,14 @@ function EstimatesPageInner() {
     setProjectPhoto(file);
     setProjectPhotoInk(null);
     const originalFile = drawn?.original instanceof File ? drawn.original : undefined;
+    setPhotoWorking(true);
     const [data, original] = await Promise.all([
       photoForStorage(file),
       originalFile ? photoForStorage(originalFile) : (drawn?.original as string | undefined)
     ]);
-    if (!data || latestProjectPhotoRef.current !== file) return;
+    if (latestProjectPhotoRef.current !== file) return;
+    setPhotoWorking(false);
+    if (!data) return;
     setProjectPhotoDataUrl(data);
     setProjectPhotoUrl(data);
     setProjectPhotoPath(null);

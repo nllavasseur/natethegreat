@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import UnsentEstimates from "@/components/UnsentEstimates";
 import { fetchLiveVersion, isOutdated } from "@/lib/appVersion";
 import { reloadSafely, SIGN_IN_NOT_SAVED_EVENT } from "@/lib/supabaseClient";
 
@@ -86,6 +87,7 @@ export default function TopBar() {
           </div>
         </div>
       </div>
+      <UnsentEstimates />
       {signInNotSaved ? (
         <button
           type="button"

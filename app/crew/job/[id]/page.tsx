@@ -4,13 +4,17 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import React from "react";
 import ContractPhotos from "@/components/ContractPhotos";
+import PullToRefresh from "@/components/PullToRefresh";
 import ContactButtons from "@/components/crew/ContactButtons";
 import { installDates, useCrew } from "@/components/crew/CrewShell";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { buildRows } from "@/lib/buildDetails";
-import { fetchCrewJob, readSavedCrewJob, type CrewJob } from "@/lib/crewStore";
+import { fetchCrewJob, fetchCrewJobStamp, readSavedCrewJob, type CrewJob } from "@/lib/crewStore";
 import { addInstallPhoto, fetchInstallPhotos, installPhotoCaption, removeInstallPhoto, type InstallPhoto } from "@/lib/installPhotos";
 import { withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
+
+const CHECK_MS = 5_000;
+const SLOW_CHECK_MS = 60_000;
 
 const GATES = { none: "", walk: "Walk gate", double: "Double gate" };
 
@@ -57,19 +61,48 @@ export default function CrewJobPage() {
   const fileRef = React.useRef<HTMLInputElement | null>(null);
   const jobId = decodeURIComponent(id);
 
-  React.useEffect(() => {
-    let cancelled = false;
-    void fetchCrewJob(jobId).then((res) => {
-      if (cancelled) return;
-      if (!res.ok) return setState(res.notAllowed ? "gone" : "offline");
-      setJob(res.data);
-      setState(res.data ? "ok" : "gone");
-    });
-    void fetchInstallPhotos(jobId).then((list) => !cancelled && list && setInstallPhotos(list));
-    return () => {
-      cancelled = true;
-    };
+  const load = React.useCallback(async () => {
+    await Promise.all([
+      fetchCrewJob(jobId).then((res) => {
+        if (!res.ok) return setState(res.notAllowed ? "gone" : "offline");
+        setJob(res.data);
+        setState(res.data ? "ok" : "gone");
+      }),
+      fetchInstallPhotos(jobId).then((list) => list && setInstallPhotos(list))
+    ]);
   }, [jobId]);
+
+  // Keeps up with changes the office makes while the job is open.
+  React.useEffect(() => {
+    let stopped = false;
+    let checking = false;
+    let last: string | null | undefined = null;
+    let loadedAt = 0;
+    const check = async () => {
+      if (checking || document.visibilityState !== "visible") return;
+      checking = true;
+      const stamp = await fetchCrewJobStamp(jobId);
+      const changed = stamp === undefined ? Date.now() - loadedAt > SLOW_CHECK_MS : stamp !== null && stamp !== last;
+      if (!stopped && (changed || !loadedAt)) {
+        last = stamp;
+        loadedAt = Date.now();
+        await load();
+      }
+      checking = false;
+    };
+    const onCheck = () => void check();
+    const first = window.setTimeout(onCheck, 0);
+    const poll = window.setInterval(onCheck, CHECK_MS);
+    document.addEventListener("visibilitychange", onCheck);
+    window.addEventListener("online", onCheck);
+    return () => {
+      stopped = true;
+      window.clearTimeout(first);
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", onCheck);
+      window.removeEventListener("online", onCheck);
+    };
+  }, [jobId, load]);
 
   React.useEffect(() => {
     if (!job) return;
@@ -144,6 +177,7 @@ export default function CrewJobPage() {
 
   return (
     <div className="space-y-4">
+      <PullToRefresh onRefresh={load} />
       {back}
       {state === "offline" ? (
         <div role="status" className="rounded-xl border border-[rgba(255,214,10,.45)] bg-[rgba(60,50,10,.6)] px-3 py-2 text-[12px] font-extrabold">
