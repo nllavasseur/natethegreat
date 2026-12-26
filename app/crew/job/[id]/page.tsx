@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import React from "react";
 import ContractPhotos from "@/components/ContractPhotos";
+import { NoteForm, NoteMessage } from "@/components/CrewNotes";
 import PullToRefresh from "@/components/PullToRefresh";
 import ContactButtons from "@/components/crew/ContactButtons";
 import { installDates, useCrew } from "@/components/crew/CrewShell";
@@ -58,6 +59,9 @@ export default function CrewJobPage() {
   const [failed, setFailed] = React.useState<File[]>([]);
   const [removing, setRemoving] = React.useState("");
   const [removeError, setRemoveError] = React.useState("");
+  const [writing, setWriting] = React.useState(false);
+  const [noteMessage, setNoteMessage] = React.useState("");
+  const clearNoteMessage = React.useCallback(() => setNoteMessage(""), []);
   const fileRef = React.useRef<HTMLInputElement | null>(null);
   const jobId = decodeURIComponent(id);
 
@@ -192,6 +196,20 @@ export default function CrewJobPage() {
       </div>
 
       <ContactButtons name={job.customerName || ""} phone={job.phoneNumber || ""} address={job.projectAddress || ""} />
+      {canAdd ? <PrimaryButton className="min-h-11 w-full" onClick={() => setWriting(true)}>Note to the office about this job</PrimaryButton> : null}
+      {writing ? (
+        <NoteForm
+          title="Note to the office"
+          job={{ id: jobId, name: job.customerName || job.title || "this job" }}
+          targets={[{ audience: "office", label: "Office", help: "The office gets a notification." }]}
+          onClose={() => setWriting(false)}
+          onPosted={(text) => {
+            setWriting(false);
+            setNoteMessage(text);
+          }}
+        />
+      ) : null}
+      {noteMessage ? <NoteMessage text={noteMessage} onClose={clearNoteMessage} /> : null}
 
       <GlassCard className="grid gap-3 p-4">
         {([["Address", job.projectAddress], ["Phone", job.phoneNumber], ["Email", job.email]] as const).map(([label, value]) =>

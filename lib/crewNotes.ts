@@ -5,12 +5,20 @@ import { fetchStaff } from "@/lib/staff";
 // matching private key is only in Vercel, as VAPID_PRIVATE_KEY.
 export const PUSH_PUBLIC_KEY = "BImSpO416ND6rnst5C8oFKOfpN9wljbxWWPbRgrAAaLHT1osfpAlZEAAVsj9mw1RgR680JY6IAAb8rpSrxlu6LI";
 
+export type Audience = "crew" | "office";
 export type CrewNote = {
   id: string;
+  audience: Audience;
   // Null for a general note.
   day: string | null;
   body: string;
+  posted_by: string;
   posted_by_name: string;
+  job_id: string | null;
+  job_name: string | null;
+  // Only notes to the office get finished.
+  done_by_name: string | null;
+  done_at: string | null;
   created_at: string;
 };
 export type NoteRead = { note_id: string; user_id: string; name: string; read_at: string };
@@ -23,7 +31,7 @@ export async function fetchCrewNotes(): Promise<{ notes: CrewNote[]; reads: Note
   if (!supabaseConfigured) return null;
   try {
     const [notes, reads] = await Promise.all([
-      supabase.from("vf_crew_notes").select("id,day,body,posted_by_name,created_at").order("created_at", { ascending: false }).limit(300),
+      supabase.from("vf_crew_notes").select("id,audience,day,body,posted_by,posted_by_name,job_id,job_name,done_by_name,done_at,created_at").order("created_at", { ascending: false }).limit(300),
       supabase.from("vf_crew_note_reads").select("note_id,user_id,name,read_at").order("read_at", { ascending: false }).limit(1000)
     ]);
     if (notes.error || reads.error) return null;
@@ -33,19 +41,32 @@ export async function fetchCrewNotes(): Promise<{ notes: CrewNote[]; reads: Note
   }
 }
 
-export async function fetchActiveCrew() {
+export type Person = { id: string; name: string; role: Audience };
+
+export async function fetchPeople(): Promise<Person[] | null> {
   try {
-    return (await fetchStaff()).filter((s) => s.role === "crew" && s.active).map((s) => ({ id: s.user_id, name: s.name }));
+    return (await fetchStaff()).filter((s) => s.active).map((s) => ({ id: s.user_id, name: s.name, role: s.role }));
   } catch {
     return null;
   }
 }
 
-export async function postCrewNote(body: string, day: string | null) {
-  const { data, error } = await supabase.from("vf_crew_notes").insert({ body: body.trim(), day }).select("id").single();
+export type NewNote = { audience: Audience; body: string; day?: string | null; jobId?: string | null };
+
+export async function postCrewNote({ audience, body, day = null, jobId = null }: NewNote) {
+  const { data, error } = await supabase.from("vf_crew_notes").insert({ audience, body: body.trim(), day, job_id: jobId }).select("id").single();
   if (error) throw error;
   return String(data.id);
 }
+
+export async function finishNote(id: string, done: boolean) {
+  const { error } = await supabase.rpc("vf_finish_note", { p_note: id, p_done: done });
+  if (error) throw error;
+}
+
+// Lets the calendar and the pop-up keep each other current.
+export const NOTES_CHANGED = "vf-notes-changed";
+export const notesChanged = () => window.dispatchEvent(new Event(NOTES_CHANGED));
 
 export async function deleteCrewNote(id: string) {
   const { error } = await supabase.from("vf_crew_notes").delete().eq("id", id);
@@ -54,7 +75,7 @@ export async function deleteCrewNote(id: string) {
 
 export type SendResult = { ok: boolean; reason?: string; phones?: number };
 
-// Sends a note to the crew's phones. The note is already saved either way.
+// Sends a note to the phones of everyone it's for. The note is already saved either way.
 export async function notifyCrew(noteId: string): Promise<SendResult> {
   try {
     const { data } = await supabase.auth.getSession();

@@ -15,12 +15,10 @@ function keyBytes(key: string) {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
-// Tells the office where to reach this phone. Run on every open, since a phone
+// Saves where to reach this phone. Run on every open, since a phone
 // can be given a new address.
-export async function connectPush() {
-  await navigator.serviceWorker.register("/crew-sw.js", { scope: "/crew" });
-  const reg = await navigator.serviceWorker.getRegistration("/crew");
-  if (!reg) throw new Error("no_worker");
+export async function connectPush(scope: "/" | "/crew") {
+  const reg = await navigator.serviceWorker.register("/notes-sw.js", { scope });
   // A new worker can't subscribe until it has started.
   for (let i = 0; !reg.active && i < 50; i++) await new Promise((r) => setTimeout(r, 100));
   const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(PUSH_PUBLIC_KEY) }));

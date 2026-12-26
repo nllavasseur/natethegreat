@@ -4,11 +4,11 @@ import clsx from "clsx";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import React from "react";
-import NotePopup from "@/components/crew/NotePopup";
+import NotePopup from "@/components/NotePopup";
 import { IconCalendar, IconDoc, IconQuote } from "@/components/icons";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { clearCrewData, fetchCrewCalendar, readSavedCrewCalendar, type CrewCalendar } from "@/lib/crewStore";
-import { fetchCrewNotes, forgetPendingReads, markRead, pendingReads, sendReads, type CrewNote } from "@/lib/crewNotes";
+import { fetchCrewNotes, forgetPendingReads, markRead, NOTES_CHANGED, pendingReads, sendReads, type CrewNote, type NoteRead } from "@/lib/crewNotes";
 import { assignJobColors } from "@/lib/jobColors";
 import { buildMonthJobs, buildSoldQueue, createWorkdays, addDays, startOfDay, toKey } from "@/lib/schedule";
 import { fetchMe, readSavedMe, type Me } from "@/lib/staff";
@@ -33,6 +33,8 @@ type Crew = {
   today: Date;
   timeOff: TimeOff[] | null;
   notes: CrewNote[] | null;
+  // Theirs, and the office's reads of what they sent.
+  reads: NoteRead[];
   // When the schedule shown was saved, if it isn't fresh.
   savedAt: number | null;
   ready: boolean;
@@ -99,6 +101,7 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
   const [savedAt, setSavedAt] = React.useState<number | null>(null);
   const [timeOff, setTimeOff] = React.useState<TimeOff[] | null>(null);
   const [notes, setNotes] = React.useState<CrewNote[] | null>(null);
+  const [reads, setReads] = React.useState<NoteRead[]>([]);
   const [readIds, setReadIds] = React.useState<Set<string>>(new Set());
   const [today, setToday] = React.useState(() => startOfDay(new Date()));
   const [month, setMonth] = React.useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
@@ -114,6 +117,7 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
         clearCrewData();
         forgetPendingReads();
         setNotes(null);
+        setReads([]);
         setReadIds(new Set());
         setMe(undefined);
         setCalendar(null);
@@ -139,6 +143,7 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
     const res = await fetchCrewNotes();
     if (!res) return;
     setReadIds((prev) => new Set([...prev, ...Object.keys(pendingReads()), ...res.reads.map((r) => r.note_id)]));
+    setReads(res.reads);
     setNotes(res.notes);
   }, []);
 
@@ -195,16 +200,18 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
     const check = () => document.visibilityState === "visible" && void loadNotes();
     const onPush = (e: MessageEvent) => e.data === "vf-new-note" && void loadNotes();
     const id = window.setInterval(check, NOTES_MS);
+    window.addEventListener(NOTES_CHANGED, check);
     navigator.serviceWorker?.addEventListener("message", onPush);
     return () => {
       window.clearInterval(id);
+      window.removeEventListener(NOTES_CHANGED, check);
       navigator.serviceWorker?.removeEventListener("message", onPush);
     };
   }, [loadNotes, signedIn]);
 
   // Oldest first. A day's note only pops up on its day.
   const unread =
-    me?.role === "crew" ? (notes ?? []).filter((n) => !readIds.has(n.id) && (!n.day || n.day === toKey(today))).reverse() : [];
+    me?.role === "crew" ? (notes ?? []).filter((n) => n.audience === "crew" && !readIds.has(n.id) && (!n.day || n.day === toKey(today))).reverse() : [];
 
   const { installs, blocked } = React.useMemo(
     () => (calendar ? buildInstalls(calendar, today) : { installs: [], blocked: new Set<string>() }),
@@ -229,7 +236,7 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
       );
     return (
       <CrewContext.Provider
-        value={{ me, installs, installsOn, blocked, today, timeOff, notes, savedAt, ready: Boolean(calendar), refresh, month, setMonth, day, setDay, dayOpen, setDayOpen }}
+        value={{ me, installs, installsOn, blocked, today, timeOff, notes, reads, savedAt, ready: Boolean(calendar), refresh, month, setMonth, day, setDay, dayOpen, setDayOpen }}
       >
         {savedAt ? (
           <div role="status" className="mb-3 rounded-xl border border-[rgba(255,214,10,.45)] bg-[rgba(60,50,10,.6)] px-3 py-2 text-[12px] font-extrabold">
@@ -241,6 +248,7 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
           <NotePopup
             key={unread[0].id}
             note={unread[0]}
+            title={unread[0].day ? "Today's note" : "Note from the office"}
             left={unread.length - 1}
             onRead={() => {
               markRead(unread[0].id);

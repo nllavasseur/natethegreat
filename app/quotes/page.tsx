@@ -17,7 +17,6 @@ import {
   upsertCanonicalJob
 } from "@/lib/canonicalStore";
 import { startChangePolling } from "@/lib/changePolling";
-import { fetchJobTasks } from "@/lib/jobTasksStore";
 import { setStatusFromQuotes } from "@/lib/queuePipeline";
 import { applyClosedJobs, findClosedJobs, saveClosedJobs } from "@/lib/closedJobs";
 import { useSwipe } from "@/lib/useSwipe";
@@ -347,7 +346,6 @@ export default function QuotesPage() {
         quotesEntries?: { ok: boolean; reason?: string; count: number; error?: string };
         draftsIndex?: { ok: boolean; reason?: string; count: number; gapFilled?: number; error?: string };
         draftsFallback?: { ok: boolean; reason?: string; count: number; error?: string };
-        jobTasks?: { ok: boolean; reason?: string; count: number; error?: string };
       }
     | null
   >(null);
@@ -677,37 +675,6 @@ export default function QuotesPage() {
     }
     return out;
   }
-
-  const tasksNeedAttention = useMemo(() => {
-    const now = Date.now();
-    const hours36 = 36 * 60 * 60 * 1000;
-    const days7 = 7 * 24 * 60 * 60 * 1000;
-
-    return drafts
-      .filter((d) => (d.status ?? "estimate") === "sold")
-      .filter((d) => !d.calendarHidden)
-      .some((d) => {
-        const iso = String((d as any).scheduledAt || "");
-        if (!iso) return false;
-        const ms = new Date(iso).getTime();
-        if (!Number.isFinite(ms)) return false;
-
-        const dt = ms - now;
-        if (dt < 0) return false;
-
-        const tasks = (d as any).jobTasks || {};
-        const snooze = (d as any).jobTaskSnooze || {};
-        const snoozed = (k: "call811" | "orderMaterials" | "scheduleDelivery") => {
-          const until = Number((snooze as any)[k]) || 0;
-          return until > 0 && now < until;
-        };
-
-        if (dt <= hours36 && !tasks.call811 && !snoozed("call811")) return true;
-        if (dt <= days7 && !tasks.orderMaterials && !snoozed("orderMaterials")) return true;
-        if (dt <= days7 && !tasks.scheduleDelivery && !snoozed("scheduleDelivery")) return true;
-        return false;
-      });
-  }, [drafts]);
 
   function notifyDraftsChanged() {
     try {
@@ -1211,90 +1178,6 @@ export default function QuotesPage() {
       } catch {
       }
 
-      try {
-        const now = Date.now();
-        const days7 = 7 * 24 * 60 * 60 * 1000;
-        const idsNeedingTasks = (Array.isArray(scheduledPatched) ? scheduledPatched : [])
-          .filter((d: any) => {
-            const status = String(d?.status || "");
-            if (status === "sold") return true;
-            const iso = String(d?.scheduledAt || "");
-            if (!iso) return false;
-            const ms = new Date(iso).getTime();
-            if (!Number.isFinite(ms)) return false;
-            const dt = ms - now;
-            return dt >= 0 && dt <= days7;
-          })
-          .map((d: any) => String(d?.id || "").trim())
-          .filter(Boolean);
-
-        const chunkSize = 120;
-        const chunks: string[][] = [];
-        for (let i = 0; i < idsNeedingTasks.length; i += chunkSize) chunks.push(idsNeedingTasks.slice(i, i + chunkSize));
-
-        const byIdTasks = new Map<string, any>();
-        const taskResults = await Promise.all(
-          chunks.map((chunk) => withTimeout(fetchJobTasks({ draftIds: chunk }) as any, 3500).catch(() => null))
-        );
-        for (const tasksRes of taskResults) {
-          if (!(tasksRes as any)?.ok || !Array.isArray((tasksRes as any)?.rows)) continue;
-          for (const r of (tasksRes as any).rows as any[]) {
-            const rid = String((r as any)?.draft_id || "");
-            if (!rid) continue;
-            byIdTasks.set(rid, r);
-          }
-        }
-
-        if (!cancelled) {
-          if (diagEnabled) {
-            setRemoteDiag((prev) => ({
-              ...(prev || { at: Date.now(), supabaseConfigured, workspaceId: resolveWorkspaceId() }),
-              at: Date.now(),
-              supabaseConfigured,
-              workspaceId: resolveWorkspaceId(),
-              jobTasks: { ok: true, count: byIdTasks.size }
-            }));
-          }
-
-          setDrafts((prev) => {
-            const next = (Array.isArray(prev) ? prev : []).map((d: any) => {
-              const r = byIdTasks.get(String(d?.id || ""));
-              if (!r) return d;
-              const jt = (r as any).job_tasks;
-              const js = (r as any).job_task_snooze;
-              const jl = (r as any).job_task_labels;
-              const jh = (r as any).job_task_hidden;
-              const jc = (r as any).job_custom_tasks;
-              return {
-                ...d,
-                ...(jt != null ? { jobTasks: jt } : {}),
-                ...(js != null ? { jobTaskSnooze: js } : {}),
-                ...(jl != null ? { jobTaskLabels: jl } : {}),
-                ...(jh != null ? { jobTaskHidden: jh } : {}),
-                ...(jc != null ? { jobCustomTasks: jc } : {})
-              };
-            });
-
-            try {
-              writeQuotesDraftsCache(next as any);
-            } catch {
-            }
-
-            return applyStableOrder(next as any) as any;
-          });
-        }
-      } catch {
-        if (diagEnabled) {
-          setRemoteDiag((prev) => ({
-            ...(prev || { at: Date.now(), supabaseConfigured, workspaceId: resolveWorkspaceId() }),
-            at: Date.now(),
-            supabaseConfigured,
-            workspaceId: resolveWorkspaceId(),
-            jobTasks: { ok: false, reason: "error", count: 0 }
-          }));
-        }
-      }
-
       } finally {
         loadInFlightRef.current = false;
         if (!cancelled) setQuotesLoading(false);
@@ -1664,19 +1547,6 @@ export default function QuotesPage() {
     suppressNavUntilRef.current = Date.now() + ms;
   }
 
-  function soldJobHasIncompleteTasks(d: any) {
-    const status = String((d as any)?.status || "estimate");
-    if (status !== "sold") return false;
-    const tasks = ((d as any)?.jobTasks || {}) as any;
-    const keys: Array<keyof NonNullable<DraftEntry["jobTasks"]>> = [
-      "collectDeposit",
-      "orderMaterials",
-      "scheduleDelivery",
-      "call811"
-    ];
-    return keys.some((k) => !Boolean(tasks?.[k]));
-  }
-
   const cards = useMemo(() => {
     const cutoffMs = rangeCutoffMs(activeRange);
     return drafts.filter((d) => isInQuotesRange(d, cutoffMs)).map((d) => {
@@ -1809,7 +1679,6 @@ export default function QuotesPage() {
         const c = Number((d as any).preInstallCount);
         return Number.isFinite(c) && c > 0 ? Math.floor(c) : normalizePreInstallPhotos((d as any).preInstallPhotos).length;
       })();
-      const hasIncompleteTasks = soldJobHasIncompleteTasks(d as any);
       const queueRank = Number((d as any).queueRank);
       const updatedAt = Number((d as any).updatedAt);
       const createdAt = Number((d as any).createdAt);
@@ -1851,7 +1720,6 @@ export default function QuotesPage() {
         phoneNumber,
         preInstallPhotoCount,
         layoutSrc,
-        hasIncompleteTasks,
         queueRank,
         updatedAt,
         createdAt
@@ -2137,7 +2005,6 @@ export default function QuotesPage() {
             const hasScheduled = stack.cards.some(
               (c) => (c as any).status === "estimate" && Boolean(String((c as any).scheduledAt || "").trim())
             );
-            const hasIncompleteTasks = stack.cards.some((c) => Boolean((c as any).hasIncompleteTasks));
             const firstUnscheduledEstimate = stack.cards.find(
               (c) => (c as any).status === "estimate" && !String((c as any).scheduledAt || "").trim()
             ) as any;
@@ -2204,13 +2071,6 @@ export default function QuotesPage() {
                     </div>
 
                     <div className="flex items-center justify-end gap-2">
-                      {stackStatus === "sold" && hasIncompleteTasks ? (
-                        <div className="relative" aria-label="Incomplete tasks" title="Incomplete tasks">
-                          {/* Doesn't blink: Safari gives anything moving its own layer, along with the
-                              cards after it, and can cut their right edge short. */}
-                          <span className="h-3 w-3 rounded-full bg-[rgba(255,80,80,.95)] block" />
-                        </div>
-                      ) : null}
                       {(stackStatus === "estimate" && !hasScheduled) || stackStatus === "pending" ? (
                         <button
                           type="button"
@@ -2630,12 +2490,6 @@ export default function QuotesPage() {
                     {remoteDiag.draftsFallback.error ? ` — ${remoteDiag.draftsFallback.error}` : ""}
                   </div>
                 ) : null}
-                {remoteDiag?.jobTasks ? (
-                  <div>
-                    job_tasks: {remoteDiag.jobTasks.ok ? "ok" : "fail"} ({remoteDiag.jobTasks.count})
-                    {remoteDiag.jobTasks.error ? ` — ${remoteDiag.jobTasks.error}` : ""}
-                  </div>
-                ) : null}
               </div>
             </div>
           </div>
@@ -2903,21 +2757,8 @@ export default function QuotesPage() {
                       <PrimaryButton>New Quote</PrimaryButton>
                     </Link>
 
-                    <Link href="/tasks" className="shrink-0">
-                      <div className="relative">
-                        <PrimaryButton
-                          className={
-                            tasksNeedAttention
-                              ? "border-[rgba(255,80,80,.55)] bg-[rgba(255,80,80,.22)]"
-                              : undefined
-                          }
-                        >
-                          Tasks
-                        </PrimaryButton>
-                        {tasksNeedAttention ? (
-                          <span className="absolute -top-1 -right-1 h-3 w-3 rounded-full bg-[rgba(255,80,80,.90)] animate-pulse" />
-                        ) : null}
-                      </div>
+                    <Link href="/totals" className="shrink-0">
+                      <PrimaryButton>Running Totals</PrimaryButton>
                     </Link>
 
                   </div>

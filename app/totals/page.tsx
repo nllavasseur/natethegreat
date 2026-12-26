@@ -610,7 +610,7 @@ export default function TotalsPage() {
           <div className="text-xl font-black tracking-tight">Running Totals</div>
           <div className="text-sm text-[var(--muted)]">Sold jobs (spread across calendar workdays)</div>
         </div>
-        <Link href="/tasks">
+        <Link href="/quotes">
           <SecondaryButton>Back</SecondaryButton>
         </Link>
       </div>

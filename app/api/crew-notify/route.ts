@@ -5,6 +5,8 @@ import { PUSH_PUBLIC_KEY } from "@/lib/crewNotes";
 
 export const maxDuration = 30;
 
+type Phone = { endpoint: string; user_id: string; p256dh: string; auth: string };
+
 // Only the phone companies' own services, so a made-up address can't be used to
 // make this server call somewhere else.
 const PUSH_HOSTS = /(^|\.)(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/;
@@ -20,40 +22,37 @@ export async function POST(req: Request) {
     const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!token || !url || !anon) return fail("not_signed_in", 401);
     const db = createClient(url, anon, { auth: { persistSession: false }, global: { headers: { Authorization: `Bearer ${token}` } } });
-    const office = await db.rpc("vf_is_office");
-    if (office.error || !office.data) return fail("not_allowed", 403);
-
     const { noteId } = (await req.json()) as { noteId?: unknown };
     if (typeof noteId !== "string") return fail("bad_request", 400);
-    const [note, subs, crew] = await Promise.all([
-      db.from("vf_crew_notes").select("id,day,body,posted_by_name").eq("id", noteId).maybeSingle(),
-      db.from("vf_push_subscriptions").select("endpoint,user_id,p256dh,auth"),
-      db.from("vf_staff").select("user_id").eq("role", "crew").eq("active", true)
+    // Empty unless this person wrote the note.
+    const [note, phones] = await Promise.all([
+      db.from("vf_crew_notes").select("id,audience,day,body,posted_by_name,job_name").eq("id", noteId).maybeSingle(),
+      db.rpc("vf_note_phones", { p_note: noteId })
     ]);
-    if (note.error || subs.error || crew.error) return fail("database", 502);
+    if (note.error || phones.error) return fail("not_allowed", 403);
     if (!note.data) return fail("no_note", 404);
 
     const privateKey = (process.env.VAPID_PRIVATE_KEY || "").trim();
     if (!privateKey) return fail("not_configured", 503);
     const vapidDetails = { subject: "mailto:nathan@vasseurfencing.com", publicKey: PUSH_PUBLIC_KEY, privateKey };
-    const working = new Set(crew.data.map((c) => c.user_id));
     const message = JSON.stringify({
       id: note.data.id,
-      title: note.data.day ? `Today's note from ${note.data.posted_by_name}` : `New note from ${note.data.posted_by_name}`,
-      body: note.data.body.slice(0, 300)
+      title: `${note.data.day ? "Today's note" : "New note"} from ${note.data.posted_by_name}`,
+      body: `${note.data.job_name ? `${note.data.job_name}: ` : ""}${note.data.body}`.slice(0, 300),
+      url: note.data.audience === "crew" ? "/crew" : "/calendar"
     });
 
     const reached = new Set<string>();
     await Promise.all(
-      subs.data
-        .filter((s) => working.has(s.user_id) && s.endpoint.startsWith("https://") && PUSH_HOSTS.test(new URL(s.endpoint).hostname))
+      ((phones.data ?? []) as Phone[])
+        .filter((s) => s.endpoint.startsWith("https://") && PUSH_HOSTS.test(new URL(s.endpoint).hostname))
         .map(async (s) => {
           try {
             await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, message, { vapidDetails, TTL: 24 * 3600, urgency: "high", timeout: 10_000 });
             reached.add(s.user_id);
           } catch (e: any) {
             // The app was deleted from that phone, or notifications were turned off.
-            if (e?.statusCode === 404 || e?.statusCode === 410) await db.from("vf_push_subscriptions").delete().eq("endpoint", s.endpoint);
+            if (e?.statusCode === 404 || e?.statusCode === 410) await db.rpc("vf_drop_phone", { p_note: noteId, p_endpoint: s.endpoint });
             else console.error("crew-notify", e?.statusCode ?? e?.message);
           }
         })

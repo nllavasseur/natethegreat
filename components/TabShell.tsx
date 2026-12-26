@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import React from "react";
 import { IconCalendar, IconDoc, IconPortfolio, IconQuote } from "./icons";
+import OfficeNotePopup from "./OfficeNotePopup";
 import TopBar from "./TopBar";
 import { PAGE_TABS, swipeNav } from "@/lib/pageTabs";
 import { fetchMe, readSavedMe } from "@/lib/staff";
@@ -383,6 +384,7 @@ function OfficeShell({ children }: { children: React.ReactNode }) {
           className={clsx("sticky top-0 z-[59] isolate w-full max-w-full", !pathname?.startsWith("/quotes/print") && "vf-sharp")}
         >
           <TopBar />
+          <OfficeNotePopup />
           <nav aria-label="Top navigation">
             <div className="mx-auto max-w-[980px] px-4 pb-3 pt-3">
               <div className="backdrop-blur-ios bg-[rgba(20,30,24,.55)] border border-[var(--stroke)] shadow-glass rounded-2xl h-16 flex items-center justify-around">

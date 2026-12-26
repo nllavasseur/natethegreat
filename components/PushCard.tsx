@@ -4,7 +4,8 @@ import React from "react";
 import { GlassCard, PrimaryButton } from "@/components/ui";
 import { connectPush, pushState, type PushState } from "@/lib/crewPush";
 
-export default function PushCard() {
+// scope: the part of the app this phone uses.
+export default function PushCard({ scope, about }: { scope: "/" | "/crew"; about: string }) {
   const [state, setState] = React.useState<PushState | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
@@ -13,10 +14,10 @@ export default function PushCard() {
     const t = window.setTimeout(() => {
       const now = pushState();
       setState(now);
-      if (now === "on") void connectPush().catch(() => setFailed(true));
+      if (now === "on") void connectPush(scope).catch(() => setFailed(true));
     }, 0);
     return () => window.clearTimeout(t);
-  }, []);
+  }, [scope]);
 
   const turnOn = async () => {
     setBusy(true);
@@ -24,7 +25,7 @@ export default function PushCard() {
     try {
       // First, straight from the tap: an iPhone ignores it otherwise.
       await Notification.requestPermission();
-      if (pushState() === "on") await connectPush();
+      if (pushState() === "on") await connectPush(scope);
     } catch {
       setFailed(true);
     }
@@ -43,7 +44,7 @@ export default function PushCard() {
             ? "Notifications are turned off for this app. Turn them on in your phone's Settings, under Notifications."
             : failed
               ? "That didn't connect. Check your signal and try again."
-              : "Get a notification when the office posts a note."}
+              : about}
       </div>
       {state === "ask" || (state === "on" && failed) ? (
         <PrimaryButton className="mt-3 min-h-11 w-full" disabled={busy} onClick={() => void turnOn()}>{busy ? "Turning on…" : "Turn on notifications"}</PrimaryButton>

@@ -35,8 +35,13 @@ import {
   type DraftEntry
 } from "@/lib/schedule";
 import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
-import { GeneralNotes, NoteForm, NoteReaders } from "@/components/CrewNotes";
-import { deleteCrewNote, fetchActiveCrew, fetchCrewNotes, type CrewNote, type NoteRead } from "@/lib/crewNotes";
+import { NoteForm, NoteMessage, NotesPanel, OfficeNote, officeTargets } from "@/components/CrewNotes";
+import PushCard from "@/components/PushCard";
+import { JobTasksPanel, ToDoPanel, toDoSummary, type ToDoJob } from "@/components/ToDo";
+import { tasksFor } from "@/lib/jobReminders";
+import { useJobTasks } from "@/lib/useJobTasks";
+import { deleteCrewNote, fetchCrewNotes, fetchPeople, NOTES_CHANGED, notesChanged, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
+import { readSavedMe } from "@/lib/staff";
 import QuotePicker, { type PickedQuote } from "@/components/QuotePicker";
 import { ActionMenu, DotsButton, type MenuAction, type OpenMenu } from "@/components/ActionMenu";
 import { searchItems } from "@/lib/search";
@@ -700,6 +705,7 @@ function intersectsMonth(start: Date, end: Date, monthStart: Date) {
   return start.getTime() < monthEndExclusive.getTime() && end.getTime() >= monthStart.getTime();
 }
 
+const REMINDED_KEY = "vf_reminded_day_v1";
 const dayLabel = (iso: string) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : "");
 
 export default function CalendarPage() {
@@ -2023,20 +2029,16 @@ export default function CalendarPage() {
     };
   }, [loadTimeOff]);
   const [crewNotes, setCrewNotes] = React.useState<{ notes: CrewNote[]; reads: NoteRead[] }>({ notes: [], reads: [] });
-  const [crewList, setCrewList] = React.useState<Array<{ id: string; name: string }>>([]);
+  const [people, setPeople] = React.useState<Person[]>([]);
   // day: null for a general note.
   const [noteForm, setNoteForm] = React.useState<{ day: string | null } | null>(null);
   const [notesOpen, setNotesOpen] = React.useState(false);
   const [noteMessage, setNoteMessage] = React.useState("");
-  React.useEffect(() => {
-    if (!noteMessage) return;
-    const t = window.setTimeout(() => setNoteMessage(""), 7000);
-    return () => window.clearTimeout(t);
-  }, [noteMessage]);
+  const clearNoteMessage = React.useCallback(() => setNoteMessage(""), []);
   const loadCrewNotes = React.useCallback(async () => {
-    const [res, crew] = await Promise.all([fetchCrewNotes(), fetchActiveCrew()]);
+    const [res, staff] = await Promise.all([fetchCrewNotes(), fetchPeople()]);
     if (res) setCrewNotes(res);
-    if (crew) setCrewList(crew);
+    if (staff) setPeople(staff);
   }, []);
   React.useEffect(() => {
     const again = () => document.visibilityState === "visible" && void loadCrewNotes();
@@ -2044,12 +2046,18 @@ export default function CalendarPage() {
     // Quicker while someone is watching for who has read one.
     const poll = window.setInterval(again, notesOpen ? 5_000 : 30_000);
     document.addEventListener("visibilitychange", again);
+    window.addEventListener(NOTES_CHANGED, again);
     return () => {
+      window.removeEventListener(NOTES_CHANGED, again);
       window.clearTimeout(first);
       window.clearInterval(poll);
       document.removeEventListener("visibilitychange", again);
     };
   }, [loadCrewNotes, notesOpen]);
+  // Notes to the office that no one has checked off.
+  const toDo = crewNotes.notes.filter((n) => n.audience === "office" && !n.done_at && (!n.day || n.day <= toKey(new Date())));
+  const [toDoOpen, setToDoOpen] = React.useState(false);
+  const [tasksJob, setTasksJob] = React.useState<ToDoJob | null>(null);
   const waitingTimeOff = timeOff.filter((t) => t.status === "pending");
   const comingTimeOff = timeOff.filter((t) => t.status === "approved" && isUpcoming(t));
   const decide = async (t: TimeOff, approve: boolean) => {
@@ -2144,6 +2152,34 @@ export default function CalendarPage() {
       window.removeEventListener("online", onCheck);
     };
   }, []);
+
+  const jobTasks = useJobTasks(soldQueue);
+  const toDoJobs = React.useMemo(
+    () => soldQueue.map((j): ToDoJob => ({ id: String(j.id), name: String(j.customerName || j.title || j.projectAddress || "Job"), startIso: j.installDate })),
+    [soldQueue]
+  );
+  const toDoNow = toDoSummary({ jobs: toDoJobs, tasks: jobTasks, notes: toDo, todayKey });
+  const nextUp = toDoNow.upcoming[0]?.job;
+  const isNextUp = (id: string) => toDoNow.upcoming.some((u) => u.job.id === id);
+  const lateStarts = new Set(toDoNow.upcoming.filter((u) => u.due.some((t) => t.level === "late")).map((u) => u.job.startIso));
+
+  // The first time the calendar opens each day, if anything is due.
+  const shouldRemind = jobTasks.ready && toDoNow.count > 0;
+  React.useEffect(() => {
+    if (!shouldRemind) return;
+    const t = window.setTimeout(() => {
+      try {
+        if (window.localStorage.getItem(REMINDED_KEY) === todayKey) return;
+        // Not over something that's already open.
+        if (document.querySelector("[role=dialog],[role=alertdialog]")) return;
+        window.localStorage.setItem(REMINDED_KEY, todayKey);
+        setToDoOpen(true);
+      } catch {
+        // storage is full; the bar still shows
+      }
+    }, 1200);
+    return () => window.clearTimeout(t);
+  }, [shouldRemind, todayKey]);
 
   const autoLockInFlightRef = React.useRef(new Set<string>());
   React.useEffect(() => {
@@ -2868,8 +2904,9 @@ export default function CalendarPage() {
             title="Calendar"
             onOpen={setMenu}
             actions={[
-              { label: "New general note", note: "Notifies your crew", onSelect: () => setNoteForm({ day: null }) },
-              { label: "General notes", note: "See who's read them", onSelect: () => setNotesOpen(true) }
+              { label: "To do", note: "Tasks, notes and upcoming jobs", onSelect: () => setToDoOpen(true) },
+              { label: "New note", note: "To the crew or each other", onSelect: () => setNoteForm({ day: null }) },
+              { label: "All notes", note: "See who's read them", onSelect: () => setNotesOpen(true) }
             ]}
           />
         </div>
@@ -2937,6 +2974,7 @@ export default function CalendarPage() {
                     >
                       {c.date.getDate()}
                     </div>
+                    {lateStarts.has(dayKey) ? <span role="img" aria-label="Tasks to do" className="grid h-4 w-4 place-items-center rounded-full bg-[rgb(255,80,80)] text-[11px] font-black leading-none">!</span> : null}
                     {off.length ? (
                       <div className="min-w-0 truncate pl-1 text-[10px] font-extrabold leading-none text-[rgb(255,214,10)]" title={`${off.map((t) => t.name).join(", ")} off`}>
                         Off
@@ -3266,7 +3304,7 @@ export default function CalendarPage() {
     },
     {
       label: "Daily note",
-      note: startOfDay(day).getTime() < today0.getTime() ? "Pick today or later" : "Pops up for your crew this day",
+      note: startOfDay(day).getTime() < today0.getTime() ? "Pick today or later" : "Pops up this day",
       disabled: startOfDay(day).getTime() < today0.getTime(),
       onSelect: () => setNoteForm({ day: toKey(day) })
     },
@@ -3336,14 +3374,11 @@ export default function CalendarPage() {
 
               {crewNotes.notes.filter((n) => n.day === toKey(day)).map((n) => (
                 <div key={n.id} className="mt-3 rounded-2xl border border-[rgba(255,214,10,.45)] bg-[rgba(255,214,10,.10)] px-3 py-2">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 pt-1">
-                      <div className="text-[12px] font-extrabold text-[rgb(255,214,10)]">Crew note from {n.posted_by_name}</div>
-                      <div className="mt-0.5 whitespace-pre-wrap break-words text-sm font-semibold">{n.body}</div>
-                    </div>
+                  <div className="mb-1 text-[12px] font-extrabold text-[rgb(255,214,10)]">{n.audience === "crew" ? "Note for the crew" : "Note for the office"}</div>
+                  <OfficeNote note={n} reads={crewNotes.reads} people={toKey(day) <= toKey(today0) ? people : []} onError={setNoteMessage}>
                     <DotsButton
                       label="Options for this note"
-                      title="Crew note"
+                      title="Note"
                       onOpen={setMenu}
                       actions={[
                         {
@@ -3351,14 +3386,13 @@ export default function CalendarPage() {
                           danger: true,
                           onSelect: () => {
                             void deleteCrewNote(n.id)
-                              .catch(() => setNoteMessage("That note didn't delete. Check your signal and try again."))
-                              .then(loadCrewNotes);
+                              .then(notesChanged)
+                              .catch(() => setNoteMessage("That note didn't delete. Check your signal and try again."));
                           }
                         }
                       ]}
                     />
-                  </div>
-                  {toKey(day) <= toKey(today0) ? <NoteReaders note={n} reads={crewNotes.reads} crew={crewList} /> : null}
+                  </OfficeNote>
                 </div>
               ))}
 
@@ -3539,6 +3573,31 @@ export default function CalendarPage() {
                               e.stopPropagation();
                             }}
                           >
+                            {(() => {
+                              const toDoJob = toDoJobs.find((t) => t.id === String(j.id));
+                              if (!toDoJob || !jobTasks.ready) return null;
+                              const all = tasksFor(jobTasks.rows.get(toDoJob.id), toDoJob.startIso, todayKey);
+                              const left = all.filter((t) => !t.done);
+                              const remind = isNextUp(toDoJob.id);
+                              const late = remind && left.some((t) => t.level === "late");
+                              return (
+                                <button
+                                  type="button"
+                                  data-no-swipe="true"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setTasksJob(toDoJob);
+                                  }}
+                                  className={
+                                    "flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3 text-[13px] font-extrabold " +
+                                    (late ? "border-[rgb(255,120,120)] bg-[rgba(255,80,80,.24)]" : remind && left.some((t) => t.level === "due") ? "border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)]" : "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.06)]")
+                                  }
+                                >
+                                  <span>Tasks</span>
+                                  <span>{left.length ? `${left.length} left` : "✓ All done"}</span>
+                                </button>
+                              );
+                            })()}
                             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
                               <div className="inline-flex w-full min-w-0 items-stretch justify-center rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(0,0,0,.18)] overflow-hidden">
                                 <button
@@ -3746,35 +3805,26 @@ export default function CalendarPage() {
 
       {menu ? <ActionMenu menu={menu} onClose={closeMenu} /> : null}
 
+      {toDoOpen ? (
+        <ToDoPanel summary={toDoNow} tasks={jobTasks} notes={toDo} reads={crewNotes.reads} people={people} todayKey={todayKey} onOpenJob={setTasksJob} onClose={() => setToDoOpen(false)} />
+      ) : null}
+      {tasksJob ? <JobTasksPanel job={tasksJob} tasks={jobTasks} todayKey={todayKey} quiet={!isNextUp(tasksJob.id)} onClose={() => setTasksJob(null)} /> : null}
       {notesOpen ? (
-        <GeneralNotes
-          notes={crewNotes.notes}
-          reads={crewNotes.reads}
-          crew={crewList}
-          onNew={() => setNoteForm({ day: null })}
-          onChanged={() => void loadCrewNotes()}
-          onClose={() => setNotesOpen(false)}
-        />
+        <NotesPanel notes={crewNotes.notes} reads={crewNotes.reads} people={people} onNew={() => setNoteForm({ day: null })} onClose={() => setNotesOpen(false)} />
       ) : null}
       {noteForm ? (
         <NoteForm
+          title={noteForm.day ? `Note for ${dayLabel(noteForm.day)}` : "New note"}
           day={noteForm.day}
+          targets={officeTargets(noteForm.day, readSavedMe()?.id ?? "", people)}
           onClose={() => setNoteForm(null)}
           onPosted={(message) => {
             setNoteMessage(message);
             setNoteForm(null);
-            void loadCrewNotes();
           }}
         />
       ) : null}
-      {portalReady && noteMessage ? createPortal(
-        <div className="vf-sharp fixed inset-x-0 z-[92] flex justify-center px-4" style={{ top: "calc(env(safe-area-inset-top) + 12px)" }}>
-          <button type="button" role="status" onClick={() => setNoteMessage("")} className="max-w-[460px] rounded-2xl border border-[rgba(255,255,255,.3)] bg-[rgb(24,60,42)] px-4 py-3 text-left text-sm font-extrabold">
-            {noteMessage}
-          </button>
-        </div>,
-        document.body
-      ) : null}
+      {portalReady && noteMessage ? <NoteMessage text={noteMessage} onClose={clearNoteMessage} /> : null}
 
       {portalReady && picking ? createPortal(
         <QuotePicker
@@ -4766,6 +4816,25 @@ export default function CalendarPage() {
       ) : null}
       {timeOffError ? <div role="alert" className="px-1 text-sm font-extrabold">{timeOffError}</div> : null}
 
+      {toDoNow.count || toDoNow.upcoming.length ? (
+        <button
+          type="button"
+          onClick={() => setToDoOpen(true)}
+          className={
+            "flex min-h-12 w-full items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 text-left " +
+            (toDoNow.late ? "border-[rgb(255,120,120)] bg-[rgb(110,34,30)]" : toDoNow.count ? "border-[rgba(255,214,10,.6)] bg-[rgb(82,68,18)]" : "border-[var(--stroke)] bg-[var(--card)]")
+          }
+        >
+          <span className="min-w-0">
+            <span className="block text-[15px] font-black">{toDoNow.count ? `${toDoNow.count} thing${toDoNow.count === 1 ? "" : "s"} to do` : "Nothing due"}</span>
+            <span className="block truncate text-[12px] text-[rgba(255,255,255,.85)]">
+              {[toDoNow.late ? `${toDoNow.late} need${toDoNow.late === 1 ? "s" : ""} to be done now` : "", nextUp ? `Next: ${nextUp.name}, ${dayLabel(nextUp.startIso)}` : ""].filter(Boolean).join(" · ")}
+            </span>
+          </span>
+          <span className="shrink-0 text-[13px] font-extrabold underline underline-offset-2">Open</span>
+        </button>
+      ) : null}
+
       <div
         ref={monthSwipe.area}
         onPointerDown={onGridPointerDown}
@@ -5077,6 +5146,8 @@ export default function CalendarPage() {
           </div>
         </>
       ) : null}
+
+      <PushCard scope="/" about="Get a notification when your crew or the other office login sends a note." />
 
       <GlassCard className="p-4">
         <div className="flex items-center justify-between gap-3">
