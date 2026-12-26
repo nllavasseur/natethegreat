@@ -312,10 +312,11 @@ function deleteBlockOutLocal(id: string) {
 let sharedListSaves: Promise<void> = Promise.resolve();
 function queueSharedListSave(save: () => Promise<void>) {
   sharedListSaves = sharedListSaves.then(save).catch(() => {});
+  return sharedListSaves;
 }
 
 function saveBlockOutsRemote() {
-  queueSharedListSave(async () => {
+  return queueSharedListSave(async () => {
     const res = await fetchDraft({ id: BLOCKOUTS_REMOTE_ID });
     if (!res.ok) return;
     const deletedIds = { ...((res.draft as any)?.deletedIds ?? {}), ...readDeletedBlockOuts() };
@@ -1331,18 +1332,24 @@ export default function CalendarPage() {
       // After the fast path sets the calendar, kick off a slower backfill for completes.
       backfillCompletes();
 
-      const latestLocalBlocks = readBlockOutStore();
+      const deletedBlocks = { ...remoteDeletedBlocks, ...readDeletedBlockOuts() };
+      // A block that is only on this device never reached the shared list. Ones
+      // made before uploads were tracked aren't marked, so mark them here.
+      const sharedBlockIds = new Set(remoteBlocks.map((b) => b.id));
+      const todayKey = toKey(new Date());
+      const latestLocalBlocks = readBlockOutStore().map((b) =>
+        remoteBlocksOk && !b.unsynced && !sharedBlockIds.has(b.id) && !deletedBlocks[b.id] && b.endIso >= todayKey ? { ...b, unsynced: true } : b
+      );
       const latestLocalTasks = readTaskStore();
 
-      const deletedBlocks = { ...remoteDeletedBlocks, ...readDeletedBlockOuts() };
       const mergedBlocks = mergeBlockOutLists(latestLocalBlocks, remoteBlocks).filter((b) => !deletedBlocks[b.id]);
-      // Retry changes made here whose upload never landed.
-      if (remoteBlocksOk && (latestLocalBlocks.some((b) => b.unsynced) || remoteBlocks.some((b) => deletedBlocks[b.id])))
-        saveBlockOutsRemote();
       try {
         writeBlockOutStore(mergedBlocks);
       } catch {
       }
+      // Retry changes made here whose upload never landed.
+      if (remoteBlocksOk && (latestLocalBlocks.some((b) => b.unsynced) || remoteBlocks.some((b) => deletedBlocks[b.id])))
+        void saveBlockOutsRemote().then(() => !cancelled && setBlockOuts(readBlockOutStore()));
       if (!cancelled) setBlockOuts(mergedBlocks);
 
       const mergedTasks = mergeTaskLists(latestLocalTasks, remoteTasks);
@@ -4169,7 +4176,7 @@ export default function CalendarPage() {
                       list.push({ id, startIso: s, endIso: e, description: desc, createdAt: Date.now(), unsynced: true });
                       writeBlockOutStore(list);
                       setBlockOuts(list);
-                      saveBlockOutsRemote();
+                      void saveBlockOutsRemote().then(() => setBlockOuts(readBlockOutStore()));
                       setBlockStart("");
                       setBlockEnd("");
                       setBlockDesc("");
@@ -4199,7 +4206,7 @@ export default function CalendarPage() {
                             data-no-swipe="true"
                             onClick={() => {
                               setBlockOuts(deleteBlockOutLocal(b.id));
-                              saveBlockOutsRemote();
+                              void saveBlockOutsRemote();
                             }}
                             className="rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-3 py-2 text-[12px] font-black"
                           >
@@ -4209,6 +4216,7 @@ export default function CalendarPage() {
                         <div className="text-[11px] text-[var(--muted)] mt-1">
                           {b.startIso}{b.endIso !== b.startIso ? ` → ${b.endIso}` : ""}
                         </div>
+                        {b.unsynced ? <div className="mt-1 text-[12px] font-extrabold text-[rgb(255,214,10)]">Only on this device so far. Still trying to share it.</div> : null}
                       </div>
                     ))}
                 </div>
