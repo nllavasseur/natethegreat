@@ -54,12 +54,19 @@ function DayInstall({ job }: { job: Install }) {
 
 export default function CrewSchedulePage() {
   const { me, installs, installsOn, blocked, today, timeOff, ready, refresh, month, setMonth, day, setDay, dayOpen, setDayOpen } = useCrew();
+  // Which way the month is sliding, so the list below changes as the finger lifts
+  // instead of when the slide ends.
+  const [heading, setHeading] = React.useState<-1 | 0 | 1>(0);
   const trackRef = React.useRef<HTMLDivElement | null>(null);
   const swipe = useSwipe({
     el: () => trackRef.current,
     width: () => (trackRef.current?.offsetWidth ?? window.innerWidth) + GAP_PX,
     has: () => true,
-    commit: (side) => setMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() + side, 1))
+    onRelease: setHeading,
+    commit: (side) => {
+      setHeading(0);
+      setMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() + side, 1));
+    }
   });
   const area = React.useCallback((el: HTMLDivElement | null) => swipe.area(el), [swipe]);
   const { swipe: daySwipe, trackRef: dayTrackRef, cardRef: dayCardRef, area: dayArea } = useDaySwipe((side) => {
@@ -133,7 +140,8 @@ export default function CrewSchedulePage() {
     );
   };
 
-  const monthKey = toKey(month).slice(0, 7);
+  const listMonth = new Date(month.getFullYear(), month.getMonth() + heading, 1);
+  const monthKey = toKey(listMonth).slice(0, 7);
   const monthInstalls = installs.filter((j) => j.days.some((d) => d.startsWith(monthKey)));
 
   return (
@@ -165,7 +173,7 @@ export default function CrewSchedulePage() {
       </div>
 
       <GlassCard className="p-3">
-        <div className="text-base font-extrabold">{month.toLocaleString("en-US", { month: "long" })} installs</div>
+        <div className="text-base font-extrabold">{listMonth.toLocaleString("en-US", { month: "long" })} installs</div>
         <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2">
           {monthInstalls.map((j) => <InstallCard key={j.id} job={j} />)}
           {monthInstalls.length ? null : <div className="text-sm text-[var(--muted)]">{ready ? "No installs this month." : "Loading…"}</div>}
