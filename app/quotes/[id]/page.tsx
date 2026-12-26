@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import React from "react";
 import { createPortal } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
+import SwipeBar from "@/components/SwipeBar";
 import ContractThumbnail from "@/components/ContractThumbnail";
 import { jobPhotos, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 import { keepScrollTop, pageScroller } from "@/lib/quotesPlace";
@@ -221,6 +222,14 @@ function readDraftStore(): Record<string, DraftEntry> {
   }
 }
 
+const STATUS_PILL: Record<string, { label: string; className: string }> = {
+  estimate: { label: "Estimate", className: "bg-[rgba(64,156,255,.30)] border-[rgba(64,156,255,.55)]" },
+  pending: { label: "Pending", className: "bg-[rgba(255,214,10,.22)] border-[rgba(255,214,10,.40)]" },
+  sold: { label: "Sold", className: "bg-[rgba(31,200,120,.22)] border-[rgba(31,200,120,.40)]" },
+  complete: { label: "Complete", className: "bg-[rgba(255,255,255,.10)] border-[rgba(255,255,255,.18)]" },
+  void: { label: "Trash", className: "bg-[rgba(255,80,80,.22)] border-[rgba(255,80,80,.40)]" }
+};
+
 // Where this page was scrolled to when its contract was opened.
 const QUOTE_PLACE_KEY = "vf_quote_place_v1";
 
@@ -436,7 +445,7 @@ export default function QuoteDetailPage() {
       // ignore
     }
     try {
-      window.location.href = href;
+      window.location.assign(href);
     } catch {
       try {
         router.push(href);
@@ -475,190 +484,110 @@ export default function QuoteDetailPage() {
     );
   }
 
-  return (
-    <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+96px)]">
-      {portalReady
-        ? createPortal(
-          <div className="vf-sharp fixed left-4 z-[70]" style={{ bottom: "calc(env(safe-area-inset-bottom) + 88px)" }}>
-            <PrimaryButton
-              data-no-swipe="true"
-              onClick={() => window.history.back()}
-              className="bg-[rgba(31,200,120,.30)] hover:bg-[rgba(31,200,120,.38)] border-[rgba(31,200,120,.40)]"
-            >
-              Back
-            </PrimaryButton>
-          </div>,
-          document.body
-        )
-        : null}
+  const status = String((draft as any).status || "estimate");
+  const styleNames = [
+    ...new Set(
+      [...(Array.isArray((draft as any).comboCards) ? (draft as any).comboCards : []).map((c: any) => c?.selectedStyle?.name), draft.selectedStyle?.name].filter(Boolean)
+    )
+  ].join(" + ");
+  const heading = String(draft.customerName || "").trim() || title;
+  const subheading = [title !== heading ? title : "", styleNames !== title ? styleNames : "", `${Math.round(totalLf)} LF`].filter(Boolean).join(" · ");
+  const contact = [
+    { label: "Address", value: draft.projectAddress, wide: true },
+    { label: "Phone", value: draft.phoneNumber },
+    { label: "Email", value: draft.email, wide: String(draft.email || "").length > 20 }
+  ].filter((f) => String(f.value || "").trim());
+  const breakdown = [
+    { label: "Materials & expenses", value: materialsAndExpensesTotal, always: true },
+    { label: "Labor", value: laborBaseTotalForView, always: true },
+    { label: "Additional fees", value: laborFeesTotalForView },
+    { label: "Fence removal", value: removalTotal }
+  ].filter((r) => r.always || Number(r.value));
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+  const photoTile = (label: string, src: string, caption: string, className: string) => (
+    <button key={src} type="button" data-no-swipe="true" aria-label={label} onClick={() => viewContract(src)} className="block w-full text-left">
+      <div className={"relative w-full rounded-xl overflow-hidden border border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.20)] " + className}>
+        <img src={src} alt="" className="absolute inset-0 w-full h-full object-cover" draggable={false} />
+      </div>
+      {caption ? <div className="mt-1 text-[11px] text-[var(--muted)] truncate first-letter:uppercase">{caption}</div> : null}
+    </button>
+  );
+  const sidePhotos = [
+    ...(hasProjectPhoto ? [photoTile("Open project photo", projectPhotoSrc, "Project photo", "aspect-[4/3]")] : []),
+    ...styles.map((p) => photoTile(`Open fence style ${p.note}`, p.src, p.note, "aspect-[4/3]"))
+  ];
+
+  return (
+    <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+120px)]">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-xl font-black tracking-tight whitespace-normal break-words leading-tight">{title}</div>
-          <div className="text-sm text-[var(--muted)]">Read-only view</div>
+          <div className="text-xl font-black tracking-tight break-words leading-tight">{heading}</div>
+          <div className="mt-0.5 text-[12px] text-[var(--muted)] first-letter:uppercase">{subheading}</div>
         </div>
-        <div className="flex flex-wrap justify-start sm:justify-end gap-2 max-w-full">
-          <Link href={`/estimates?clone=${encodeURIComponent(id)}`}><SecondaryButton>Additional quote</SecondaryButton></Link>
-          <Link href={`/estimates?draft=${encodeURIComponent(id)}`}><PrimaryButton>Edit</PrimaryButton></Link>
+        <div className="shrink-0 text-right">
+          <div className="text-xl font-black tracking-tight leading-tight">{money(total)}</div>
+          <div className={"mt-1 inline-block rounded-full border px-2 py-0.5 text-[11px] font-extrabold " + (STATUS_PILL[status] ?? STATUS_PILL.estimate).className}>
+            {(STATUS_PILL[status] ?? STATUS_PILL.estimate).label}
+          </div>
         </div>
       </div>
 
-      <SectionTitle title="Customer" />
-      <GlassCard className="p-4 mb-4">
-        <div className="grid gap-2 text-sm">
-          <div className="flex justify-between gap-3">
-            <div className="text-[var(--muted)]">Name</div>
-            <div className="font-extrabold text-right">{draft.customerName || ""}</div>
-          </div>
-          <div className="flex justify-between gap-3">
-            <div className="text-[var(--muted)]">Phone</div>
-            <div className="font-extrabold text-right">{draft.phoneNumber || ""}</div>
-          </div>
-          <div className="flex justify-between gap-3">
-            <div className="text-[var(--muted)]">Email</div>
-            <div className="font-extrabold text-right">{draft.email || ""}</div>
-          </div>
-        </div>
-      </GlassCard>
+      <div className="grid grid-cols-2 gap-2">
+        <Link href={`/estimates?draft=${encodeURIComponent(id)}`}><PrimaryButton className="w-full">Edit</PrimaryButton></Link>
+        <Link href={`/estimates?clone=${encodeURIComponent(id)}`}><SecondaryButton className="w-full">Additional quote</SecondaryButton></Link>
+      </div>
 
-      <SectionTitle title="Job details" />
-      <GlassCard className="p-4">
-        <div className="grid gap-2 text-sm">
-          <div className="flex justify-between gap-3">
-            <div className="text-[var(--muted)]">Address</div>
-            <div className="font-extrabold text-right">{draft.projectAddress || ""}</div>
+      {contact.length || draft.notes ? (
+        <GlassCard className="p-4">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-3">
+            {contact.map((f) => (
+              <div key={f.label} className={"min-w-0 " + (f.wide ? "col-span-2" : "")}>
+                <div className="text-[11px] text-[var(--muted)]">{f.label}</div>
+                <div className="text-sm font-extrabold break-words">{f.value}</div>
+              </div>
+            ))}
+            {draft.notes ? (
+              <div className="col-span-2">
+                <div className="text-[11px] text-[var(--muted)]">Notes</div>
+                <div className="text-sm whitespace-pre-wrap break-words">{draft.notes}</div>
+              </div>
+            ) : null}
           </div>
-          <div className="flex justify-between gap-3">
-            <div className="text-[var(--muted)]">Style</div>
-            <div className="font-extrabold text-right">{draft.selectedStyle?.name || ""}</div>
+        </GlassCard>
+      ) : null}
+
+      <SectionTitle title="Contract & photos" />
+      <GlassCard className="p-3">
+        <div className={sidePhotos.length ? "grid grid-cols-2 gap-3 items-start" : ""}>
+          <div>
+            <ContractThumbnail draftId={id} onOpen={() => viewContract()} />
+            {sidePhotos.length ? <div className="mt-1 text-[11px] text-[var(--muted)]">Contract</div> : null}
           </div>
-          <div className="flex justify-between gap-3">
-            <div className="text-[var(--muted)]">LF</div>
-            <div className="font-extrabold text-right">{Math.round(totalLf)} LF</div>
-          </div>
-          {draft.notes ? (
-            <div className="pt-2 text-[11px] text-[var(--muted)] whitespace-pre-wrap">{draft.notes}</div>
-          ) : null}
+          {sidePhotos.length ? <div className="grid gap-2">{sidePhotos}</div> : null}
         </div>
+
+        {preInstall.length ? (
+          <div className="mt-3 border-t border-[rgba(255,255,255,.14)] pt-3">
+            <div className="text-[11px] text-[var(--muted)] mb-2">Pre-install photos</div>
+            <div className="grid grid-cols-3 items-start gap-2">
+              {preInstall.map((p, idx) => photoTile(`Open pre-install photo ${idx + 1}`, p.src, p.note, "aspect-square"))}
+            </div>
+          </div>
+        ) : null}
       </GlassCard>
 
       <SectionTitle title="Totals" />
       <GlassCard className="p-4">
         <div className="grid gap-2 text-sm">
-          <div className="flex justify-between gap-3">
-            <div className="text-[var(--muted)]">Materials &amp; expenses</div>
-            <div className="font-extrabold">{money(materialsAndExpensesTotal)}</div>
-          </div>
-          <div className="flex justify-between gap-3">
-            <div className="text-[var(--muted)]">Additional fees</div>
-            <div className="font-extrabold">{money(laborFeesTotalForView)}</div>
-          </div>
-          <div className="flex justify-between gap-3">
-            <div className="text-[var(--muted)]">Fence removal</div>
-            <div className="font-extrabold">{money(removalTotal)}</div>
-          </div>
-          <div className="flex justify-between gap-3">
-            <div className="text-[var(--muted)]">Labor</div>
-            <div className="font-extrabold">{money(laborBaseTotalForView)}</div>
-          </div>
-
-          <div className="h-px bg-[rgba(255,255,255,.12)] my-1" />
-          <div className="flex justify-between gap-3">
-            <div className="font-black">TOTAL</div>
-            <div className="font-black">{money(total)}</div>
-          </div>
-        </div>
-      </GlassCard>
-
-      <SectionTitle title="Attachments" />
-      <GlassCard className="p-4">
-        <div className="grid gap-2">
-          <div className="mt-2">
-            <div className="text-[11px] text-[var(--muted)] mb-2">Contract</div>
-            <ContractThumbnail draftId={id} onOpen={() => viewContract()} />
-          </div>
-
-          {hasProjectPhoto ? (
-            <div className="mt-3">
-              <div className="text-[11px] text-[var(--muted)] mb-2">Project photo</div>
-              <button
-                type="button"
-                data-no-swipe="true"
-                aria-label="Open project photo"
-                onClick={() => viewContract(projectPhotoSrc)}
-                className="block w-full text-left"
-              >
-                <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)]">
-                  <img
-                    src={projectPhotoSrc}
-                    alt=""
-                    className="absolute inset-0 w-full h-full object-cover"
-                    draggable={false}
-                  />
-                </div>
-              </button>
+          {breakdown.map((r) => (
+            <div key={r.label} className="flex justify-between gap-3">
+              <div className="text-[var(--muted)]">{r.label}</div>
+              <div className="font-extrabold">{money(r.value)}</div>
             </div>
-          ) : null}
-
-          {styles.length ? (
-            <div className="mt-3">
-              <div className="text-[11px] text-[var(--muted)] mb-2">Fence style</div>
-              <div className="grid gap-2">
-                {styles.map((p) => (
-                  <button
-                    key={p.src}
-                    type="button"
-                    data-no-swipe="true"
-                    aria-label={`Open fence style ${p.note}`}
-                    onClick={() => viewContract(p.src)}
-                    className="block w-full text-left"
-                  >
-                    <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)]">
-                      <img src={p.src} alt="" className="absolute inset-0 w-full h-full object-cover" draggable={false} />
-                    </div>
-                    <div className="mt-1 text-[11px] text-[var(--muted)] capitalize">{p.note}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          {preInstall.length ? (
-            <div className="mt-3">
-              <div className="text-[11px] text-[var(--muted)] mb-2">Pre-install photos</div>
-              <div className="grid grid-cols-3 gap-2">
-                {preInstall.map((p, idx) => (
-                  <div key={`${draft.id}:pre:${idx}`} className="grid gap-1">
-                    <button
-                      type="button"
-                      data-no-swipe="true"
-                      aria-label={`Open pre-install photo ${idx + 1}`}
-                      onClick={() => viewContract(p.src)}
-                      className="block w-full text-left"
-                    >
-                      <div className="relative w-full aspect-square rounded-2xl overflow-hidden border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)]">
-                        <img
-                          src={p.src}
-                          alt=""
-                          className="absolute inset-0 w-full h-full object-cover"
-                          draggable={false}
-                        />
-                      </div>
-                    </button>
-                    {p.note ? (
-                      <div className="text-[11px] text-[var(--muted)] truncate">{p.note}</div>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          <div className="flex items-center justify-between gap-3 text-sm">
-            <div className="text-[var(--muted)]">Photos</div>
-            <div className="text-[11px] text-[var(--muted)]">
-              {Array.isArray(draft.photos) && draft.photos.length ? `${draft.photos.length} saved` : "None"}
-            </div>
+          ))}
+          <div className="mt-1 flex justify-between gap-3 border-t border-[rgba(255,255,255,.30)] pt-3 text-base font-black">
+            <div>Total</div>
+            <div>{money(total)}</div>
           </div>
         </div>
       </GlassCard>
@@ -666,39 +595,15 @@ export default function QuoteDetailPage() {
       {portalReady
         ? createPortal(
           <div className="vf-sharp fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate" aria-label="Quote actions">
-            <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+16px)]">
-              <div className="backdrop-blur-ios bg-[rgba(20,30,24,.55)] border border-[var(--stroke)] shadow-glass rounded-2xl h-16 flex items-center justify-around gap-2 px-2">
-                <SecondaryButton
-                  data-no-swipe="true"
-                  disabled={!canCall}
-                  onClick={() => {
-                    if (!canCall) return;
-                    window.location.href = `tel:${phoneDigits}`;
-                  }}
-                >
-                  Call
-                </SecondaryButton>
-                <SecondaryButton
-                  data-no-swipe="true"
-                  disabled={!canMessage}
-                  onClick={() => {
-                    if (!canMessage) return;
-                    window.location.href = smsHref;
-                  }}
-                >
-                  Message
-                </SecondaryButton>
-                <SecondaryButton
-                  data-no-swipe="true"
-                  disabled={!canNavigate}
-                  onClick={() => {
-                    if (!canNavigate) return;
-                    openInMaps(String(draft.projectAddress || ""));
-                  }}
-                >
-                  Navigate
-                </SecondaryButton>
-              </div>
+            <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
+              <SwipeBar page="/quotes">
+                <div className="mx-auto grid w-full max-w-[560px] grid-cols-4 gap-2">
+                  <SecondaryButton style={{ paddingInline: 4 }} onClick={() => window.history.back()}>Back</SecondaryButton>
+                  <PrimaryButton style={{ paddingInline: 4 }} disabled={!canCall} onClick={() => window.location.assign(`tel:${phoneDigits}`)}>Call</PrimaryButton>
+                  <PrimaryButton style={{ paddingInline: 4 }} disabled={!canMessage} onClick={() => window.location.assign(smsHref)}>Message</PrimaryButton>
+                  <PrimaryButton style={{ paddingInline: 4 }} disabled={!canNavigate} onClick={() => openInMaps(String(draft.projectAddress || ""))}>Navigate</PrimaryButton>
+                </div>
+              </SwipeBar>
             </div>
           </div>,
           document.body
