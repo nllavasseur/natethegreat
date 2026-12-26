@@ -38,6 +38,14 @@ import {
 
 const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+const QUEUE_BTN =
+  "rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] text-[12px] font-black hover:bg-[rgba(255,255,255,.10)]";
+const QUEUE_BTN_GREEN =
+  "rounded-xl border border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.18)] text-[12px] font-black hover:bg-[rgba(31,200,120,.24)]";
+
+const formatQueueDay = (iso: string) =>
+  new Date(iso + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+
 const ESTIMATE_DOT_COLOR = "hsla(210, 96%, 66%, 0.92)";
 const RESERVED_INSTALL_HUE_MIN = 195;
 const RESERVED_INSTALL_HUE_MAX = 225;
@@ -796,7 +804,6 @@ export default function CalendarPage() {
   const [moveOpenId, setMoveOpenId] = React.useState<string | null>(null);
   const [movePreviewPos, setMovePreviewPos] = React.useState<number | null>(null);
   const [moveError, setMoveError] = React.useState<string>("");
-  const [moveSaving, setMoveSaving] = React.useState(false);
   const [holdOpenId, setHoldOpenId] = React.useState<string | null>(null);
   const [holdDraftIso, setHoldDraftIso] = React.useState<string>("");
   const [highlightQueueId, setHighlightQueueId] = React.useState<string | null>(null);
@@ -2895,7 +2902,7 @@ export default function CalendarPage() {
     });
   }, [installColorMap, soldQueue, today0, workdaySequenceForJob]);
 
-  const [diagOn, setDiagOn] = React.useState(() => {
+  const [diagOn] = React.useState(() => {
     try {
       return typeof window !== "undefined" && new URLSearchParams(window.location.search).has("diag");
     } catch {
@@ -4240,20 +4247,12 @@ export default function CalendarPage() {
               e.stopPropagation();
             }}
           >
-            <GlassCard
-              className="w-full max-w-[440px] mx-auto p-2 overflow-hidden overflow-x-hidden flex flex-col max-h-[calc(100dvh-var(--vf-header-h,0px)-24px)] bg-[rgba(78,91,49,1)]"
-              style={{ background: "rgb(78,91,49)" }}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="text-sm font-black">Job Queue</div>
-                <button
-                  type="button"
-                  onClick={() => setDiagOn((v) => !v)}
-                  className="text-[10px] font-bold text-white/40 px-2 py-1"
-                  aria-label="Toggle diagnostics"
-                >
-                  diag
-                </button>
+            <div className="mx-auto flex max-h-[calc(100dvh-var(--vf-header-h,0px)-24px)] w-full max-w-[520px] flex-col overflow-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgb(24,33,27)] p-3 shadow-glass">
+              <div className="flex items-baseline justify-between gap-3 px-1">
+                <div className="text-2xl font-black tracking-tight">Job Queue</div>
+                <div className="text-[12px] text-[var(--muted)]">
+                  {soldQueue.length} job{soldQueue.length === 1 ? "" : "s"}
+                </div>
               </div>
 
               {diagOn ? (
@@ -4276,390 +4275,233 @@ export default function CalendarPage() {
 
               <div
                 ref={queueListRef}
-                className="mt-2 grid content-start gap-2.5 flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-3 transform-gpu will-change-transform"
+                className="mt-3 grid flex-1 min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overflow-x-hidden pb-1 transform-gpu will-change-transform"
                 style={{ overflowAnchor: "none", WebkitOverflowScrolling: "touch", touchAction: "pan-y", transform: "translateZ(0)" }}
               >
                 {soldQueue.length === 0 ? (
-                  <div className="text-sm text-[var(--muted)]">No sold jobs in queue.</div>
+                  <div className="px-1 text-sm text-[var(--muted)]">No sold jobs in queue.</div>
                 ) : null}
                 {soldQueueComputed.map((row) => {
-                  const { j, idx, allowSat, allowSun, style, lf, labor, hold, startIso, hasStarted, locked, dotColor, endIso, usedWeekend } = row;
-                  const isHi = highlightQueueId === j.id;
-                  const isCurrentQueueJob = idx === 0;
-                  const isActiveForUi = isCurrentQueueJob && hasStarted;
-                  const canInteractLock = isCurrentQueueJob;
-                  const savePending = pendingSaveById[String(j.id)];
-                  const saveErr = saveErrorById[String(j.id)] || "";
+                  const { j, idx, allowSat, allowSun, style, lf, labor, hold, startIso, locked, dotColor, endIso } = row;
+                  const canMove = !hold && !locked;
+                  const originalDays = Math.round(Number((j as any).originalLaborDays) || 0);
+                  const details = [style, lf ? `${Math.round(lf)} LF` : "", j.projectAddress].filter(Boolean).join(" · ");
                   return (
                     <div
                       key={j.id}
                       data-queue-id={j.id}
                       className={
-                        "rounded-2xl border px-2 py-2 transition-colors duration-150 transform-gpu will-change-transform " +
-                        (isHi
+                        "rounded-2xl border p-3 transition-colors duration-150 " +
+                        (highlightQueueId === j.id
                           ? "border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.16)]"
                           : "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)]")
                       }
                     >
-                      <div className="flex flex-col gap-2">
-                        <div className="min-w-0">
-                          <div className="text-[13px] font-black truncate min-w-0">
-                            {j.customerName || j.title || j.projectAddress || j.selectedStyle?.name || "Job"}
-                          </div>
-                          <div className="text-[10px] text-[var(--muted)] mt-0.5 truncate">
-                            {style ? style : ""}
-                            {lf ? ` · ${Math.round(lf)} LF` : ""}
-                            {j.projectAddress ? ` · ${j.projectAddress}` : ""}
-                          </div>
-                          <div className="text-[10px] text-[var(--muted)] mt-0.5 break-words">
-                            {startIso ? `Start ${startIso}` : ""}
-                            {endIso ? ` · End ${endIso}` : ""}
-                            {hold ? ` · Hold ${hold}` : ""}
-                          </div>
+                      <div className="flex items-center gap-2">
+                        <div
+                          className="h-3.5 w-3.5 shrink-0 rounded-full"
+                          style={{ background: dotColor, filter: "saturate(1.8) contrast(1.2)", boxShadow: "0 0 0 1px rgba(0,0,0,.25)" }}
+                          aria-hidden="true"
+                        />
+                        <div className="shrink-0 text-[14px] font-black">#{idx + 1}</div>
+                        <div className="min-w-0 flex-1 truncate text-[15px] font-black">
+                          {j.customerName || j.title || j.projectAddress || style || "Job"}
                         </div>
-                        <div className="w-full grid grid-cols-[auto,1fr,auto] items-center gap-2">
-                          <div className="flex items-center gap-2">
-                            <div
-                              className="h-3.5 w-3.5 rounded-full shrink-0"
-                              style={{
-                                background: dotColor,
-                                filter: "saturate(1.8) contrast(1.2)",
-                                boxShadow: "0 0 0 1px rgba(0,0,0,.25), 0 0 10px rgba(0,0,0,.15)"
-                              }}
-                              aria-hidden="true"
-                            />
-                            <div className="text-[14px] font-black text-white">#{idx + 1}</div>
-                            {savePending ? (
-                              <div
-                                className="rounded-full border border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.18)] px-2 py-[2px] text-[10px] font-black leading-none text-white/90"
-                                title="Saving…"
-                              >
-                                Sync…
-                              </div>
-                            ) : saveErr ? (
-                              <div
-                                className="rounded-full border border-[rgba(255,80,80,.55)] bg-[rgba(255,80,80,.18)] px-2 py-[2px] text-[10px] font-black leading-none text-white"
-                                title={saveErr}
-                              >
-                                Unsynced
-                              </div>
-                            ) : null}
-                          </div>
-
-                          <div className="flex justify-center">
-                            <div className="inline-flex rounded-2xl border border-[rgba(255,255,255,.14)] bg-[rgba(0,0,0,.18)] overflow-hidden">
-                              <button
-                                type="button"
-                                data-no-swipe="true"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  adjustLaborDays(j.id, -1, j);
-                                }}
-                                className="px-5 py-3 text-[18px] font-black bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)]"
-                                aria-label="Decrease labor days"
-                              >
-                                -
-                              </button>
-                              <div className="px-5 py-3 text-[18px] font-black leading-none min-w-[56px] text-center">
-                                {labor}
-                              </div>
-                              <button
-                                type="button"
-                                data-no-swipe="true"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  adjustLaborDays(j.id, 1, j);
-                                }}
-                                className="px-5 py-3 text-[18px] font-black bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)]"
-                                aria-label="Increase labor days"
-                              >
-                                +
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              data-no-swipe="true"
-                              disabled={!canInteractLock}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-
-                                if (!canInteractLock) return;
-
-                                if (locked) {
-                                  // Unlock = clear explicit start so it rebases from today.
-                                  setQueueLocked(j.id, false, undefined, j as any);
-                                } else {
-                                  // Lock = pin whatever the queue currently has scheduled.
-                                  if (!startIso) return;
-                                  setQueueLocked(j.id, true, startIso, j as any);
-                                }
-                              }}
-                              className={
-                                "rounded-full border px-3 py-2 text-[11px] font-black leading-none transition " +
-                                (canInteractLock
-                                  ? locked
-                                    ? "border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.18)] hover:bg-[rgba(31,200,120,.24)]"
-                                    : "border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.14)] hover:bg-[rgba(31,200,120,.18)]"
-                                  : "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50")
-                              }
-                              title={
-                                isCurrentQueueJob
-                                  ? locked
-                                    ? "Locked (anchored)"
-                                    : "Unlocked (can slide)"
-                                  : "Only the #1 job can be locked"
-                              }
-                            >
-                              {locked ? "Locked" : "Unlock"}
-                            </button>
-
-                            <div className="flex flex-col gap-1">
-                              <button
-                                type="button"
-                                data-no-swipe="true"
-                                disabled={Boolean(hold) || locked || idx <= 0}
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  void moveQueue(j.id, -1);
-                                }}
-                                className={
-                                  "rounded-lg border px-2 py-1 text-[11px] font-black leading-none " +
-                                  (Boolean(hold) || locked || idx <= 0
-                                    ? "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50"
-                                    : "border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] hover:bg-[rgba(31,200,120,.18)]")
-                                }
-                                aria-label="Move up"
-                                title="Move up"
-                              >
-                                ▲
-                              </button>
-                              <button
-                                type="button"
-                                data-no-swipe="true"
-                                disabled={Boolean(hold) || locked || idx >= soldQueueComputed.length - 1}
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  void moveQueue(j.id, 1);
-                                }}
-                                className={
-                                  "rounded-lg border px-2 py-1 text-[11px] font-black leading-none " +
-                                  (Boolean(hold) || locked || idx >= soldQueueComputed.length - 1
-                                    ? "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50"
-                                    : "border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] hover:bg-[rgba(31,200,120,.18)]")
-                                }
-                                aria-label="Move down"
-                                title="Move down"
-                              >
-                                ▼
-                              </button>
-                            </div>
-
-                            <button
-                              type="button"
-                              data-no-swipe="true"
-                              disabled={Boolean(hold) || locked}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                if (locked) return;
-                                setMoveOpenId(j.id);
-                                setMovePreviewPos(idx + 1);
-                                setMoveError("");
-                                setMoveSaving(false);
-                              }}
-                              className={
-                                "rounded-2xl border px-4 py-2 text-[14px] font-black leading-none " +
-                                (hold || locked
-                                  ? "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50"
-                                  : "border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)]")
-                              }
-                              aria-label="Move"
-                              title="Move"
-                            >
-                              Move
-                            </button>
-                          </div>
-                        </div>
-
-                      <div className="mt-1.5 flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          data-no-swipe="true"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            if (holdOpenId === j.id) {
-                              setHoldOpenId(null);
-                              return;
-                            }
-                            setHoldOpenId(j.id);
-                            setHoldDraftIso(hold);
-                          }}
-                          className={
-                            "rounded-full border px-3 py-1 text-[10px] font-black leading-none transition max-w-[120px] truncate " +
-                            (hold
-                              ? "border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.14)] hover:bg-[rgba(31,200,120,.20)]"
-                              : "border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)]")
-                          }
-                          title={hold ? `Hold ${hold}` : "Hold"}
-                        >
-                          {hold ? `Hold ${hold}` : "Hold"}
-                        </button>
-
-                        <button
-                          type="button"
-                          data-no-swipe="true"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            handleComplete(j.id);
-                          }}
-                          className="rounded-full border px-3 py-1 text-[10px] font-black leading-none transition border-[rgba(31,200,120,.55)] bg-[rgba(31,200,120,.18)] hover:bg-[rgba(31,200,120,.24)]"
-                          title="Mark job complete"
-                        >
-                          Complete
-                        </button>
-
-                        <div className="inline-flex rounded-2xl border border-[rgba(255,255,255,.14)] overflow-hidden">
-                          <button
-                            type="button"
-                            data-no-swipe="true"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              toggleWeekendAllowed(j.id, "sat", j);
-                            }}
-                            className={
-                              "px-5 py-3 text-[16px] font-black transition-colors " +
-                              (allowSat
-                                ? "border-r border-[rgba(255,255,255,.14)] bg-[rgba(255,80,80,.18)] hover:bg-[rgba(255,80,80,.24)]"
-                                : "border-r border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] opacity-80")
-                            }
-                            aria-pressed={allowSat}
-                          >
-                            Sat
-                          </button>
-                          <button
-                            type="button"
-                            data-no-swipe="true"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              toggleWeekendAllowed(j.id, "sun", j);
-                            }}
-                            className={
-                              "px-5 py-3 text-[16px] font-black transition-colors " +
-                              (allowSun
-                                ? "bg-[rgba(255,80,80,.18)] hover:bg-[rgba(255,80,80,.24)]"
-                                : "bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] opacity-80")
-                            }
-                            aria-pressed={allowSun}
-                          >
-                            Sun
-                          </button>
-                        </div>
-
-                        <button
-                          type="button"
-                          data-no-swipe="true"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            resetLaborDays(j.id);
-                          }}
-                          className="rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-2 py-1.5 text-[11px] font-black"
-                        >
-                          Reset
-                        </button>
-                      </div>
-
-                        {holdOpenId === j.id ? (
-                          <div
-                            className="mt-1 grid gap-2 min-w-0"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                            }}
-                            onPointerDown={(e) => {
-                              e.stopPropagation();
-                            }}
-                          >
-                            <input
-                              type="date"
-                              value={holdDraftIso}
-                              onChange={(e) => setHoldDraftIso(e.currentTarget.value)}
-                              className="w-full max-w-full min-w-0 rounded-xl px-2 py-1.5 text-[11px] font-black bg-[rgba(255,255,255,.06)] border border-[rgba(255,255,255,.14)] outline-none"
-                            />
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                              <button
-                                type="button"
-                                data-no-swipe="true"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  setHoldDate(j.id, undefined);
-                                  setHoldOpenId(null);
-                                  setHoldDraftIso("");
-                                }}
-                                className="w-full rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-2 py-1.5 text-[11px] font-black"
-                              >
-                                Clear
-                              </button>
-                              <button
-                                type="button"
-                                data-no-swipe="true"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  setHoldOpenId(null);
-                                }}
-                                className="w-full rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-2 py-1.5 text-[11px] font-black"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                data-no-swipe="true"
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  setHoldDate(j.id, holdDraftIso || undefined);
-                                  setHoldOpenId(null);
-                                }}
-                                className="w-full rounded-xl border border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] px-2 py-1.5 text-[11px] font-black"
-                              >
-                                Save
-                              </button>
-                            </div>
+                        {pendingSaveById[String(j.id)] ? (
+                          <div className="shrink-0 text-[11px] text-[var(--muted)]">Saving…</div>
+                        ) : saveErrorById[String(j.id)] ? (
+                          <div className="shrink-0 text-[11px] font-black text-[rgb(255,130,130)]" title={saveErrorById[String(j.id)]}>
+                            Not synced
                           </div>
                         ) : null}
+                        {idx === 0 ? (
+                          <button
+                            type="button"
+                            data-no-swipe="true"
+                            aria-pressed={locked}
+                            onClick={() => {
+                              // Unlocking lets it move with today; locking keeps the start date it has now.
+                              if (locked) setQueueLocked(j.id, false, undefined, j as any);
+                              else if (startIso) setQueueLocked(j.id, true, startIso, j as any);
+                            }}
+                            className={"h-8 shrink-0 px-3 " + (locked ? QUEUE_BTN_GREEN : QUEUE_BTN)}
+                          >
+                            {locked ? "Locked" : "Lock"}
+                          </button>
+                        ) : locked ? (
+                          <div className="shrink-0 text-[11px] text-[var(--muted)]">Locked</div>
+                        ) : null}
                       </div>
+
+                      {details ? <div className="mt-1 truncate text-[12px] text-[var(--muted)] first-letter:uppercase">{details}</div> : null}
+                      <div className="mt-1 text-[13px] font-extrabold">
+                        {startIso ? formatQueueDay(startIso) : "No date yet"}
+                        {endIso && endIso !== startIso ? ` – ${formatQueueDay(endIso)}` : ""}
+                        {hold ? <span className="text-[rgb(255,206,110)]"> · On hold</span> : null}
+                      </div>
+
+                      <div className="mt-2.5 grid grid-cols-2 gap-2">
+                        <div className="grid h-10 grid-cols-[1fr_auto_1fr] overflow-hidden rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(0,0,0,.18)]">
+                          <button
+                            type="button"
+                            data-no-swipe="true"
+                            onClick={() => adjustLaborDays(j.id, -1, j)}
+                            className="bg-[rgba(255,255,255,.06)] text-[16px] font-black hover:bg-[rgba(255,255,255,.10)]"
+                            aria-label="Decrease labor days"
+                          >
+                            -
+                          </button>
+                          <div className="grid min-w-[60px] place-items-center px-1 text-[13px] font-black">
+                            {labor} day{Number(labor) === 1 ? "" : "s"}
+                          </div>
+                          <button
+                            type="button"
+                            data-no-swipe="true"
+                            onClick={() => adjustLaborDays(j.id, 1, j)}
+                            className="bg-[rgba(255,255,255,.06)] text-[16px] font-black hover:bg-[rgba(255,255,255,.10)]"
+                            aria-label="Increase labor days"
+                          >
+                            +
+                          </button>
+                        </div>
+                        <div className="grid h-10 grid-cols-2 overflow-hidden rounded-xl border border-[rgba(255,255,255,.14)]">
+                          {(
+                            [
+                              ["sat", "Sat", allowSat],
+                              ["sun", "Sun", allowSun]
+                            ] as const
+                          ).map(([which, label, on]) => (
+                            <button
+                              key={which}
+                              type="button"
+                              data-no-swipe="true"
+                              aria-pressed={on}
+                              onClick={() => toggleWeekendAllowed(j.id, which, j)}
+                              className={
+                                "text-[13px] font-black " +
+                                (which === "sat" ? "border-r border-[rgba(255,255,255,.14)] " : "") +
+                                (on ? "bg-[rgba(255,80,80,.34)]" : "bg-[rgba(255,255,255,.06)] text-[var(--muted)] hover:bg-[rgba(255,255,255,.10)]")
+                              }
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="mt-2 grid grid-cols-[2.5rem_2.5rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)] gap-2">
+                        <button
+                          type="button"
+                          data-no-swipe="true"
+                          disabled={!canMove || idx <= 0}
+                          onClick={() => void moveQueue(j.id, -1)}
+                          className={"h-10 " + QUEUE_BTN}
+                          aria-label="Move up"
+                        >
+                          ▲
+                        </button>
+                        <button
+                          type="button"
+                          data-no-swipe="true"
+                          disabled={!canMove || idx >= soldQueueComputed.length - 1}
+                          onClick={() => void moveQueue(j.id, 1)}
+                          className={"h-10 " + QUEUE_BTN}
+                          aria-label="Move down"
+                        >
+                          ▼
+                        </button>
+                        <button
+                          type="button"
+                          data-no-swipe="true"
+                          disabled={!canMove}
+                          onClick={() => {
+                            setMoveOpenId(j.id);
+                            setMovePreviewPos(idx + 1);
+                            setMoveError("");
+                          }}
+                          className="h-10 rounded-xl border border-[rgba(255,196,90,.55)] bg-[rgba(255,196,90,.14)] text-[12px] font-black hover:bg-[rgba(255,196,90,.22)]"
+                        >
+                          Move
+                        </button>
+                        <button
+                          type="button"
+                          data-no-swipe="true"
+                          aria-expanded={holdOpenId === j.id}
+                          onClick={() => {
+                            setHoldOpenId(holdOpenId === j.id ? null : j.id);
+                            setHoldDraftIso(hold);
+                          }}
+                          className={"h-10 " + (hold ? QUEUE_BTN_GREEN : QUEUE_BTN)}
+                        >
+                          Hold
+                        </button>
+                        <button type="button" data-no-swipe="true" onClick={() => handleComplete(j.id)} className={"h-10 " + QUEUE_BTN_GREEN}>
+                          Complete
+                        </button>
+                      </div>
+
+                      {originalDays > 0 && originalDays !== Number(labor) ? (
+                        <button
+                          type="button"
+                          data-no-swipe="true"
+                          onClick={() => resetLaborDays(j.id, j)}
+                          className="mt-2 text-[12px] font-extrabold text-[var(--muted)] underline underline-offset-2"
+                        >
+                          Reset to {originalDays} day{originalDays === 1 ? "" : "s"}
+                        </button>
+                      ) : null}
+
+                      {holdOpenId === j.id ? (
+                        <div className="mt-2 grid gap-2 border-t border-[rgba(255,255,255,.14)] pt-3">
+                          <div className="text-[11px] text-[var(--muted)]">Hold until</div>
+                          <input
+                            type="date"
+                            aria-label="Hold until"
+                            value={holdDraftIso}
+                            onChange={(e) => setHoldDraftIso(e.currentTarget.value)}
+                            className="h-10 w-full min-w-0 max-w-full rounded-xl border px-3 text-[16px] font-extrabold outline-none"
+                          />
+                          <div className="grid grid-cols-3 gap-2">
+                            <button
+                              type="button"
+                              data-no-swipe="true"
+                              onClick={() => {
+                                setHoldDate(j.id, undefined);
+                                setHoldOpenId(null);
+                                setHoldDraftIso("");
+                              }}
+                              className={"h-10 " + QUEUE_BTN}
+                            >
+                              Clear
+                            </button>
+                            <button type="button" data-no-swipe="true" onClick={() => setHoldOpenId(null)} className={"h-10 " + QUEUE_BTN}>
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              data-no-swipe="true"
+                              onClick={() => {
+                                setHoldDate(j.id, holdDraftIso || undefined);
+                                setHoldOpenId(null);
+                              }}
+                              className={"h-10 " + QUEUE_BTN_GREEN}
+                            >
+                              Save
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
                     </div>
                   );
                 })}
               </div>
 
-              <div className="sticky bottom-0 -mx-2 mt-2 px-2 pb-[calc(env(safe-area-inset-bottom)+8px)]">
-                <div className="backdrop-blur-ios bg-[rgba(20,30,24,.55)] border border-[var(--stroke)] shadow-glass rounded-2xl p-2">
-                  <div className="flex items-center justify-start px-1">
-                    <SecondaryButton
-                      data-no-swipe="true"
-                      onClick={() => setQueueOpen(false)}
-                    >
-                      Close
-                    </SecondaryButton>
-                  </div>
-                </div>
+              <div className="pt-3">
+                <button type="button" data-no-swipe="true" onClick={() => setQueueOpen(false)} className={"px-4 py-2 " + QUEUE_BTN}>
+                  Close
+                </button>
               </div>
-            </GlassCard>
+            </div>
           </div>
         </div>,
         document.body
@@ -4676,7 +4518,6 @@ export default function CalendarPage() {
             setMoveOpenId(null);
             setMovePreviewPos(null);
             setMoveError("");
-            setMoveSaving(false);
           }}
         >
           <div
@@ -4689,21 +4530,9 @@ export default function CalendarPage() {
               e.stopPropagation();
             }}
           >
-            <GlassCard className="p-3 overflow-hidden overflow-x-hidden flex flex-col">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-sm font-black">Move job</div>
-                <SecondaryButton
-                  data-no-swipe="true"
-                  type="button"
-                  onClick={() => {
-                    setMoveOpenId(null);
-                    setMovePreviewPos(null);
-                    setMoveError("");
-                    setMoveSaving(false);
-                  }}
-                >
-                  Close
-                </SecondaryButton>
+            <GlassCard className="p-3 overflow-hidden overflow-x-hidden flex flex-col" style={{ background: "rgb(24,33,27)" }}>
+              <div className="min-w-0 truncate text-base font-black">
+                Move {String(soldQueue.find((q) => q.id === moveOpenId)?.customerName || "job")}
               </div>
 
               {moveError ? (
@@ -4712,7 +4541,7 @@ export default function CalendarPage() {
                 </div>
               ) : null}
 
-              <div className="mt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="mt-2 flex items-center justify-between gap-2">
                 <button
                   type="button"
                   data-no-swipe="true"
@@ -4738,7 +4567,7 @@ export default function CalendarPage() {
                       setMovePreviewPos(next);
                     }
                   }}
-                  className="w-full sm:w-auto rounded-2xl border border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] px-5 py-4 text-[18px] font-black leading-none"
+                  className="rounded-2xl border border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] px-5 py-4 text-[18px] font-black leading-none"
                   aria-label="Move up"
                 >
                   ▲
@@ -4777,58 +4606,24 @@ export default function CalendarPage() {
                       setMovePreviewPos(next);
                     }
                   }}
-                  className="w-full sm:w-auto rounded-2xl border border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] px-5 py-4 text-[18px] font-black leading-none"
+                  className="rounded-2xl border border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] px-5 py-4 text-[18px] font-black leading-none"
                   aria-label="Move down"
                 >
                   ▼
                 </button>
               </div>
 
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <SecondaryButton
-                  data-no-swipe="true"
-                  onClick={() => {
-                    setMoveOpenId(null);
-                    setMovePreviewPos(null);
-                    setMoveError("");
-                    setMoveSaving(false);
-                  }}
-                >
-                  Cancel
-                </SecondaryButton>
-                <PrimaryButton
-                  data-no-swipe="true"
-                  type="button"
-                  disabled={moveSaving}
-                  onClick={async (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (!moveOpenId) return;
-                    const pos = typeof movePreviewPos === "number" ? movePreviewPos : null;
-                    if (!pos) return;
-                    if (moveSaving) return;
-                    setMoveSaving(true);
-                    setMoveError("");
-                    try {
-                      const res: any = await applyMoveToPosition(moveOpenId, pos);
-                      if (!res?.ok) {
-                        const reason = String(res?.reason || "MOVE_FAILED");
-                        setMoveError(reason);
-                        setMoveSaving(false);
-                        return;
-                      }
-                      setMoveOpenId(null);
-                      setMovePreviewPos(null);
-                      setMoveSaving(false);
-                    } catch {
-                      setMoveError("MOVE_EXCEPTION");
-                      setMoveSaving(false);
-                    }
-                  }}
-                >
-                  {moveSaving ? "Saving…" : "Save"}
-                </PrimaryButton>
-              </div>
+              <PrimaryButton
+                data-no-swipe="true"
+                className="mt-3 w-full"
+                onClick={() => {
+                  setMoveOpenId(null);
+                  setMovePreviewPos(null);
+                  setMoveError("");
+                }}
+              >
+                Done
+              </PrimaryButton>
             </GlassCard>
           </div>
         </div>,
