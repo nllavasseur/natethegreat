@@ -14,6 +14,7 @@ import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select 
 import { IconCamera, IconChevronRight, IconPhoto, IconRefresh, IconTrash } from "@/components/icons";
 import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
 import { openInMaps } from "@/lib/maps";
+import { NATHAN } from "@/lib/salesperson";
 import { combinePreInstall, removedPhotoKeys } from "@/lib/preInstallPhotos";
 import { inkForStorage, inkFromStorage, type PhotoInk, type SavedPhotoInk } from "@/lib/photoInk";
 import { keepScrollTop, pageScroller } from "@/lib/quotesPlace";
@@ -5302,10 +5303,7 @@ function EstimatesPageInner() {
       company: {
         name: "Vasseur Fencing",
         tagline: "Fencing Contractor",
-        salespersonName: "Nathan LaVasseur",
-        addressLines: ["1415 Snowmass Rd.", "Columbus, OH 43235"],
-        email: "nathan@vasseurfencing.com",
-        phone: "(231) 260-0635",
+        ...NATHAN,
         logoUrl: "/IMG_3454.JPG",
         contractText:
           "By signing below, the homeowner agrees to the scope of work and pricing described in this estimate."

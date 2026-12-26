@@ -7,6 +7,7 @@ import { markCalendarReturn } from "@/lib/calendarPlace";
 import { jobPhotos, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 import { contractEmailUrl } from "@/lib/contractEmail";
 import { money } from "@/lib/money";
+import { NATHAN, useSalesperson } from "@/lib/salesperson";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
 import { DEFAULT_WORKSPACE_ID, fetchDraft, resolveWorkspaceId } from "@/lib/draftsStore";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
@@ -732,10 +733,7 @@ function buildContractFromDraft(draftId: string, draft: any): ContractData {
     company: {
       name: "Vasseur Fencing",
       tagline: "Fencing Contractor",
-      salespersonName: "Nathan LaVasseur",
-      addressLines: ["1415 Snowmass Rd.", "Columbus, OH 43235"],
-      email: "nathan@vasseurfencing.com",
-      phone: "(231) 260-0635",
+      ...NATHAN,
       logoUrl: "/IMG_3454.JPG"
     },
     estimate: {
@@ -1498,7 +1496,12 @@ function Table({ title, rows }: { title: string; rows: ContractRow[] }) {
 }
 
 export default function EstimateContractPage() {
-  const [data, setData] = React.useState<ContractData | null>(null);
+  const [savedData, setData] = React.useState<ContractData | null>(null);
+  const salesperson = useSalesperson();
+  const data = React.useMemo<ContractData | null>(
+    () => (savedData ? { ...savedData, company: { ...savedData.company, ...salesperson } } : null),
+    [salesperson, savedData]
+  );
   const pageRef = React.useRef<HTMLElement | null>(null);
   const [portalReady, setPortalReady] = React.useState(false);
   const [embed, setEmbed] = React.useState(false);
@@ -1957,7 +1960,7 @@ export default function EstimateContractPage() {
         to,
         customerName: String(data.estimate?.customer?.name || ""),
         sender: String(data.company?.salespersonName || ""),
-        phone: String(data.company?.phone || "(231) 260-0635"),
+        phone: String(data.company?.phone || ""),
         email: String(data.company?.email || "")
       });
       window.location.href = url;
