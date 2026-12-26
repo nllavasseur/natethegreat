@@ -811,7 +811,7 @@ export default function CalendarPage() {
   const highlightTimeoutRef = React.useRef<number | null>(null);
   const queueListRef = React.useRef<HTMLDivElement | null>(null);
   const [changedWeekends, setChangedWeekends] = React.useState<string[]>([]);
-  const queueAnchorRef = React.useRef<{ id: string; anchorTop: number } | null>(null);
+  const queueAnchorRef = React.useRef<{ id: string; anchorTop: number; before: Element | null } | null>(null);
   const completesBackfillAtRef = React.useRef(0);
   const debouncedRefreshFnRef = React.useRef<(() => void) | null>(null);
   const remoteRefreshInFlightRef = React.useRef(false);
@@ -1748,7 +1748,7 @@ export default function CalendarPage() {
       if (root && el) {
         const rootRect = root.getBoundingClientRect();
         const elRect = el.getBoundingClientRect();
-        queueAnchorRef.current = { id: sid, anchorTop: elRect.top - rootRect.top };
+        queueAnchorRef.current = { id: sid, anchorTop: elRect.top - rootRect.top, before: el.previousElementSibling };
       } else {
         queueAnchorRef.current = null;
       }
@@ -1766,7 +1766,10 @@ export default function CalendarPage() {
           String((a as any).id ?? "").localeCompare(String((b as any).id ?? ""))
         );
       const res = await moveSoldJobRelativePipeline({ id: sid, dir, soldSnapshot: soldSnapshot as any });
-      if (!(res as any)?.ok) return res as any;
+      if (!(res as any)?.ok) {
+        queueAnchorRef.current = null;
+        return res as any;
+      }
       const store = readDraftStore();
       setDrafts((prev) => {
         const byId = new Map<string, any>();
@@ -2441,6 +2444,8 @@ export default function CalendarPage() {
     if (!root) return;
     const el = root.querySelector(`[data-queue-id="${CSS?.escape ? CSS.escape(snap.id) : snap.id}"]`) as HTMLElement | null;
     if (!el) return;
+    // Another update got here first; wait for the one that moves the card.
+    if (el.previousElementSibling === snap.before) return;
 
     try {
       const rootRect = root.getBoundingClientRect();
@@ -4238,13 +4243,13 @@ export default function CalendarPage() {
 
       {portalReady && queueOpen ? createPortal(
         <div
-          className="vf-sharp fixed inset-0 z-[70] overflow-x-hidden"
+          className="vf-sharp fixed inset-0 z-[70] overflow-clip"
           role="dialog"
           aria-modal="true"
           style={{ touchAction: "pan-y" }}
         >
           <div
-            className="absolute inset-0 bg-black/40"
+            className="absolute inset-0 touch-none bg-black/40"
             onPointerDown={(e) => {
               if (e.target !== e.currentTarget) return;
               e.preventDefault();
@@ -4265,7 +4270,9 @@ export default function CalendarPage() {
             }}
           >
             <div className="mx-auto flex max-h-[calc(100dvh-var(--vf-header-h,0px)-24px)] w-full max-w-[520px] flex-col overflow-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgb(24,33,27)] p-3 shadow-glass">
-              <div className="flex items-baseline justify-between gap-3 px-1">
+              {/* Only the list takes drags. An iPhone otherwise starts dragging the page
+                  behind, and the list won't scroll until that settles. */}
+              <div className="flex touch-none items-baseline justify-between gap-3 px-1">
                 <div className="text-2xl font-black tracking-tight">Job Queue</div>
                 <div className="text-[12px] text-[var(--muted)]">
                   {soldQueue.length} job{soldQueue.length === 1 ? "" : "s"}
@@ -4292,8 +4299,8 @@ export default function CalendarPage() {
 
               <div
                 ref={queueListRef}
-                className="mt-3 grid flex-1 min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overflow-x-hidden pb-1 transform-gpu will-change-transform"
-                style={{ overflowAnchor: "none", WebkitOverflowScrolling: "touch", touchAction: "pan-y", transform: "translateZ(0)" }}
+                className="mt-3 grid flex-1 min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overflow-x-hidden overscroll-contain pb-1"
+                style={{ overflowAnchor: "none", touchAction: "pan-y" }}
               >
                 {soldQueue.length === 0 ? (
                   <div className="px-1 text-sm text-[var(--muted)]">No sold jobs in queue.</div>
@@ -4525,7 +4532,7 @@ export default function CalendarPage() {
                 })}
               </div>
 
-              <div className="pt-3">
+              <div className="touch-none pt-3">
                 <button type="button" data-no-swipe="true" onClick={() => setQueueOpen(false)} className={"px-4 py-2 " + QUEUE_BTN}>
                   Close
                 </button>
