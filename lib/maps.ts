@@ -10,3 +10,20 @@ export function openInMaps(address: string) {
   }
   window.open(`https://maps.apple.com/?q=${q}`, "_blank", "noopener,noreferrer");
 }
+
+// The Google Maps app if it's on this phone, or else its website.
+export function openInGoogleMaps(address: string) {
+  const q = encodeURIComponent(address.trim());
+  if (!q) return;
+  const web = `https://www.google.com/maps/search/?api=1&query=${q}`;
+  if (!/iPhone|iPad|iPod/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent))) {
+    window.open(web, "_blank", "noopener,noreferrer");
+    return;
+  }
+  // Leaving for the app hides this page. If it's still showing, the app isn't there.
+  const fallback = window.setTimeout(() => {
+    if (document.visibilityState === "visible") window.location.href = web;
+  }, 1500);
+  document.addEventListener("visibilitychange", () => window.clearTimeout(fallback), { once: true });
+  window.location.href = `comgooglemaps://?q=${q}`;
+}

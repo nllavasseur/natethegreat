@@ -8,19 +8,33 @@ import { tasksFor, whenText, type JobTask } from "@/lib/jobReminders";
 import type { useJobTasks } from "@/lib/useJobTasks";
 
 type Tasks = ReturnType<typeof useJobTasks>;
-export type ToDoJob = { id: string; name: string; startIso: string };
+export type ToDoJob = { id: string; name: string; startIso: string; address: string; phone: string };
+
+// What tapping a task's words does. The box beside it checks it off.
+const ACTIONS: Partial<Record<string, { hint: string; needs?: "address" | "phone"; missing?: string }>> = {
+  orderMaterials: { hint: "Open the contract" },
+  call811: { hint: "Open the address in Google Maps", needs: "address", missing: "No address saved" },
+  notifyCustomer: { hint: "Text the customer", needs: "phone", missing: "No phone number saved" }
+};
+export type ToDoAction = (job: ToDoJob, key: string) => void;
 
 const COLOR = { late: "text-[rgb(255,140,140)]", due: "text-[rgb(255,214,10)]", later: "text-[var(--muted)]" };
 // Only the next jobs to start are worth a reminder.
 const REMIND_JOBS = 3;
 
-function TaskLine({ task, onCheck, onRemove }: { task: JobTask; onCheck: () => void; onRemove?: () => void }) {
+function TaskLine({ task, job, onAct, onCheck, onRemove }: { task: JobTask; job: ToDoJob; onAct: ToDoAction; onCheck: () => void; onRemove?: () => void }) {
+  const action = task.custom ? undefined : ACTIONS[task.key];
+  const canAct = Boolean(action) && (!action!.needs || Boolean(job[action!.needs].trim()));
   return (
     <div className="flex items-center gap-1">
-      <button type="button" role="checkbox" aria-checked={task.done} data-no-swipe="true" onClick={onCheck} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left">
+      <button type="button" role="checkbox" aria-checked={task.done} aria-label={`Done: ${task.label}`} data-no-swipe="true" onClick={onCheck} className="-ml-2 grid h-11 w-11 shrink-0 place-items-center">
         <span className={"grid h-6 w-6 shrink-0 place-items-center rounded border-2 text-base font-black leading-none " + (task.done ? "border-[rgb(31,200,120)] bg-[rgb(31,200,120)] text-black" : "border-[rgba(255,255,255,.75)]")}>{task.done ? "✓" : ""}</span>
-        <span className="min-w-0">
-          <span className={"block break-words text-[15px] font-extrabold" + (task.done ? " text-[var(--muted)] line-through" : "")}>{task.label}</span>
+      </button>
+      {/* Without an action of its own, the words check it off too. */}
+      <button type="button" data-no-swipe="true" disabled={Boolean(action) && !canAct} onClick={() => (action ? onAct(job, task.key) : onCheck())} className="min-h-11 min-w-0 flex-1 py-1 text-left">
+        <span className="block min-w-0">
+          <span className={"block break-words text-[15px] font-extrabold" + (task.done ? " text-[var(--muted)] line-through" : canAct ? " underline underline-offset-2" : "")}>{task.label}</span>
+          {action && !task.done ? <span className="block text-[12px] text-[rgba(255,255,255,.8)]">{canAct ? action.hint : action.missing}</span> : null}
           {task.done ? (
             task.by?.name ? <span className="block text-[12px] text-[rgb(120,225,170)]">{task.by.name}, {noteTime(task.by.at)}</span> : null
           ) : task.level === "later" ? null : (
@@ -37,7 +51,7 @@ function TaskLine({ task, onCheck, onRemove }: { task: JobTask; onCheck: () => v
 
 // Everything for one job, including what isn't due yet. quiet: no "due" labels,
 // for jobs that aren't coming up next.
-export function JobTasksPanel({ job, tasks, todayKey, quiet, onClose }: { job: ToDoJob; tasks: Tasks; todayKey: string; quiet: boolean; onClose: () => void }) {
+export function JobTasksPanel({ job, tasks, todayKey, quiet, onAct, onClose }: { job: ToDoJob; tasks: Tasks; todayKey: string; quiet: boolean; onAct: ToDoAction; onClose: () => void }) {
   const [label, setLabel] = React.useState("");
   const [error, setError] = React.useState("");
   const row = tasks.rows.get(job.id);
@@ -58,7 +72,7 @@ export function JobTasksPanel({ job, tasks, todayKey, quiet, onClose }: { job: T
       {error ? <div role="alert" className="mt-2 text-sm font-extrabold text-[rgb(255,170,170)]">{error}</div> : null}
       <div className="mt-2 min-h-0 overflow-y-auto overscroll-contain">
         {tasksFor(row, job.startIso, todayKey).map((t) => (
-          <TaskLine key={t.key} task={quiet ? { ...t, level: "later" } : t} onCheck={() => void run(tasks.check(job.id, t.key, t.custom, !t.done))} onRemove={t.done ? undefined : () => void run(tasks.remove(job.id, t.key, t.custom))} />
+          <TaskLine key={t.key} job={job} onAct={onAct} task={quiet ? { ...t, level: "later" } : t} onCheck={() => void run(tasks.check(job.id, t.key, t.custom, !t.done))} onRemove={t.done ? undefined : () => void run(tasks.remove(job.id, t.key, t.custom))} />
         ))}
         {Object.values(row?.hidden ?? {}).some(Boolean) ? (
           <button type="button" onClick={() => void run(tasks.restore(job.id))} className="min-h-11 text-[13px] font-extrabold underline underline-offset-2">Bring back the ones marked not needed</button>
@@ -88,7 +102,7 @@ export function toDoSummary({ jobs, tasks, notes, todayKey }: { jobs: ToDoJob[];
   return { upcoming: tasks.ready ? upcoming : [], count: (tasks.ready ? due.length : 0) + notes.length, late: tasks.ready ? due.filter((t) => t.level === "late").length : 0 };
 }
 
-export function ToDoPanel({ summary, tasks, notes, reads, people, todayKey, onOpenJob, onClose }: { summary: ReturnType<typeof toDoSummary>; tasks: Tasks; notes: CrewNote[]; reads: NoteRead[]; people: Person[]; todayKey: string; onOpenJob: (job: ToDoJob) => void; onClose: () => void }) {
+export function ToDoPanel({ summary, tasks, notes, reads, people, todayKey, onAct, onOpenJob, onClose }: { summary: ReturnType<typeof toDoSummary>; tasks: Tasks; notes: CrewNote[]; reads: NoteRead[]; people: Person[]; todayKey: string; onAct: ToDoAction; onOpenJob: (job: ToDoJob) => void; onClose: () => void }) {
   const [error, setError] = React.useState("");
   // Checked off here: they stay in view, so a wrong tap can be undone.
   const [checked, setChecked] = React.useState<Record<string, string[]>>({});
@@ -121,7 +135,7 @@ export function ToDoPanel({ summary, tasks, notes, reads, people, todayKey, onOp
                 </div>
                 <button type="button" onClick={() => onOpenJob(job)} className="min-h-11 shrink-0 px-1 text-[12px] font-extrabold underline underline-offset-2">All tasks</button>
               </div>
-              {shown.map((t) => <TaskLine key={t.key} task={t} onCheck={() => void check(job.id, t)} />)}
+              {shown.map((t) => <TaskLine key={t.key} job={job} onAct={onAct} task={t} onCheck={() => void check(job.id, t)} />)}
               {shown.length ? null : <div className="mt-1 text-[13px] font-extrabold text-[rgb(120,225,170)]">{left ? "Nothing due yet" : "✓ All set"}</div>}
             </div>
           );

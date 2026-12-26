@@ -19,7 +19,7 @@ import { customerFirstName } from "@/lib/contractEmail";
 import { assignJobColors, readLocalJobColors, syncJobColors } from "@/lib/jobColors";
 import { decideTimeOff, fetchTimeOff, isOffOn, isUpcoming, timeOffDates, type TimeOff } from "@/lib/timeOff";
 import { clearCalendarPlace, readCalendarReturn, saveCalendarPlace } from "@/lib/calendarPlace";
-import { openInMaps } from "@/lib/maps";
+import { openInGoogleMaps, openInMaps } from "@/lib/maps";
 import { DAY_GAP_PX, useDaySwipe } from "@/lib/useDaySwipe";
 import { useSwipe } from "@/lib/useSwipe";
 import { keepAligned, pageScroller } from "@/lib/quotesPlace";
@@ -2158,7 +2158,7 @@ export default function CalendarPage() {
 
   const jobTasks = useJobTasks(soldQueue);
   const toDoJobs = React.useMemo(
-    () => soldQueue.map((j): ToDoJob => ({ id: String(j.id), name: String(j.customerName || j.title || j.projectAddress || "Job"), startIso: j.installDate })),
+    () => soldQueue.map((j): ToDoJob => ({ id: String(j.id), name: String(j.customerName || j.title || j.projectAddress || "Job"), startIso: j.installDate, address: String(j.projectAddress || ""), phone: String((j as any).customerPhone || (j as any).phone || (j as any).phoneNumber || "") })),
     [soldQueue]
   );
   const toDoNow = toDoSummary({ jobs: toDoJobs, tasks: jobTasks, notes: toDo, todayKey });
@@ -3277,6 +3277,24 @@ export default function CalendarPage() {
     void savePlacement(draft, best);
   };
 
+  // From a task's words: the thing you need to get it done.
+  const actOnTask = (job: ToDoJob, key: string) => {
+    const j = soldQueue.find((q) => String(q.id) === job.id);
+    if (!j) return;
+    if (key === "call811") return openInGoogleMaps(job.address);
+    if (key === "notifyCustomer") {
+      const first = customerFirstName(String(j.customerName || ""));
+      const start = new Date(`${job.startIso}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+      const text = `Hi${first ? ` ${first}` : ""}, this is ${readSavedMe()?.name || "Vasseur Fencing"}${readSavedMe()?.name ? " with Vasseur Fencing" : ""}. Your fence install is scheduled to start ${start}.`;
+      window.location.assign(`sms:${job.phone.replace(/[^0-9+]/g, "")}?&body=${encodeURIComponent(text)}`);
+      return;
+    }
+    if (key !== "orderMaterials") return;
+    // Back from the contract lands on this job's day.
+    saveCalendarPlace({ month: `${job.startIso.slice(0, 7)}-01`, day: job.startIso, pageTop: pageScroller()?.scrollTop ?? 0, jobId: job.id, jobTop: 80 });
+    openContractPreview(j);
+  };
+
   const dayActions = (day: Date): MenuAction[] => [
     {
       label: "New estimate",
@@ -3816,9 +3834,9 @@ export default function CalendarPage() {
       {menu ? <ActionMenu menu={menu} onClose={closeMenu} /> : null}
 
       {toDoOpen ? (
-        <ToDoPanel summary={toDoNow} tasks={jobTasks} notes={toDo} reads={crewNotes.reads} people={people} todayKey={todayKey} onOpenJob={setTasksJob} onClose={() => setToDoOpen(false)} />
+        <ToDoPanel summary={toDoNow} tasks={jobTasks} notes={toDo} reads={crewNotes.reads} people={people} todayKey={todayKey} onAct={actOnTask} onOpenJob={setTasksJob} onClose={() => setToDoOpen(false)} />
       ) : null}
-      {tasksJob ? <JobTasksPanel job={tasksJob} tasks={jobTasks} todayKey={todayKey} quiet={!isNextUp(tasksJob.id)} onClose={() => setTasksJob(null)} /> : null}
+      {tasksJob ? <JobTasksPanel job={tasksJob} tasks={jobTasks} todayKey={todayKey} quiet={!isNextUp(tasksJob.id)} onAct={actOnTask} onClose={() => setTasksJob(null)} /> : null}
       {noteForm ? (
         <NoteForm
           title={noteForm.day ? `Note for ${dayLabel(noteForm.day)}` : "New note"}
