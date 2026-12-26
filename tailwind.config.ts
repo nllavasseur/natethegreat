@@ -6,6 +6,8 @@ export default {
     "./components/**/*.{ts,tsx}",
     "./lib/**/*.{ts,tsx}"
   ],
+  // Touch screens get stuck showing hover styles after a touch or swipe.
+  future: { hoverOnlyWhenSupported: true },
   theme: {
     extend: {
       boxShadow: {
