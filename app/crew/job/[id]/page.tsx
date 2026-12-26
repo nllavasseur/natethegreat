@@ -4,13 +4,12 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import React from "react";
 import ContractPhotos from "@/components/ContractPhotos";
+import ContactButtons from "@/components/crew/ContactButtons";
 import { installDates, useCrew } from "@/components/crew/CrewShell";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
-import { customerFirstName } from "@/lib/contractEmail";
 import { fetchCrewJob, readSavedCrewJob, type CrewJob } from "@/lib/crewStore";
 import { addInstallPhoto, fetchInstallPhotos, installPhotoCaption, removeInstallPhoto, type InstallPhoto } from "@/lib/installPhotos";
 import { withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
-import { openInMaps } from "@/lib/maps";
 
 const GATES = { none: "", walk: "Walk gate", double: "Double gate" };
 
@@ -109,9 +108,6 @@ export default function CrewJobPage() {
     );
 
   const install = installs.find((j) => j.id === jobId);
-  const phone = String(job.phoneNumber || "").replace(/[^0-9+]/g, "");
-  const canCall = phone.length >= 7;
-  const first = customerFirstName(job.customerName || "");
   const fence = job.segments.filter((s) => !s.removed);
   const feet = (n: number) => Math.round(n * 100) / 100;
   const lf = feet(fence.reduce((sum, s) => sum + s.length, 0));
@@ -146,11 +142,7 @@ export default function CrewJobPage() {
         <div className="text-sm text-[var(--muted)] first-letter:uppercase">{[job.style, `${lf} LF`].filter(Boolean).join(" · ")}</div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
-        <PrimaryButton className="py-3" style={{ paddingInline: 4 }} disabled={!canCall} onClick={() => window.location.assign(`tel:${phone}`)}>Call</PrimaryButton>
-        <PrimaryButton className="py-3" style={{ paddingInline: 4 }} disabled={!canCall} onClick={() => window.location.assign(`sms:${phone}?&body=${encodeURIComponent(first ? `Hi ${first}` : "Hi")}`)}>Message</PrimaryButton>
-        <PrimaryButton className="py-3" style={{ paddingInline: 4 }} disabled={!job.projectAddress?.trim()} onClick={() => openInMaps(job.projectAddress || "")}>Navigate</PrimaryButton>
-      </div>
+      <ContactButtons name={job.customerName || ""} phone={job.phoneNumber || ""} address={job.projectAddress || ""} />
 
       <GlassCard className="grid gap-3 p-4">
         {([["Address", job.projectAddress], ["Phone", job.phoneNumber], ["Email", job.email]] as const).map(([label, value]) =>

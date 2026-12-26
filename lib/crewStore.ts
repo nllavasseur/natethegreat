@@ -84,6 +84,20 @@ export async function fetchCrewJob(id: string) {
   return res;
 }
 
+const CONTACT_FRESH_MS = 5 * 60_000;
+const contactAt = new Map<string, number>();
+
+// Phone numbers aren't in the calendar, so they come from the job itself. The
+// saved copy is used if it was just loaded.
+export async function fetchCrewPhone(id: string) {
+  const saved = readSavedCrewJob(id);
+  if (saved && Date.now() - (contactAt.get(id) ?? 0) < CONTACT_FRESH_MS) return saved.phoneNumber;
+  const res = await fetchCrewJob(id);
+  if (!res.ok) return saved?.phoneNumber ?? null;
+  contactAt.set(id, Date.now());
+  return res.data?.phoneNumber ?? null;
+}
+
 // Signed out or shut off: leave nothing about customers on the phone.
 export function clearCrewData() {
   try {

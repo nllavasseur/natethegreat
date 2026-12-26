@@ -15,7 +15,7 @@ import { fetchTimeOff, type TimeOff } from "@/lib/timeOff";
 
 const REFRESH_MS = 60_000;
 
-export type Install = { id: string; name: string; address: string; style: string; lf: number; color: string; first: string; last: string; days: string[] };
+export type Install = { id: string; name: string; customerName: string; address: string; style: string; lf: number; color: string; first: string; last: string; days: string[] };
 
 export function installDates(j: Install) {
   const f = (iso: string) => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
@@ -71,6 +71,7 @@ function buildInstalls(calendar: CrewCalendar, today: Date) {
       return {
         id: j.id,
         name: j.customerName || j.title || j.projectAddress || "Job",
+        customerName: j.customerName || "",
         address: j.projectAddress || "",
         style: j.style || "",
         lf: Number(j.lf) || 0,

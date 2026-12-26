@@ -4,8 +4,10 @@ import Link from "next/link";
 import React from "react";
 import { createPortal } from "react-dom";
 import PullToRefresh from "@/components/PullToRefresh";
+import ContactButtons from "@/components/crew/ContactButtons";
 import { installDates, useCrew, type Install } from "@/components/crew/CrewShell";
 import { GlassCard, SecondaryButton } from "@/components/ui";
+import { fetchCrewPhone, readSavedCrewJob } from "@/lib/crewStore";
 import { addDays, toKey } from "@/lib/schedule";
 import { isOffOn } from "@/lib/timeOff";
 import { DAY_GAP_PX, useDaySwipe } from "@/lib/useDaySwipe";
@@ -29,6 +31,24 @@ function InstallCard({ job }: { job: Install }) {
         {[job.style, job.lf ? `${job.lf} LF` : "", job.address].filter(Boolean).join(" · ")}
       </div>
     </Link>
+  );
+}
+
+// A job in the day pop-up, with the buttons for reaching the customer.
+function DayInstall({ job }: { job: Install }) {
+  const [phone, setPhone] = React.useState(() => readSavedCrewJob(job.id)?.phoneNumber ?? "");
+  React.useEffect(() => {
+    let cancelled = false;
+    void fetchCrewPhone(job.id).then((p) => !cancelled && setPhone(p ?? ""));
+    return () => {
+      cancelled = true;
+    };
+  }, [job.id]);
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
+      <InstallCard job={job} />
+      <ContactButtons name={job.customerName} phone={phone} address={job.address} />
+    </div>
   );
 }
 
@@ -105,15 +125,16 @@ export default function CrewSchedulePage() {
         <div className="text-xl font-black tracking-tight">{longDay(d)}</div>
         {blocked.has(key) ? <div className="mt-1 text-sm font-extrabold text-[rgb(255,150,150)]">Blocked</div> : null}
         {offLabel(key) ? <div className="mt-1 text-sm font-extrabold text-[rgb(255,214,10)]">{offLabel(key)}</div> : null}
-        <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2">
-          {jobs.map((j) => <InstallCard key={j.id} job={j} />)}
+        <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-4">
+          {jobs.map((j) => <DayInstall key={j.id} job={j} />)}
           {jobs.length ? null : <div className="text-sm text-[var(--muted)]">{ready ? "No installs this day." : "Loading…"}</div>}
         </div>
       </>
     );
   };
 
-  const upcoming = installs.filter((j) => j.last >= toKey(today));
+  const monthKey = toKey(month).slice(0, 7);
+  const monthInstalls = installs.filter((j) => j.days.some((d) => d.startsWith(monthKey)));
 
   return (
     <div className="space-y-4">
@@ -143,14 +164,13 @@ export default function CrewSchedulePage() {
         </div>
       </div>
 
-      {upcoming.length ? (
-        <GlassCard className="p-3">
-          <div className="text-base font-extrabold">Coming up</div>
-          <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2">
-            {upcoming.map((j) => <InstallCard key={j.id} job={j} />)}
-          </div>
-        </GlassCard>
-      ) : null}
+      <GlassCard className="p-3">
+        <div className="text-base font-extrabold">{month.toLocaleString("en-US", { month: "long" })} installs</div>
+        <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2">
+          {monthInstalls.map((j) => <InstallCard key={j.id} job={j} />)}
+          {monthInstalls.length ? null : <div className="text-sm text-[var(--muted)]">{ready ? "No installs this month." : "Loading…"}</div>}
+        </div>
+      </GlassCard>
 
       {dayOpen ? createPortal(
         <div
