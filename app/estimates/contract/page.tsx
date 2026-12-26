@@ -85,6 +85,12 @@ function goBack() {
   window.history.back();
 }
 
+function formatContractDate(value: unknown) {
+  const date = new Date(String(value || ""));
+  if (!Number.isFinite(date.getTime())) return String(value || "");
+  return date.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+}
+
 function buildContractFromDraft(draftId: string, draft: any): ContractData {
   const items: QuoteItem[] = Array.isArray(draft?.items) ? (draft.items as QuoteItem[]) : [];
   const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
@@ -734,7 +740,7 @@ function buildContractFromDraft(draftId: string, draft: any): ContractData {
     estimate: {
       id: String(draftId || ""),
       name: estimateName || undefined,
-      submittedOn: new Date().toISOString(),
+      submittedOn: new Date(Number(draft?.createdAt) || Date.now()).toISOString(),
       customer: { name: customerName, phone: phoneNumber, email },
       projectAddress,
       styleTitle,
@@ -1085,7 +1091,7 @@ function renderContractPdfFile(data: ContractData, docTitle: string, scaleMode: 
     }
     y += 11;
   };
-  drawCenteredLabelValue("Submitted on:", String(estimate.submittedOn || ""));
+  drawCenteredLabelValue("Submitted on:", formatContractDate(estimate.submittedOn));
   drawCenteredLabelValue("Estimate For:", "");
   if (estimate.customer.name) drawCenteredLabelValue("", String(estimate.customer.name));
   if (estimate.projectAddress) drawCenteredLabelValue("", String(estimate.projectAddress));
@@ -1528,8 +1534,11 @@ export default function EstimateContractPage() {
   // copy is both complete and newer. Returns whether a full contract was shown.
   const showDraft = React.useCallback(async (id: string, isCancelled: () => boolean) => {
     const snap = readUnsavedSnapshot();
-    const local = snapshotMatchesDraftId(snap, id) ? snap : readDraftStore()?.[id];
-    const localTs = local === snap ? Number.MAX_SAFE_INTEGER : draftTs(local);
+    const saved = readDraftStore()?.[id];
+    const unsaved = snapshotMatchesDraftId(snap, id);
+    // Unsaved edits don't carry the date the estimate was created.
+    const local = unsaved ? { ...snap, createdAt: saved?.createdAt } : saved;
+    const localTs = unsaved ? Number.MAX_SAFE_INTEGER : draftTs(local);
     const localComplete = hasContractDetail(local);
     // Refreshes run often, so keep the same list unless it really changed.
     const showPhotos = async (...drafts: any[]) => {
@@ -1550,6 +1559,7 @@ export default function EstimateContractPage() {
       void showPhotos(remote, local);
       return hasContractDetail(remote);
     }
+    if (localComplete && !local.createdAt && remote?.createdAt) setDataFromDraft(id, { ...local, createdAt: remote.createdAt });
     void showPhotos(local, remote);
     return localComplete;
   }, [setDataFromDraft]);
@@ -2106,7 +2116,7 @@ export default function EstimateContractPage() {
 
         <section className="submittedBlock">
           <div className="submittedLabel">Submitted on:</div>
-          <div className="submittedValue">{estimate.submittedOn}</div>
+          <div className="submittedValue">{formatContractDate(estimate.submittedOn)}</div>
           <div className="submittedLabel">Estimate For:</div>
           <div className="submittedValue">{estimate.customer.name}</div>
           <div className="submittedValue">{estimate.projectAddress}</div>

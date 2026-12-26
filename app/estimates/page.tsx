@@ -11,7 +11,7 @@ import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
 import SwipeGallery from "@/components/SwipeGallery";
 import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select } from "@/components/ui";
-import { IconCamera, IconChevronRight, IconPhoto, IconRefresh } from "@/components/icons";
+import { IconCamera, IconChevronRight, IconPhoto, IconRefresh, IconTrash } from "@/components/icons";
 import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
 import { openInMaps } from "@/lib/maps";
 import { inkForStorage, inkFromStorage, type PhotoInk, type SavedPhotoInk } from "@/lib/photoInk";
@@ -5254,7 +5254,8 @@ function EstimatesPageInner() {
       }));
 
     const contractId = String(overrideDraftId || draftId || "");
-    const submittedOn = new Date().toISOString();
+    const createdAt = Number(readDraftStore()[contractId]?.createdAt) || Date.now();
+    const submittedOn = new Date(createdAt).toISOString();
     const contractEstimateName = String(estimateName || "").trim();
     const styleTitle = (() => {
       const fb = fenceBuilder && typeof fenceBuilder === "object" ? (fenceBuilder as any) : null;
@@ -8517,7 +8518,7 @@ function EstimatesPageInner() {
                       return undefined;
                     })()}
                     className={
-                      "w-full min-w-0 h-[42px] px-0.5 py-0 text-[11px] whitespace-nowrap leading-none transition-none active:bg-[rgba(31,200,120,.22)] active:border-[rgba(31,200,120,.40)]"
+                      "w-full min-w-0 h-[42px] !px-0.5 py-0 !text-[12px] text-center whitespace-nowrap leading-none transition-none active:bg-[rgba(31,200,120,.22)] active:border-[rgba(31,200,120,.40)]"
                     }
                   >
                     {(() => {
@@ -8532,8 +8533,8 @@ function EstimatesPageInner() {
                     data-no-swipe="true"
                     onClick={() => patchSegment(seg.id, { removal: !Boolean((seg as any).removal) })}
                     aria-pressed={Boolean((seg as any).removal)}
-                    aria-label="Fence removal"
-                    title="Fence removal"
+                    aria-label="Tear out old fence"
+                    title="Tear out old fence"
                     style={
                       Boolean((seg as any).removal)
                         ? {
@@ -8544,10 +8545,10 @@ function EstimatesPageInner() {
                         : undefined
                     }
                     className={
-                      "w-full min-w-0 h-[42px] px-0.5 py-0 text-[11px] whitespace-nowrap leading-none transition-none active:bg-[rgba(255,214,10,.34)] active:border-[rgba(255,214,10,.65)]"
+                      "w-full min-w-0 h-[42px] !px-0.5 py-0 !text-[12px] text-center whitespace-nowrap leading-none transition-none active:bg-[rgba(255,214,10,.34)] active:border-[rgba(255,214,10,.65)]"
                     }
                   >
-                    Tear out
+                    <IconTrash className="mx-auto h-5 w-5" />
                   </SecondaryButton>
                 </div>
 
@@ -9735,7 +9736,7 @@ function EstimatesPageInner() {
                           <div>
                             <div className="text-sm font-extrabold">Fence removal</div>
                             <div className="text-[11px] text-[var(--muted)]">
-                              {removalLf > 0 ? `${removalLf.toFixed(0)} LF at $5/LF` : "$5/LF. Tap Tear out on a segment to include it."}
+                              {removalLf > 0 ? `${removalLf.toFixed(0)} LF at $5/LF` : "$5/LF. Tap the trash can on a segment to include it."}
                             </div>
                           </div>
                           <div className="text-sm font-black">{money(removalTotal)}</div>
