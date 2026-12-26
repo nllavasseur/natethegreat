@@ -5,7 +5,7 @@ import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
-import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
+import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle, Input } from "@/components/ui";
 import { money } from "@/lib/money";
 import { computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
 import { DEFAULT_WORKSPACE_ID, fetchDraftIndex, fetchDrafts, fetchDraftsByIds, fetchQuotesEntries, fetchQuotesEntryIds, patchEntriesStatus, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
@@ -305,6 +305,7 @@ export default function QuotesPage() {
   const [scheduleForId, setScheduleForId] = useState<string | null>(null);
   const [scheduleDate, setScheduleDate] = useState<string>("");
   const [scheduleTime, setScheduleTime] = useState<string>("");
+  const [scheduleAddress, setScheduleAddress] = useState("");
   const [scheduleAssignee, setScheduleAssignee] = useState<DraftEntry["estimateAssignee"] | "">("");
   const [portalReady, setPortalReady] = useState(false);
   const [expandedCustomerStacks, setExpandedCustomerStacks] = useState<Record<string, boolean>>(() => placeOnOpen.expanded ?? {});
@@ -435,9 +436,11 @@ export default function QuotesPage() {
     }
   }, [drafts]);
 
-  function setDraftScheduledAt(id: string, scheduledAt: string | null, estimateAssignee?: DraftEntry["estimateAssignee"] | null) {
+  function setDraftScheduledAt(id: string, scheduledAt: string | null, estimateAssignee?: DraftEntry["estimateAssignee"] | null, address = "") {
     try {
       const sid = String(id);
+      // Left blank never clears one that's already saved.
+      const addressPatch = address.trim() ? { projectAddress: address.trim() } : {};
       void (async () => {
         const store = readDraftStore();
         const existingFromStore: any = store[sid];
@@ -466,6 +469,7 @@ export default function QuotesPage() {
           ...(existingFromStore ? { ...(existingFromStore as any) } : {}),
           scheduledAt: nextScheduledAt,
           estimateAssignee: nextEstimateAssignee,
+          ...addressPatch,
           updatedAt: now,
           calendarHidden: false,
           ...(nextStatus ? { status: nextStatus } : {})
@@ -483,6 +487,7 @@ export default function QuotesPage() {
                   ...d,
                   scheduledAt: nextScheduledAt,
                   estimateAssignee: nextEstimateAssignee,
+                  ...addressPatch,
                   updatedAt: now,
                   calendarHidden: false,
                   ...(nextStatus ? { status: nextStatus as any } : {})
@@ -2293,8 +2298,9 @@ export default function QuotesPage() {
                         const existing = String((q as any)?.scheduledAt || fromState?.scheduledAt || cur?.scheduledAt || "");
                         const existingAssignee = String(
                           (q as any)?.estimateAssignee || fromState?.estimateAssignee || cur?.estimateAssignee || ""
-                        );
+                        ).toLowerCase();
                         setScheduleForId(q.id);
+                        setScheduleAddress(String((q as any)?.projectAddress || fromState?.projectAddress || cur?.projectAddress || ""));
                         const prefill = scheduledAtToPrefill(existing);
                         if (prefill) {
                           setScheduleDate(prefill.date);
@@ -2537,6 +2543,11 @@ export default function QuotesPage() {
                 </SecondaryButton>
               </div>
 
+              <label className="mt-3 grid gap-1">
+                <span className="text-[11px] text-[var(--muted)]">Address</span>
+                <Input value={scheduleAddress} onChange={(e) => setScheduleAddress(e.target.value)} placeholder="Street, city" autoComplete="off" />
+              </label>
+
               <div className="mt-3 grid gap-2">
                 <div className="text-[11px] text-[var(--muted)]">Date &amp; time</div>
                 <div className="grid gap-2 sm:grid-cols-2 items-end">
@@ -2631,7 +2642,7 @@ export default function QuotesPage() {
                     // Treat date+time as local time; store as ISO.
                     const dt = new Date(`${d}T${t}`);
                     if (!Number.isFinite(dt.getTime())) return;
-                    setDraftScheduledAt(id, dt.toISOString(), (scheduleAssignee ? (scheduleAssignee as any) : null) as any);
+                    setDraftScheduledAt(id, dt.toISOString(), (scheduleAssignee ? (scheduleAssignee as any) : null) as any, scheduleAddress);
                     setScheduleForId(null);
                     setScheduleDate("");
                     setScheduleTime("");

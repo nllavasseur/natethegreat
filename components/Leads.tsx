@@ -105,8 +105,8 @@ function ScheduleForm({ lead, onDone, onCancel }: { lead: Lead; onDone: () => vo
         <label className="grid min-w-0 gap-1 text-[13px] font-extrabold">Time<input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="min-h-11 w-full min-w-0 rounded-xl border px-3 text-[16px] outline-none" style={picker} /></label>
       </div>
       <div className="grid grid-cols-2 gap-2" role="group" aria-label="Estimator">
-        {["Nate", "Cam"].map((name) => (
-          <button key={name} type="button" aria-pressed={who === name} onClick={() => setWho((prev) => (prev === name ? "" : name))} className={"min-h-11 rounded-xl border text-sm font-extrabold " + (who === name ? "border-[rgb(31,200,120)] bg-[rgba(31,200,120,.3)]" : "border-[rgba(255,255,255,.2)] bg-[rgba(0,0,0,.2)]")}>{name}</button>
+        {([["nate", "Nate"], ["cam", "Cam"]] as const).map(([name, label]) => (
+          <button key={name} type="button" aria-pressed={who === name} onClick={() => setWho((prev) => (prev === name ? "" : name))} className={"min-h-11 rounded-xl border text-sm font-extrabold " + (who === name ? "border-[rgb(31,200,120)] bg-[rgba(31,200,120,.3)]" : "border-[rgba(255,255,255,.2)] bg-[rgba(0,0,0,.2)]")}>{label}</button>
         ))}
       </div>
       {error ? <div role="alert" className="text-sm font-extrabold">{error}</div> : null}

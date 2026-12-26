@@ -2802,7 +2802,7 @@ export default function CalendarPage() {
     setEfPhone(String((full as any).phoneNumber || (full as any).customerPhone || (full as any).phone || ""));
     setEfEmail(String((full as any).email || (full as any).customerEmail || ""));
     setEfTime(`${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`);
-    setEfAssignee(String((full as any).estimateAssignee || ""));
+    setEfAssignee(String((full as any).estimateAssignee || "").toLowerCase());
     setEstimateFormOpen(true);
   };
 
@@ -4707,7 +4707,7 @@ export default function CalendarPage() {
                 <div>
                   <div className="text-[11px] text-[var(--muted)] mb-1">Estimator</div>
                   <div className="flex gap-2">
-                    {["Nate", "Cam"].map((who) => (
+                    {([["nate", "Nate"], ["cam", "Cam"]] as const).map(([who, label]) => (
                       <button
                         key={who}
                         type="button"
@@ -4720,7 +4720,7 @@ export default function CalendarPage() {
                             : "border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)]")
                         }
                       >
-                        {who}
+                        {label}
                       </button>
                     ))}
                   </div>
