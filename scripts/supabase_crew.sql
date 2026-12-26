@@ -193,6 +193,33 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     select src, at, v ->> 'name' as name, public.vf_num(v ->> 'qty') as qty, v ->> 'unit' as unit
     from rows
     where v ->> 'section' = 'materials' and public.vf_num(v ->> 'qty') > 0
+  ), combos as (
+    select c.v, c.at from j, jsonb_array_elements(public.vf_list(j.d -> 'comboCards')) with ordinality c (v, at)
+    where coalesce(c.v -> 'selectedStyle' ->> 'name', '') <> ''
+  ), cards as (
+    select v, at from combos
+    union all
+    select jsonb_build_object('fenceType', j.d -> 'selectedFenceType', 'selectedStyle', j.d -> 'selectedStyle',
+      'materialsDetails', j.d -> 'materialsDetails', 'extraPosts', j.d -> 'extraPosts'), 1
+    from j where not exists (select 1 from combos) and coalesce(j.d -> 'selectedStyle' ->> 'name', '') <> ''
+  ), design as (
+    select x.v from j, jsonb_array_elements(public.vf_list(j.d -> 'fenceBuilder' -> 'designs')) x (v)
+    where x.v ->> 'id' = j.d -> 'fenceBuilder' ->> 'selectedDesignId'
+      and exists (select 1 from cards where lower(trim(cards.v -> 'selectedStyle' ->> 'name')) = 'fence builder')
+    limit 1
+  ), parts as (
+    -- A part added by hand is saved as "catalog:<key>", with its name in the catalog.
+    select p.src, p.at, p.qty, coalesce((
+      select c ->> 'name' from j, jsonb_array_elements(public.vf_list(j.d -> 'fenceBuilder' -> 'catalog')) c
+      where 'catalog:' || (c ->> 'key') = p.name limit 1), p.name) as name
+    from (
+      select 'panel' as src, x.at, x.v ->> 'materialKey' as name, public.vf_num(x.v ->> 'qtyPerPanel') as qty
+      from design, jsonb_array_elements(public.vf_list(design.v -> 'panelComponents')) with ordinality x (v, at)
+      union all
+      select 'post', x.at, x.v ->> 'materialKey', public.vf_num(x.v ->> 'qtyPerPost')
+      from design, jsonb_array_elements(public.vf_list(design.v -> 'postComponents')) with ordinality x (v, at)
+    ) p
+    where coalesce(p.name, '') <> '' and p.qty > 0
   )
   select jsonb_build_object(
     'id', j.job_id,
@@ -205,6 +232,8 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     'notes', j.d ->> 'notes',
     'segments', coalesce((
       select jsonb_agg(jsonb_build_object(
+        'id', s.v ->> 'id',
+        'build', s.v ->> 'cardId',
         'label', s.v ->> 'label',
         'length', public.vf_num(s.v ->> 'length'),
         'gate', coalesce(s.v ->> 'gateType', case when s.v ->> 'gate' = 'true' then 'walk' else 'none' end),
@@ -213,6 +242,38 @@ returns jsonb language sql stable security definer set search_path = '' as $$
       ) order by s.at)
       from jsonb_array_elements(public.vf_list(j.d -> 'segments')) with ordinality s (v, at)
       where public.vf_num(s.v ->> 'length') > 0), '[]'::jsonb),
+    -- How it's built. Only the settings named here, none of which hold a price.
+    'builds', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', c.v ->> 'id',
+        'fenceType', c.v ->> 'fenceType',
+        'style', c.v -> 'selectedStyle' ->> 'name',
+        'extraPosts', public.vf_num(c.v ->> 'extraPosts'),
+        'extraPostSize', public.vf_num(c.v ->> 'extraPostSize'),
+        'details', coalesce((
+          select jsonb_object_agg(m.key, m.value)
+          from jsonb_each(case when jsonb_typeof(c.v -> 'materialsDetails') = 'object' then c.v -> 'materialsDetails' else '{}'::jsonb end) m
+          where m.key in ('woodType', 'railMaterial', 'topCapMaterial', 'picketMaterial', 'picketSpacingIn', 'trimMaterial',
+            'twoByTwoMaterial', 'horizontalCedarBoardProfile', 'horizontalCedarBoardMaterial', 'horizontalCedarVerticals',
+            'shadowboxBoardMaterial', 'postDim', 'postSize', 'postType', 'postCaps', 'topCaps', 'arbor', 'splitRailRails',
+            'splitRailWireMesh', 'splitRailMaterial', 'fourRailPoplarWireMesh', 'fourRailPoplarPostCaps', 'fourRailPoplarThreeRail',
+            'fourRailWireMeshWireMesh', 'fourRailWireMeshPostCaps', 'fourRailWireMeshThreeRail', 'pictureFrameTrimPieces',
+            'pictureFrameTrimMaterial', 'takeoffPreset', 'aluminumPanelHeight', 'mansfieldWalkGateOptions', 'mansfieldDoubleGateOptions',
+            'atlanticWalkGateOptions', 'atlanticDoubleGateOptions', 'pacificWalkGateOptions', 'pacificDoubleGateOptions',
+            'toledoWalkGateOptions', 'toledoDoubleGateOptions', 'vinylColor', 'vinylPanelWidthFt', 'vinylPanelHeightFt',
+            'vinylPostSize', 'vinylTop', 'vinylGateWidths')), '{}'::jsonb)
+      ) order by c.at)
+      from cards c), '[]'::jsonb),
+    'design', (
+      select jsonb_build_object(
+        'name', x.v ->> 'name',
+        'postCentersFt', public.vf_num(x.v ->> 'postCentersFt'),
+        'pickets', case when x.v ->> 'picketsEnabled' = 'true' then x.v ->> 'picketMaterial' end,
+        'picketSpacingIn', case when x.v ->> 'picketsEnabled' = 'true' then public.vf_num(x.v ->> 'picketSpacingIn') end,
+        'wireMesh', coalesce(x.v ->> 'wireMeshEnabled', 'false') = 'true',
+        'perPanel', coalesce((select jsonb_agg(jsonb_build_object('name', p.name, 'qty', p.qty) order by p.at) from parts p where p.src = 'panel'), '[]'::jsonb),
+        'perPost', coalesce((select jsonb_agg(jsonb_build_object('name', p.name, 'qty', p.qty) order by p.at) from parts p where p.src = 'post'), '[]'::jsonb))
+      from design x),
     -- The contract's rule: the takeoff if there is one, or the older item list.
     'materials', coalesce((
       select jsonb_agg(jsonb_build_object('name', m.name, 'qty', m.qty, 'unit', m.unit) order by m.at)

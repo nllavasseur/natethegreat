@@ -7,6 +7,7 @@ import ContractPhotos from "@/components/ContractPhotos";
 import ContactButtons from "@/components/crew/ContactButtons";
 import { installDates, useCrew } from "@/components/crew/CrewShell";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
+import { buildRows } from "@/lib/buildDetails";
 import { fetchCrewJob, readSavedCrewJob, type CrewJob } from "@/lib/crewStore";
 import { addInstallPhoto, fetchInstallPhotos, installPhotoCaption, removeInstallPhoto, type InstallPhoto } from "@/lib/installPhotos";
 import { withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
@@ -114,6 +115,20 @@ export default function CrewJobPage() {
   const tearOut = feet(job.segments.filter((s) => s.tearOut).reduce((sum, s) => sum + s.length, 0));
   const allPhotos = [...photos, ...(installPhotos ?? []).map((p) => ({ src: p.src, note: installPhotoCaption(p) }))];
   const canAdd = me.role === "crew";
+  // A section with no style of its own belongs to the first.
+  const all = job.builds ?? [];
+  const buildOf = (s: CrewJob["segments"][number]) => all.find((b) => b.id && b.id === s.build) ?? all[0];
+  const builds = all
+    .map((build) => ({
+      build,
+      rows: buildRows(build, job.design ?? null),
+      sections: job.segments.filter((s) => buildOf(s) === build).map((s) => s.label).filter(Boolean).join(", ")
+    }))
+    .filter((b) => b.rows.length);
+  const gateText = (s: CrewJob["segments"][number]) => {
+    const width = buildOf(s)?.fenceType === "vinyl" && s.id ? Number(buildOf(s).details.vinylGateWidths?.[s.id]) : 0;
+    return GATES[s.gate] + (width && s.gate !== "none" ? ` ${width}"${s.gate === "double" ? " each side" : ""}` : "");
+  };
 
   const remove = async (p: InstallPhoto) => {
     setRemoveError("");
@@ -153,11 +168,36 @@ export default function CrewJobPage() {
             </div>
           ) : null
         )}
+        {photos.length ? (
+          <div className="border-t border-[rgba(255,255,255,.14)] pt-3">
+            <div className="mb-2 text-[12px] text-[var(--muted)]">Job photos</div>
+            <div className="grid grid-cols-3 items-start gap-2 sm:grid-cols-5">
+              {photos.map((p, i) => <PhotoTile key={p.src} src={p.src} caption={p.note} onOpen={() => setOpenAt(i + 1)} />)}
+            </div>
+          </div>
+        ) : null}
       </GlassCard>
 
       {job.notes?.trim() ? (
         <Section title="Notes"><div className="whitespace-pre-wrap break-words text-sm">{job.notes}</div></Section>
       ) : null}
+
+      {builds.map(({ build, rows, sections }, i) => (
+        <Section key={i} title={builds.length > 1 ? `Build details: ${build.style.charAt(0).toUpperCase()}${build.style.slice(1)}` : "Build details"}>
+          {builds.length > 1 && sections ? <div className="mb-2 text-[12px] text-[var(--muted)]">For {sections}</div> : null}
+          <div className="divide-y divide-[rgba(255,255,255,.12)] text-sm">
+            {rows.map((r) => (
+              <div key={r.label} className="flex justify-between gap-4 py-2">
+                <span className="shrink-0 text-[var(--muted)]">{r.label}</span>
+                <span className="min-w-0 text-right">
+                  <span className="break-words font-extrabold">{r.value}</span>
+                  {r.changed ? <span className="mt-1 block text-[12px] font-extrabold text-[rgb(255,214,10)]">Different from usual</span> : null}
+                </span>
+              </div>
+            ))}
+          </div>
+        </Section>
+      ))}
 
       {job.segments.length ? (
         <Section title="Fence">
@@ -165,7 +205,7 @@ export default function CrewJobPage() {
             {job.segments.map((s, i) => (
               <div key={i} className="flex justify-between gap-3">
                 <span className="font-extrabold">{s.label || `Section ${i + 1}`}</span>
-                <span className="text-right">{[`${feet(s.length)} ft`, s.removed ? "" : GATES[s.gate], s.removed ? "Tear-out only" : s.tearOut ? "Tear out old fence" : ""].filter(Boolean).join(" · ")}</span>
+                <span className="text-right">{[`${feet(s.length)} ft`, s.removed ? "" : gateText(s), s.removed ? "Tear-out only" : s.tearOut ? "Tear out old fence" : ""].filter(Boolean).join(" · ")}</span>
               </div>
             ))}
             {tearOut ? <div className="mt-1 border-t border-[rgba(255,255,255,.2)] pt-2 font-extrabold">Tear-out: {tearOut} ft</div> : null}
@@ -190,17 +230,9 @@ export default function CrewJobPage() {
         )}
       </Section>
 
-      {photos.length ? (
-        <Section title="Job photos">
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-            {photos.map((p, i) => <PhotoTile key={p.src} src={p.src} caption={p.note} onOpen={() => setOpenAt(i + 1)} />)}
-          </div>
-        </Section>
-      ) : null}
-
       <Section title="Install photos">
         {installPhotos?.length ? (
-          <div className="mb-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
+          <div className="mb-3 grid grid-cols-3 items-start gap-2 sm:grid-cols-5">
             {installPhotos.map((p, i) => (
               <div key={p.id} className="min-w-0">
                 <PhotoTile src={p.src} caption={installPhotoCaption(p)} onOpen={() => setOpenAt(photos.length + i + 1)} />

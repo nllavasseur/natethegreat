@@ -1,3 +1,4 @@
+import type { CrewBuild, CrewDesign } from "@/lib/buildDetails";
 import { forgetMe } from "@/lib/staff";
 import type { DraftEntry } from "@/lib/schedule";
 import type { JobColors } from "@/lib/jobColors";
@@ -15,7 +16,10 @@ export type CrewJob = {
   projectAddress: string | null;
   style: string | null;
   notes: string | null;
-  segments: Array<{ label: string | null; length: number; gate: "none" | "walk" | "double"; removed: boolean; tearOut: boolean }>;
+  // Missing until the database has the newer vf_crew_job.
+  builds?: CrewBuild[];
+  design?: CrewDesign | null;
+  segments: Array<{ id?: string | null; build?: string | null; label: string | null; length: number; gate: "none" | "walk" | "double"; removed: boolean; tearOut: boolean }>;
   materials: Array<{ name: string; qty: number; unit: string | null }>;
   extraWork: string[];
   projectPhotoUrl: string | null;
