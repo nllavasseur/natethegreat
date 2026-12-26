@@ -3355,16 +3355,17 @@ export default function CalendarPage() {
     },
     {
       label: "Task",
+      note: "On the calendar only, no notification",
       onSelect: () => {
         setTaskOpen(true);
         setTaskDate(toKey(day));
-        setTaskTime("09:00");
+        setTaskTime("07:00");
         setTaskDesc("");
       }
     },
     {
       label: "Daily note",
-      note: startOfDay(day).getTime() < today0.getTime() ? "Pick today or later" : "Pops up this day",
+      note: startOfDay(day).getTime() < today0.getTime() ? "Pick today or later" : "Notifies them at 7 AM that day",
       disabled: startOfDay(day).getTime() < today0.getTime(),
       onSelect: () => setNoteForm({ day: toKey(day) })
     },
