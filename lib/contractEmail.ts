@@ -31,7 +31,9 @@ export function contractEmailUrl(params: { to: string; customerName: string; sen
     `Please take your time with it. If you have any questions, or there's anything you'd like to change, just reply to this email or call or text me at ${phone}. I'm always happy to talk it through.`,
     "When you're ready to move forward, let me know and we'll find a spot for you on our schedule. We'd be honored to build something you'll enjoy for years to come.",
     "Warm regards,",
-    [sender, "Vasseur Fencing", phone, email].filter(Boolean).join("\r\n")
-  ].join("\r\n\r\n");
+    [sender, "Vasseur Fencing"].filter(Boolean).join("\r\n"),
+    phone && `Phone: ${phone}`,
+    email && `Email: ${email}`
+  ].filter(Boolean).join("\r\n\r\n");
   return `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
