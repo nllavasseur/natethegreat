@@ -4,7 +4,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import ContractPhotos from "@/components/ContractPhotos";
 import { markCalendarReturn } from "@/lib/calendarPlace";
-import { jobPhotos, type JobPhoto } from "@/lib/jobPhotos";
+import { jobPhotos, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 import { money } from "@/lib/money";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
 import { DEFAULT_WORKSPACE_ID, fetchDraft, resolveWorkspaceId } from "@/lib/draftsStore";
@@ -1497,6 +1497,7 @@ export default function EstimateContractPage() {
   const [embed, setEmbed] = React.useState(false);
   const [photos, setPhotos] = React.useState<JobPhoto[]>([]);
   const [startAt, setStartAt] = React.useState(0);
+  const photosRequestRef = React.useRef(0);
   const [draftId, setDraftId] = React.useState<string>("");
 
   const setDataFromDraft = React.useCallback((id: string, draft: any) => {
@@ -1531,23 +1532,25 @@ export default function EstimateContractPage() {
     const localTs = local === snap ? Number.MAX_SAFE_INTEGER : draftTs(local);
     const localComplete = hasContractDetail(local);
     // Refreshes run often, so keep the same list unless it really changed.
-    const showPhotos = (...drafts: any[]) => {
-      const next = jobPhotos(...drafts);
+    const showPhotos = async (...drafts: any[]) => {
+      const request = ++photosRequestRef.current;
+      const next = await withoutMissingStyles(jobPhotos(...drafts));
+      if (request !== photosRequestRef.current || isCancelled()) return;
       setPhotos((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     };
     if (localComplete && !isCancelled()) {
       setDataFromDraft(id, local);
-      showPhotos(local);
+      void showPhotos(local);
     }
 
     const remote = await fetchContractDraft(id).catch(() => null);
     if (isCancelled()) return true;
     if (remote && (!localComplete || (hasContractDetail(remote) && draftTs(remote) >= localTs))) {
       setDataFromDraft(id, remote);
-      showPhotos(remote, local);
+      void showPhotos(remote, local);
       return hasContractDetail(remote);
     }
-    showPhotos(local, remote);
+    void showPhotos(local, remote);
     return localComplete;
   }, [setDataFromDraft]);
 

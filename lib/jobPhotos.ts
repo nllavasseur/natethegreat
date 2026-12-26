@@ -1,8 +1,16 @@
-export type JobPhoto = { src: string; note: string };
+export type JobPhoto = { src: string; note: string; isStyle?: boolean };
 
 function projectPhoto(d: any): JobPhoto[] {
   const src = String(d?.projectPhotoUrl || d?.projectPhotoDataUrl || "");
   return src ? [{ src, note: "" }] : [];
+}
+
+// The picture of each fence style on the job, usually just one.
+function stylePhotos(d: any): JobPhoto[] {
+  const cards = Array.isArray(d?.comboCards) ? d.comboCards.map((c: any) => c?.selectedStyle) : [];
+  return [...cards, d?.selectedStyle]
+    .filter((s: any) => s?.thumb)
+    .map((s: any) => ({ src: String(s.thumb), note: String(s.name || ""), isStyle: true }));
 }
 
 function preInstallPhotos(d: any): JobPhoto[] {
@@ -12,11 +20,27 @@ function preInstallPhotos(d: any): JobPhoto[] {
     .filter((p: JobPhoto) => p.src);
 }
 
-// Project photo first, then pre-install photos. Pass copies of the job in order
+// Project photo, then the fence style, then pre-install photos. Pass copies of the job in order
 // of preference: later ones only fill in what earlier ones don't have, since the
 // calendar's trimmed copies carry no photos.
 export function jobPhotos(...drafts: any[]): JobPhoto[] {
   const first = (pick: (d: any) => JobPhoto[]) => drafts.map(pick).find((list) => list.length) ?? [];
   const seen = new Set<string>();
-  return [...first(projectPhoto), ...first(preInstallPhotos)].filter((p) => !seen.has(p.src) && seen.add(p.src));
+  return [...first(projectPhoto), ...first(stylePhotos), ...first(preInstallPhotos)].filter((p) => !seen.has(p.src) && seen.add(p.src));
+}
+
+function loads(src: string) {
+  return new Promise<boolean>((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(true);
+    img.onerror = () => resolve(false);
+    img.src = src;
+  });
+}
+
+// Some styles don't have a picture yet. Leaves those out rather than showing an
+// empty page for them.
+export async function withoutMissingStyles(photos: JobPhoto[]) {
+  const ok = await Promise.all(photos.map((p) => !p.isStyle || loads(p.src)));
+  return photos.filter((_, i) => ok[i]);
 }

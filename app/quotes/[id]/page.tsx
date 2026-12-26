@@ -6,7 +6,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import ContractThumbnail from "@/components/ContractThumbnail";
-import { jobPhotos } from "@/lib/jobPhotos";
+import { jobPhotos, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 import { keepScrollTop, pageScroller } from "@/lib/quotesPlace";
 import { fetchDraft } from "@/lib/draftsStore";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
@@ -322,6 +322,17 @@ export default function QuoteDetailPage() {
   })();
   const hasProjectPhoto = Boolean(projectPhotoSrc);
 
+  // In the same order as the contract's photo pages, so a tap opens the right one.
+  const [photos, setPhotos] = React.useState<JobPhoto[]>([]);
+  React.useEffect(() => {
+    let cancelled = false;
+    void withoutMissingStyles(jobPhotos(draft)).then((list) => !cancelled && setPhotos(list));
+    return () => {
+      cancelled = true;
+    };
+  }, [draft]);
+  const styles = photos.filter((p) => p.isStyle);
+
   const segments = Array.isArray(draft?.segments) ? draft!.segments! : [];
   const totalLf = segments.reduce((sum, s) => sum + (Number(s.length) || 0), 0);
 
@@ -406,7 +417,7 @@ export default function QuoteDetailPage() {
 
   // photo: the one to open on, or none for the contract itself.
   function viewContract(photo?: string) {
-    const at = photo ? jobPhotos(draft).findIndex((p) => p.src === photo) + 1 : 0;
+    const at = photo ? photos.findIndex((p) => p.src === photo) + 1 : 0;
     const href = `/estimates/contract?draft=${encodeURIComponent(id)}${at ? `&photo=${at}` : ""}`;
     try {
       window.sessionStorage.setItem(QUOTE_PLACE_KEY, JSON.stringify({ id, top: pageScroller()?.scrollTop ?? 0 }));
@@ -586,6 +597,29 @@ export default function QuoteDetailPage() {
                   />
                 </div>
               </button>
+            </div>
+          ) : null}
+
+          {styles.length ? (
+            <div className="mt-3">
+              <div className="text-[11px] text-[var(--muted)] mb-2">Fence style</div>
+              <div className="grid gap-2">
+                {styles.map((p) => (
+                  <button
+                    key={p.src}
+                    type="button"
+                    data-no-swipe="true"
+                    aria-label={`Open fence style ${p.note}`}
+                    onClick={() => viewContract(p.src)}
+                    className="block w-full text-left"
+                  >
+                    <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)]">
+                      <img src={p.src} alt="" className="absolute inset-0 w-full h-full object-cover" draggable={false} />
+                    </div>
+                    <div className="mt-1 text-[11px] text-[var(--muted)] capitalize">{p.note}</div>
+                  </button>
+                ))}
+              </div>
             </div>
           ) : null}
 
