@@ -3,6 +3,7 @@
 import React from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle, Input } from "@/components/ui";
+import { pageAfterSignIn } from "@/lib/afterSignIn";
 import { fetchMe } from "@/lib/staff";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -30,7 +31,7 @@ export default function AuthPage() {
         const { data } = await supabase.auth.getSession();
         if (cancelled) return;
         if (data.session) {
-          router.replace("/estimates");
+          router.replace(pageAfterSignIn());
         }
       } catch {
         // ignore
@@ -50,7 +51,7 @@ export default function AuthPage() {
       const { error } = await supabase.auth.signInWithPassword({ email: e, password });
       if (error) throw error;
       const me = await fetchMe();
-      router.replace(me === undefined || me?.role === "office" ? "/estimates" : "/crew");
+      router.replace(me === undefined || me?.role === "office" ? pageAfterSignIn() : "/crew");
     } catch (err: any) {
       const raw = String(err?.message || "");
       setMessage(
@@ -110,7 +111,7 @@ export default function AuthPage() {
         type: "email"
       });
       if (error) throw error;
-      router.replace("/estimates");
+      router.replace(pageAfterSignIn());
     } catch (err: any) {
       const raw = err?.message ? String(err.message) : "Failed to verify code";
       setMessage(raw);

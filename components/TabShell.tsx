@@ -11,6 +11,7 @@ import OfficeNotePopup from "./OfficeNotePopup";
 import PhotoHost from "./PhotoHost";
 import TopBar from "./TopBar";
 import { PAGE_TABS, swipeNav } from "@/lib/pageTabs";
+import { rememberPage } from "@/lib/afterSignIn";
 import { fetchMe, readSavedMe } from "@/lib/staff";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
@@ -142,6 +143,7 @@ function OfficeShell({ children }: { children: React.ReactNode }) {
         const hasSession = Boolean(data.session);
 
         if (!hasSession && !hasLocalAuthToken && !isAuthRoute && !isPublicRoute) {
+          rememberPage();
           router.replace("/auth");
         }
       } catch {
@@ -164,6 +166,7 @@ function OfficeShell({ children }: { children: React.ReactNode }) {
           const isPublicRoute = pathname?.startsWith("/estimates/contract") || pathname?.startsWith("/quotes/print");
           const hasSession = Boolean(session);
           if (!hasSession && !hasLocalAuthToken && !isAuthRoute && !isPublicRoute) {
+            rememberPage();
             router.replace("/auth");
           }
         })
