@@ -31,15 +31,41 @@ export const NOTE_MAX = 1000;
 
 // The database returns an employee only what they may see, and only their own
 // reads. Null when it couldn't be read.
+const NOTE_COLUMNS = "id,audience,to_user,to_name,day,body,posted_by,posted_by_name,job_id,job_name,done_by_name,done_at,created_at";
+
 export async function fetchCrewNotes(): Promise<{ notes: CrewNote[]; reads: NoteRead[] } | null> {
   if (!supabaseConfigured) return null;
   try {
     const [notes, reads] = await Promise.all([
-      supabase.from("vf_crew_notes").select("id,audience,to_user,to_name,day,body,posted_by,posted_by_name,job_id,job_name,done_by_name,done_at,created_at").order("created_at", { ascending: false }).limit(300),
+      supabase.from("vf_crew_notes").select(NOTE_COLUMNS).order("created_at", { ascending: false }).limit(300),
       supabase.from("vf_crew_note_reads").select("note_id,user_id,name,read_at").order("read_at", { ascending: false }).limit(1000)
     ]);
     if (notes.error || reads.error) return null;
     return { notes: notes.data as CrewNote[], reads: reads.data as NoteRead[] };
+  } catch {
+    return null;
+  }
+}
+
+// Every note there is, a page at a time: the database hands over 1,000 at most.
+const PAGE = 1000;
+export async function fetchAllNotes(): Promise<{ notes: CrewNote[]; reads: NoteRead[] } | null> {
+  if (!supabaseConfigured) return null;
+  const all = async <T,>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>) => {
+    const rows: T[] = [];
+    for (;;) {
+      const { data, error } = await page(rows.length, rows.length + PAGE - 1);
+      if (error) throw error;
+      rows.push(...(data as T[]));
+      if ((data as T[]).length < PAGE) return rows;
+    }
+  };
+  try {
+    const [notes, reads] = await Promise.all([
+      all<CrewNote>((from, to) => supabase.from("vf_crew_notes").select(NOTE_COLUMNS).order("created_at", { ascending: false }).order("id").range(from, to)),
+      all<NoteRead>((from, to) => supabase.from("vf_crew_note_reads").select("note_id,user_id,name,read_at").order("read_at", { ascending: false }).order("note_id").order("user_id").range(from, to))
+    ]);
+    return { notes, reads };
   } catch {
     return null;
   }

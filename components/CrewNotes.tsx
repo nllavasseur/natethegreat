@@ -4,7 +4,7 @@ import Link from "next/link";
 import React from "react";
 import { createPortal } from "react-dom";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
-import { deleteCrewNote, finishNote, isFor, NOTE_MAX, notesChanged, noteTime, noteTo, notifyCrew, postCrewNote, type Audience, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
+import { finishNote, isFor, NOTE_MAX, notesChanged, noteTime, noteTo, notifyCrew, postCrewNote, type Audience, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { toKey } from "@/lib/schedule";
 
 const dayText = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
@@ -152,40 +152,6 @@ export function NoteForm({ title, targets, day = null, job, onClose, onPosted }:
         <SecondaryButton className="min-h-11" disabled={busy} onClick={onClose}>Cancel</SecondaryButton>
         <PrimaryButton className="min-h-11" disabled={busy || !to || !body.trim()} onClick={() => void post()}>{busy ? "Sending…" : "Send"}</PrimaryButton>
       </div>
-    </Panel>
-  );
-}
-
-export function NotesPanel({ notes, reads, people, onNew, onClose }: { notes: CrewNote[]; reads: NoteRead[]; people: Person[]; onNew: () => void; onClose: () => void }) {
-  const [error, setError] = React.useState("");
-  const remove = async (n: CrewNote) => {
-    if (!window.confirm("Delete this note for everyone?")) return;
-    setError("");
-    try {
-      await deleteCrewNote(n.id);
-      notesChanged();
-    } catch {
-      setError("That didn't delete. Check your signal and try again.");
-    }
-  };
-  return (
-    <Panel label="Notes" onClose={onClose}>
-      <div className="flex items-center justify-between gap-3">
-        <div className="text-lg font-black">Notes</div>
-        <PrimaryButton className="min-h-11 shrink-0" onClick={onNew}>New note</PrimaryButton>
-      </div>
-      {error ? <div role="alert" className="mt-2 text-sm font-extrabold text-[rgb(255,170,170)]">{error}</div> : null}
-      <div className="mt-3 grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain">
-        {notes.map((n) => (
-          <div key={n.id} className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
-            {n.day ? <div className="mb-1 text-[12px] font-extrabold text-[rgb(255,214,10)]">For {dayText(n.day)}</div> : null}
-            <OfficeNote note={n} reads={reads} people={people} onError={setError} />
-            <button type="button" onClick={() => void remove(n)} className="mt-1 min-h-9 text-[12px] font-extrabold underline underline-offset-2">Delete</button>
-          </div>
-        ))}
-        {notes.length ? null : <div className="text-sm text-[var(--muted)]">No notes yet.</div>}
-      </div>
-      <SecondaryButton className="mt-3 min-h-11" onClick={onClose}>Close</SecondaryButton>
     </Panel>
   );
 }

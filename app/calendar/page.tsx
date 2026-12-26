@@ -35,7 +35,7 @@ import {
   type DraftEntry
 } from "@/lib/schedule";
 import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
-import { NoteForm, NoteMessage, canFinish, NotesPanel, OfficeNote, officeTargets } from "@/components/CrewNotes";
+import { NoteForm, NoteMessage, canFinish, OfficeNote, officeTargets } from "@/components/CrewNotes";
 import PushCard from "@/components/PushCard";
 import { JobTasksPanel, ToDoPanel, toDoSummary, type ToDoJob } from "@/components/ToDo";
 import { tasksFor } from "@/lib/jobReminders";
@@ -43,6 +43,7 @@ import { useJobTasks } from "@/lib/useJobTasks";
 import { deleteCrewNote, fetchCrewNotes, fetchPeople, noteTo, NOTES_CHANGED, notesChanged, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { readSavedMe } from "@/lib/staff";
 import QuotePicker, { type PickedQuote } from "@/components/QuotePicker";
+import { useRouter } from "next/navigation";
 import { ActionMenu, DotsButton, type MenuAction, type OpenMenu } from "@/components/ActionMenu";
 import { searchItems } from "@/lib/search";
 import { getCalendarDraftsSession, setCalendarDraftsSession } from "@/lib/sessionDraftsCache";
@@ -771,6 +772,7 @@ export default function CalendarPage() {
   // The saved quote behind the estimate form, when it came from the list.
   const efSourceRef = React.useRef<any>(null);
   const closeMenu = React.useCallback(() => setMenu(null), []);
+  const router = useRouter();
   const lastDayTapRef = React.useRef({ key: "", at: 0 });
   const [holdOpenId, setHoldOpenId] = React.useState<string | null>(null);
   const [holdDraftIso, setHoldDraftIso] = React.useState<string>("");
@@ -2034,7 +2036,6 @@ export default function CalendarPage() {
   const [people, setPeople] = React.useState<Person[]>([]);
   // day: null for a general note.
   const [noteForm, setNoteForm] = React.useState<{ day: string | null } | null>(null);
-  const [notesOpen, setNotesOpen] = React.useState(false);
   const [noteMessage, setNoteMessage] = React.useState("");
   const clearNoteMessage = React.useCallback(() => setNoteMessage(""), []);
   const loadCrewNotes = React.useCallback(async () => {
@@ -2045,8 +2046,7 @@ export default function CalendarPage() {
   React.useEffect(() => {
     const again = () => document.visibilityState === "visible" && void loadCrewNotes();
     const first = window.setTimeout(again, 0);
-    // Quicker while someone is watching for who has read one.
-    const poll = window.setInterval(again, notesOpen ? 5_000 : 30_000);
+    const poll = window.setInterval(again, 30_000);
     document.addEventListener("visibilitychange", again);
     window.addEventListener(NOTES_CHANGED, again);
     return () => {
@@ -2055,7 +2055,7 @@ export default function CalendarPage() {
       window.clearInterval(poll);
       document.removeEventListener("visibilitychange", again);
     };
-  }, [loadCrewNotes, notesOpen]);
+  }, [loadCrewNotes]);
   const meId = readSavedMe()?.id ?? "";
   // Notes to you, or to the whole office, that no one has checked off.
   const toDo = crewNotes.notes.filter((n) => canFinish(n, people) && (n.audience === "office" || n.to_user === meId) && !n.done_at && (!n.day || n.day <= toKey(new Date())));
@@ -2909,7 +2909,7 @@ export default function CalendarPage() {
             actions={[
               { label: "To do", note: "Tasks, notes and upcoming jobs", onSelect: () => setToDoOpen(true) },
               { label: "New note", note: "To one person, the crew or everyone", onSelect: () => setNoteForm({ day: null }) },
-              { label: "All notes", note: "See who's read them", onSelect: () => setNotesOpen(true) }
+              { label: "All notes", note: "Look back and see who's read them", onSelect: () => router.push("/notes") }
             ]}
           />
         </div>
@@ -3465,8 +3465,22 @@ export default function CalendarPage() {
                       setCalMoveCursor(new Date(day));
                       setCalMoveTarget({ type, id: String(j.id) });
                     };
+                    const toDoJob = jobStatus === "sold" && jobTasks.ready ? toDoJobs.find((t) => t.id === String(j.id)) : undefined;
+                    const tasksLeft = toDoJob ? tasksFor(jobTasks.rows.get(toDoJob.id), toDoJob.startIso, todayKey).filter((t) => !t.done) : [];
+                    const tasksText = tasksLeft.length ? `${tasksLeft.length} left` : "all done";
+                    // Colored only for the jobs that get reminders.
+                    const tasksColor = !tasksLeft.length
+                      ? "text-[rgb(120,225,170)]"
+                      : !toDoJob || !isNextUp(toDoJob.id)
+                        ? ""
+                        : tasksLeft.some((t) => t.level === "late")
+                          ? "text-[rgb(255,140,140)]"
+                          : tasksLeft.some((t) => t.level === "due")
+                            ? "text-[rgb(255,214,10)]"
+                            : "";
                     const actions: MenuAction[] = [
-                      { label: "Call", disabled: !number, onSelect: () => window.location.assign(`tel:${number}`) },
+                      ...(toDoJob ? [{ label: `Tasks: ${tasksText}`, onSelect: () => setTasksJob(toDoJob) }] : []),
+                      { label: "Call", divider: Boolean(toDoJob), disabled: !number, onSelect: () => window.location.assign(`tel:${number}`) },
                       {
                         label: "Message",
                         disabled: !number,
@@ -3565,6 +3579,20 @@ export default function CalendarPage() {
                           {totalLfFromDraft(j) ? ` · ${Math.round(totalLfFromDraft(j))} LF` : ""}
                         </div>
 
+                        {toDoJob ? (
+                          <button
+                            type="button"
+                            data-no-swipe="true"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setTasksJob(toDoJob);
+                            }}
+                            className={"-mb-1 min-h-9 pr-4 text-left text-[13px] font-extrabold underline underline-offset-2 " + tasksColor}
+                          >
+                            Tasks: {tasksText}
+                          </button>
+                        ) : null}
+
                         {jobHold && jobStatus === "sold" ? (
                           <div className="mt-1 text-[12px] font-extrabold text-[rgb(120,225,170)]">Held for {new Date(`${jobHold}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</div>
                         ) : null}
@@ -3580,31 +3608,6 @@ export default function CalendarPage() {
                               e.stopPropagation();
                             }}
                           >
-                            {(() => {
-                              const toDoJob = toDoJobs.find((t) => t.id === String(j.id));
-                              if (!toDoJob || !jobTasks.ready) return null;
-                              const all = tasksFor(jobTasks.rows.get(toDoJob.id), toDoJob.startIso, todayKey);
-                              const left = all.filter((t) => !t.done);
-                              const remind = isNextUp(toDoJob.id);
-                              const late = remind && left.some((t) => t.level === "late");
-                              return (
-                                <button
-                                  type="button"
-                                  data-no-swipe="true"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setTasksJob(toDoJob);
-                                  }}
-                                  className={
-                                    "flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3 text-[13px] font-extrabold " +
-                                    (late ? "border-[rgb(255,120,120)] bg-[rgba(255,80,80,.24)]" : remind && left.some((t) => t.level === "due") ? "border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)]" : "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.06)]")
-                                  }
-                                >
-                                  <span>Tasks</span>
-                                  <span>{left.length ? `${left.length} left` : "✓ All done"}</span>
-                                </button>
-                              );
-                            })()}
                             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
                               <div className="inline-flex w-full min-w-0 items-stretch justify-center rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(0,0,0,.18)] overflow-hidden">
                                 <button
@@ -3816,9 +3819,6 @@ export default function CalendarPage() {
         <ToDoPanel summary={toDoNow} tasks={jobTasks} notes={toDo} reads={crewNotes.reads} people={people} todayKey={todayKey} onOpenJob={setTasksJob} onClose={() => setToDoOpen(false)} />
       ) : null}
       {tasksJob ? <JobTasksPanel job={tasksJob} tasks={jobTasks} todayKey={todayKey} quiet={!isNextUp(tasksJob.id)} onClose={() => setTasksJob(null)} /> : null}
-      {notesOpen ? (
-        <NotesPanel notes={crewNotes.notes} reads={crewNotes.reads} people={people} onNew={() => setNoteForm({ day: null })} onClose={() => setNotesOpen(false)} />
-      ) : null}
       {noteForm ? (
         <NoteForm
           title={noteForm.day ? `Note for ${dayLabel(noteForm.day)}` : "New note"}
