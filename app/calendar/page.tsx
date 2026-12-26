@@ -4383,7 +4383,7 @@ export default function CalendarPage() {
             <div className="vf-sharp fixed left-0 right-0 z-50 px-4" style={{ bottom: "calc(env(safe-area-inset-bottom) + 24px)" }}>
               <div className="mx-auto max-w-[980px]">
                 <SwipeBar page="/calendar">
-                  <div className="mx-auto w-full max-w-[560px] flex items-center justify-center gap-3">
+                  <div className="mx-auto w-full max-w-[560px] grid grid-cols-2 gap-3">
                     <button
                       type="button"
                       data-no-swipe="true"
@@ -4391,7 +4391,7 @@ export default function CalendarPage() {
                         setQueueOpen(true);
                         setChangedWeekends([]);
                       }}
-                      className="rounded-2xl border px-4 py-3 text-[13px] font-black border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.14)] hover:bg-[rgba(31,200,120,.20)]"
+                      className="rounded-2xl border min-h-12 px-3 text-[15px] font-black border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.14)] hover:bg-[rgba(31,200,120,.20)]"
                       aria-label="Job Queue"
                     >
                       <span className="inline-flex items-center gap-2">
@@ -4404,7 +4404,7 @@ export default function CalendarPage() {
                     <button
                       type="button"
                       onClick={() => router.push("/notes")}
-                      className="rounded-2xl border border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.10)] px-4 py-3 text-[13px] font-black"
+                      className="rounded-2xl border border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.10)] min-h-12 px-3 text-[15px] font-black"
                       aria-label={unreadCount ? `Notes, ${unreadCount} unread` : "Notes"}
                     >
                       <span className="inline-flex items-center gap-2">
