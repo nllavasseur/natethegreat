@@ -42,7 +42,7 @@ import { JobTasksPanel, ToDoPanel, toDoSummary, type ToDoJob } from "@/component
 import { tasksFor } from "@/lib/jobReminders";
 import { clearTaskReturn, readTaskReturn, saveTaskReturn } from "@/lib/taskReturn";
 import { useJobTasks } from "@/lib/useJobTasks";
-import { deleteCrewNote, fetchCrewNotes, fetchPeople, noteTo, NOTES_CHANGED, notesChanged, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
+import { deleteCrewNote, fetchCrewNotes, fetchPeople, noteTo, NOTES_CHANGED, notesChanged, unreadNotes, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { readSavedMe } from "@/lib/staff";
 import QuotePicker, { type PickedQuote } from "@/components/QuotePicker";
 import { useRouter } from "next/navigation";
@@ -2061,6 +2061,7 @@ export default function CalendarPage() {
   const meId = readSavedMe()?.id ?? "";
   // Notes to you, or to the whole office, that no one has checked off.
   const toDo = crewNotes.notes.filter((n) => canFinish(n, people) && (n.audience === "office" || n.to_user === meId) && !n.done_at && (!n.day || n.day <= toKey(new Date())));
+  const unreadCount = meId ? unreadNotes(crewNotes.notes, crewNotes.reads, { id: meId, role: "office" }).length : 0;
   const [toDoOpen, setToDoOpen] = React.useState(false);
   const [toDoFocus, setToDoFocus] = React.useState("");
   const [tasksJob, setTasksJob] = React.useState<ToDoJob | null>(null);
@@ -4382,7 +4383,7 @@ export default function CalendarPage() {
             <div className="vf-sharp fixed left-0 right-0 z-50 px-4" style={{ bottom: "calc(env(safe-area-inset-bottom) + 24px)" }}>
               <div className="mx-auto max-w-[980px]">
                 <SwipeBar page="/calendar">
-                  <div className="mx-auto w-full max-w-[560px] flex items-center justify-center">
+                  <div className="mx-auto w-full max-w-[560px] flex items-center justify-center gap-3">
                     <button
                       type="button"
                       data-no-swipe="true"
@@ -4398,6 +4399,17 @@ export default function CalendarPage() {
                         <span className="rounded-full border border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.18)] px-2 py-[2px] text-[11px] font-black leading-none">
                           {soldQueue.length}
                         </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => router.push("/notes")}
+                      className="rounded-2xl border border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.10)] px-4 py-3 text-[13px] font-black"
+                      aria-label={unreadCount ? `Notes, ${unreadCount} unread` : "Notes"}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <span>Notes</span>
+                        {unreadCount ? <span className="rounded-full bg-[rgb(230,50,50)] px-2 py-[3px] text-[11px] font-black leading-none text-white">{unreadCount}</span> : null}
                       </span>
                     </button>
                   </div>

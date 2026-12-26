@@ -2,13 +2,10 @@
 
 import React from "react";
 import NotePopup from "@/components/NotePopup";
-import { fetchCrewNotes, isFor, markRead, NOTES_CHANGED, notesChanged, pendingReads, sendReads, type CrewNote } from "@/lib/crewNotes";
-import { toKey } from "@/lib/schedule";
+import { fetchCrewNotes, markRead, NOTES_CHANGED, notesChanged, sendReads, unreadNotes, type CrewNote } from "@/lib/crewNotes";
 import { readSavedMe } from "@/lib/staff";
 
 const CHECK_MS = 20_000;
-// Your own note comes back as a reminder, but not on the day you write it.
-const wroteAhead = (n: CrewNote) => Boolean(n.day) && toKey(new Date(n.created_at)) < n.day!;
 
 // Notes for the office pop up on whichever page is open, but not on top of
 // something you're in the middle of.
@@ -24,9 +21,7 @@ export default function OfficeNotePopup() {
       await sendReads();
       const res = await fetchCrewNotes();
       if (stopped || !res) return;
-      const read = new Set([...Object.keys(pendingReads()), ...res.reads.filter((r) => r.user_id === me.id).map((r) => r.note_id)]);
-      const today = toKey(new Date());
-      setUnread(res.notes.filter((n) => isFor(n, me) && !n.done_at && !read.has(n.id) && (!n.day || n.day === today) && (n.posted_by !== me.id || wroteAhead(n))).reverse());
+      setUnread(unreadNotes(res.notes, res.reads, me).reverse());
     };
     const onLoad = () => void load();
     const onPush = (e: MessageEvent) => e.data === "vf-new-note" && onLoad();

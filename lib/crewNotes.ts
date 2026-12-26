@@ -173,6 +173,20 @@ export async function sendReads() {
   }
 }
 
+const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+// What someone in the office hasn't seen yet. A day's note counts on its day, even
+// to whoever wrote it, unless they wrote it that same day.
+export function unreadNotes(notes: CrewNote[], reads: NoteRead[], me: { id: string; role: Role }) {
+  const read = new Set([...Object.keys(pendingReads()), ...reads.filter((r) => r.user_id === me.id).map((r) => r.note_id)]);
+  const today = localDay(new Date());
+  return notes.filter(
+    (n) =>
+      isFor(n, me) && !n.done_at && !read.has(n.id) && (!n.day || n.day === today) &&
+      (n.posted_by !== me.id || (Boolean(n.day) && localDay(new Date(n.created_at)) < n.day!))
+  );
+}
+
 export const forgetPendingReads = () => savePending({});
 
 export const noteTime = (iso: string) =>
