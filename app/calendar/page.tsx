@@ -14,6 +14,7 @@ import {
   upsertCanonicalQuote
 } from "@/lib/canonicalStore";
 import { startChangePolling } from "@/lib/changePolling";
+import { customerFirstName } from "@/lib/contractEmail";
 import { assignJobColors, readLocalJobColors, syncJobColors } from "@/lib/jobColors";
 import { clearCalendarPlace, readCalendarReturn, saveCalendarPlace } from "@/lib/calendarPlace";
 import { openInMaps } from "@/lib/maps";
@@ -3796,12 +3797,29 @@ export default function CalendarPage() {
                       const p = phone.replace(/[^0-9+]/g, "");
                       window.location.assign(`tel:${p}`);
                     };
+                    const messageButton = (
+                      <button
+                        type="button"
+                        data-no-swipe="true"
+                        disabled={!canCall}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const name = customerFirstName(String(j.customerName || ""));
+                          window.location.assign(`sms:${phone.replace(/[^0-9+]/g, "")}?&body=${encodeURIComponent(name ? `Hi ${name}` : "Hi")}`);
+                        }}
+                        className={
+                          "rounded-xl border px-3 py-2 text-[12px] font-black " +
+                          (canCall
+                            ? "border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] hover:bg-[rgba(31,200,120,.18)]"
+                            : "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50")
+                        }
+                      >
+                        Message
+                      </button>
+                    );
                     const jobStatus = String((j as any).status || "");
                     const jobHold = String((j as any).holdDate || "").slice(0, 10);
-                    const jobLockTs = Number((j as any).queueLockedAt);
-                    const jobLocked = (j as any).queueLocked === false
-                      ? false
-                      : ((j as any).queueLocked === true || (Number.isFinite(jobLockTs) && jobLockTs > 0));
                     const jobLabor = Number.isFinite(Number((j as any).spanDays)) && Number((j as any).spanDays) > 0
                       ? Number((j as any).spanDays)
                       : computeSpanDays((j as any).laborDays);
@@ -3913,7 +3931,7 @@ export default function CalendarPage() {
                         </div>
 
                         {(canCall || canNav) ? (
-                          <div className="mt-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
+                          <div className="mt-2 grid auto-cols-fr grid-flow-col gap-2">
                             <button
                               type="button"
                               data-no-swipe="true"
@@ -3932,6 +3950,7 @@ export default function CalendarPage() {
                             >
                               Call
                             </button>
+                            {jobStatus === "estimate" ? messageButton : null}
                             <button
                               type="button"
                               data-no-swipe="true"
@@ -3965,28 +3984,7 @@ export default function CalendarPage() {
                             }}
                           >
                             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
-                              <button
-                                type="button"
-                                data-no-swipe="true"
-                                disabled={Boolean(jobHold) || jobLocked || pos < 0}
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  if (pos < 0) return;
-                                  setMoveOpenId(j.id);
-                                  setMovePreviewPos(pos + 1);
-                                  setMoveError("");
-                                  setMoveSaving(false);
-                                }}
-                                className={
-                                  "rounded-xl border px-3 py-2 text-[12px] font-black " +
-                                  (jobHold || jobLocked || pos < 0
-                                    ? "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] opacity-50"
-                                    : "border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.12)] hover:bg-[rgba(31,200,120,.18)]")
-                                }
-                              >
-                                Move
-                              </button>
+                              {messageButton}
                               <button
                                 type="button"
                                 data-no-swipe="true"
