@@ -5,7 +5,7 @@ import React from "react";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
-import { DEFAULT_WORKSPACE_ID, fetchCalendarEntries, fetchDraft, fetchDrafts, fetchQuotesEntries, patchEntriesStatus, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
+import { DEFAULT_WORKSPACE_ID, fetchCalendarEntries, fetchDraft, fetchDrafts, fetchJobStatuses, fetchQuotesEntries, patchEntriesStatus, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
 import {
   deleteCanonicalJob,
   fetchCanonicalCalendarBlockouts,
@@ -1060,6 +1060,8 @@ export default function CalendarPage() {
       };
 
       try {
+        // One slow answer must not throw away the others.
+        const timedOut = () => ({ ok: false, reason: "timeout" }) as any;
         const draftsBackfillPromise = remoteListOk
           ? withTimeout(fetchDrafts({ limit: 700 }), 4500).catch(() => ({ ok: false, drafts: [] as any[] } as any))
           : Promise.resolve({ ok: false, drafts: [] as any[] } as any);
@@ -1067,13 +1069,13 @@ export default function CalendarPage() {
         const [draftsRes, quotesRes, canonQuotesRes, draftsBackfillRes, blocksRes, tasksRes, canonBlocksRes] = await Promise.all([
           // Limit drafts fetch to keep calendar responsive.
           // Calendar only needs a rolling window of recent drafts + sold queue.
-          remoteListOk ? Promise.resolve({ ok: true, drafts: remoteList } as any) : withTimeout(fetchDrafts({ limit: 450 }), 4500),
+          remoteListOk ? Promise.resolve({ ok: true, drafts: remoteList } as any) : withTimeout(fetchDrafts({ limit: 450 }), 4500).catch(timedOut),
           withTimeout(fetchQuotesEntries({ limit: 900 }) as any, 4500).catch(() => ({ ok: false, drafts: [] as any[] } as any)),
           withTimeout(fetchCanonicalQuoteSummaries({ limit: 900 }) as any, 3500).catch(() => ({ ok: false, quotes: [] as any[] } as any)),
           draftsBackfillPromise,
-          withTimeout(fetchDraft({ id: BLOCKOUTS_REMOTE_ID }), 4500),
-          withTimeout(fetchDraft({ id: TASKS_REMOTE_ID }), 4500),
-          withTimeout(fetchCanonicalCalendarBlockouts() as any, 2500)
+          withTimeout(fetchDraft({ id: BLOCKOUTS_REMOTE_ID }), 4500).catch(timedOut),
+          withTimeout(fetchDraft({ id: TASKS_REMOTE_ID }), 4500).catch(timedOut),
+          withTimeout(fetchCanonicalCalendarBlockouts() as any, 2500).catch(timedOut)
         ]);
 
         remoteList = (draftsRes as any)?.ok ? ((draftsRes as any)?.drafts as DraftEntry[]) : remoteList;
@@ -2062,6 +2064,41 @@ export default function CalendarPage() {
     () => buildSoldQueue({ drafts: draftsPatched, workdays, today0 }),
     [draftsPatched, today0, workdays]
   );
+
+  // A job the other person finishes leaves this calendar too. The full refresh
+  // can fail for minutes on a weak signal, so this asks only about the queue.
+  const soldIdsRef = React.useRef<string[]>([]);
+  React.useEffect(() => {
+    soldIdsRef.current = soldQueue.map((j) => String(j.id));
+  }, [soldQueue]);
+  React.useEffect(() => {
+    let checking = false;
+    let stopped = false;
+    const check = async () => {
+      if (checking || document.visibilityState !== "visible") return;
+      checking = true;
+      const rows = await fetchJobStatuses(soldIdsRef.current);
+      checking = false;
+      const closed = findClosedJobs(rows ?? []);
+      if (stopped || !closed.size) return;
+      saveClosedJobs(closed);
+      // A refresh already under way reads this copy when it finishes.
+      writeCalendarDraftsCache(applyClosedJobs(readCalendarDraftsCache(), closed));
+      setDrafts((prev) => applyClosedJobs(prev, closed));
+    };
+    const onCheck = () => void check();
+    const first = window.setTimeout(onCheck, 1500);
+    const poll = window.setInterval(onCheck, 10_000);
+    document.addEventListener("visibilitychange", onCheck);
+    window.addEventListener("online", onCheck);
+    return () => {
+      stopped = true;
+      window.clearTimeout(first);
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", onCheck);
+      window.removeEventListener("online", onCheck);
+    };
+  }, []);
 
   const autoLockInFlightRef = React.useRef(new Set<string>());
   React.useEffect(() => {

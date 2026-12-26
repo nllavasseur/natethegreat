@@ -134,6 +134,26 @@ export async function fetchClosedStatus(params: { id: string; workspaceId?: stri
   }
 }
 
+// Just the status of a few jobs, small enough to get through on a weak signal.
+export async function fetchJobStatuses(ids: string[]) {
+  if (!supabaseConfigured || !ids.length) return null;
+  const workspaceId = resolveWorkspaceId();
+  try {
+    const [entries, quotes] = await Promise.all([
+      supabase.from("quotes_entries").select("draft_id,status,updated_at,updated_at_ms").eq("workspace_id", workspaceId).in("draft_id", ids),
+      supabase.from("vf_quotes").select("id,status,updated_at").eq("workspace_id", workspaceId).in("id", ids)
+    ]);
+    if (entries.error || quotes.error) return null;
+    return [...entries.data, ...quotes.data].map((r: any) => ({
+      id: String(r.draft_id ?? r.id),
+      status: r.status,
+      updatedAt: Number(r.updated_at_ms) || Date.parse(String(r.updated_at || "")) || 0
+    }));
+  } catch {
+    return null;
+  }
+}
+
 export async function upsertDraft(params: { id: string; data: any; workspaceId?: string; statusChange?: boolean }) {
   if (!supabaseConfigured) return { ok: false as const, reason: "supabase_not_configured" as const };
   const workspaceId = resolveWorkspaceId(params.workspaceId);
