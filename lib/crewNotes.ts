@@ -1,0 +1,112 @@
+import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
+import { fetchStaff } from "@/lib/staff";
+
+// Safe to share: phones use it to check that a notification came from us. The
+// matching private key is only in Vercel, as VAPID_PRIVATE_KEY.
+export const PUSH_PUBLIC_KEY = "BImSpO416ND6rnst5C8oFKOfpN9wljbxWWPbRgrAAaLHT1osfpAlZEAAVsj9mw1RgR680JY6IAAb8rpSrxlu6LI";
+
+export type CrewNote = {
+  id: string;
+  // Null for a general note.
+  day: string | null;
+  body: string;
+  posted_by_name: string;
+  created_at: string;
+};
+export type NoteRead = { note_id: string; user_id: string; name: string; read_at: string };
+
+export const NOTE_MAX = 1000;
+
+// The database returns an employee only what they may see, and only their own
+// reads. Null when it couldn't be read.
+export async function fetchCrewNotes(): Promise<{ notes: CrewNote[]; reads: NoteRead[] } | null> {
+  if (!supabaseConfigured) return null;
+  try {
+    const [notes, reads] = await Promise.all([
+      supabase.from("vf_crew_notes").select("id,day,body,posted_by_name,created_at").order("created_at", { ascending: false }).limit(300),
+      supabase.from("vf_crew_note_reads").select("note_id,user_id,name,read_at").order("read_at", { ascending: false }).limit(1000)
+    ]);
+    if (notes.error || reads.error) return null;
+    return { notes: notes.data as CrewNote[], reads: reads.data as NoteRead[] };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchActiveCrew() {
+  try {
+    return (await fetchStaff()).filter((s) => s.role === "crew" && s.active).map((s) => ({ id: s.user_id, name: s.name }));
+  } catch {
+    return null;
+  }
+}
+
+export async function postCrewNote(body: string, day: string | null) {
+  const { data, error } = await supabase.from("vf_crew_notes").insert({ body: body.trim(), day }).select("id").single();
+  if (error) throw error;
+  return String(data.id);
+}
+
+export async function deleteCrewNote(id: string) {
+  const { error } = await supabase.from("vf_crew_notes").delete().eq("id", id);
+  if (error) throw error;
+}
+
+export type SendResult = { ok: boolean; reason?: string; phones?: number };
+
+// Sends a note to the crew's phones. The note is already saved either way.
+export async function notifyCrew(noteId: string): Promise<SendResult> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const res = await fetch("/api/crew-notify", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${data.session?.access_token ?? ""}` },
+      body: JSON.stringify({ noteId })
+    });
+    return (await res.json()) as SendResult;
+  } catch {
+    return { ok: false, reason: "offline" };
+  }
+}
+
+// Notes read with no signal wait here, with the time they were read.
+const PENDING_KEY = "vf_note_reads_pending_v1";
+type Pending = Record<string, string>;
+
+export function pendingReads(): Pending {
+  try {
+    return JSON.parse(window.localStorage.getItem(PENDING_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+function savePending(p: Pending) {
+  try {
+    window.localStorage.setItem(PENDING_KEY, JSON.stringify(p));
+  } catch {
+    // ignore
+  }
+}
+
+export function markRead(id: string) {
+  savePending({ ...pendingReads(), [id]: new Date().toISOString() });
+}
+
+export async function sendReads() {
+  for (const [id, at] of Object.entries(pendingReads())) {
+    try {
+      const { error } = await supabase.rpc("vf_read_crew_note", { p_note: id, p_at: at });
+      if (error) return;
+    } catch {
+      return;
+    }
+    const { [id]: _sent, ...rest } = pendingReads();
+    savePending(rest);
+  }
+}
+
+export const forgetPendingReads = () => savePending({});
+
+export const noteTime = (iso: string) =>
+  new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });

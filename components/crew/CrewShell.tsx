@@ -4,9 +4,11 @@ import clsx from "clsx";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import React from "react";
-import { IconCalendar, IconDoc } from "@/components/icons";
+import NotePopup from "@/components/crew/NotePopup";
+import { IconCalendar, IconDoc, IconQuote } from "@/components/icons";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { clearCrewData, fetchCrewCalendar, readSavedCrewCalendar, type CrewCalendar } from "@/lib/crewStore";
+import { fetchCrewNotes, forgetPendingReads, markRead, pendingReads, sendReads, type CrewNote } from "@/lib/crewNotes";
 import { assignJobColors } from "@/lib/jobColors";
 import { buildMonthJobs, buildSoldQueue, createWorkdays, addDays, startOfDay, toKey } from "@/lib/schedule";
 import { fetchMe, readSavedMe, type Me } from "@/lib/staff";
@@ -14,6 +16,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { fetchTimeOff, type TimeOff } from "@/lib/timeOff";
 
 const REFRESH_MS = 60_000;
+const NOTES_MS = 15_000;
 
 export type Install = { id: string; name: string; customerName: string; address: string; style: string; lf: number; color: string; first: string; last: string; days: string[] };
 
@@ -29,6 +32,7 @@ type Crew = {
   blocked: Set<string>;
   today: Date;
   timeOff: TimeOff[] | null;
+  notes: CrewNote[] | null;
   // When the schedule shown was saved, if it isn't fresh.
   savedAt: number | null;
   ready: boolean;
@@ -47,6 +51,7 @@ export const useCrew = () => React.useContext(CrewContext)!;
 
 const TABS = [
   { href: "/crew", label: "Schedule", icon: IconCalendar },
+  { href: "/crew/notes", label: "Notes", icon: IconQuote },
   { href: "/crew/time-off", label: "Days off", icon: IconDoc }
 ];
 
@@ -93,6 +98,8 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
   const [calendar, setCalendar] = React.useState<CrewCalendar | null>(null);
   const [savedAt, setSavedAt] = React.useState<number | null>(null);
   const [timeOff, setTimeOff] = React.useState<TimeOff[] | null>(null);
+  const [notes, setNotes] = React.useState<CrewNote[] | null>(null);
+  const [readIds, setReadIds] = React.useState<Set<string>>(new Set());
   const [today, setToday] = React.useState(() => startOfDay(new Date()));
   const [month, setMonth] = React.useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
   const [day, setDay] = React.useState(today);
@@ -105,6 +112,9 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
       setSignedIn(Boolean(session));
       if (event === "SIGNED_OUT") {
         clearCrewData();
+        forgetPendingReads();
+        setNotes(null);
+        setReadIds(new Set());
         setMe(undefined);
         setCalendar(null);
         setTimeOff(null);
@@ -122,6 +132,14 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
       setCalendar((prev) => prev ?? saved.calendar);
     }, 0);
     return () => window.clearTimeout(t);
+  }, []);
+
+  const loadNotes = React.useCallback(async () => {
+    await sendReads();
+    const res = await fetchCrewNotes();
+    if (!res) return;
+    setReadIds((prev) => new Set([...prev, ...Object.keys(pendingReads()), ...res.reads.map((r) => r.note_id)]));
+    setNotes(res.notes);
   }, []);
 
   const refresh = React.useCallback(async () => {
@@ -151,9 +169,10 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
         setCalendar((prev) => prev ?? saved.calendar);
         setSavedAt(saved.at);
       }),
-      fetchTimeOff().then((off) => off && setTimeOff(off))
+      fetchTimeOff().then((off) => off && setTimeOff(off)),
+      loadNotes()
     ]);
-  }, []);
+  }, [loadNotes]);
 
   React.useEffect(() => {
     if (!signedIn) return;
@@ -169,6 +188,23 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener("online", again);
     };
   }, [refresh, signedIn]);
+
+  // Notes are checked more often, and right away when a notification comes in.
+  React.useEffect(() => {
+    if (!signedIn) return;
+    const check = () => document.visibilityState === "visible" && void loadNotes();
+    const onPush = (e: MessageEvent) => e.data === "vf-new-note" && void loadNotes();
+    const id = window.setInterval(check, NOTES_MS);
+    navigator.serviceWorker?.addEventListener("message", onPush);
+    return () => {
+      window.clearInterval(id);
+      navigator.serviceWorker?.removeEventListener("message", onPush);
+    };
+  }, [loadNotes, signedIn]);
+
+  // Oldest first. A day's note only pops up on its day.
+  const unread =
+    me?.role === "crew" ? (notes ?? []).filter((n) => !readIds.has(n.id) && (!n.day || n.day === toKey(today))).reverse() : [];
 
   const { installs, blocked } = React.useMemo(
     () => (calendar ? buildInstalls(calendar, today) : { installs: [], blocked: new Set<string>() }),
@@ -193,7 +229,7 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
       );
     return (
       <CrewContext.Provider
-        value={{ me, installs, installsOn, blocked, today, timeOff, savedAt, ready: Boolean(calendar), refresh, month, setMonth, day, setDay, dayOpen, setDayOpen }}
+        value={{ me, installs, installsOn, blocked, today, timeOff, notes, savedAt, ready: Boolean(calendar), refresh, month, setMonth, day, setDay, dayOpen, setDayOpen }}
       >
         {savedAt ? (
           <div role="status" className="mb-3 rounded-xl border border-[rgba(255,214,10,.45)] bg-[rgba(60,50,10,.6)] px-3 py-2 text-[12px] font-extrabold">
@@ -201,6 +237,18 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
           </div>
         ) : null}
         {children}
+        {unread.length ? (
+          <NotePopup
+            key={unread[0].id}
+            note={unread[0]}
+            left={unread.length - 1}
+            onRead={() => {
+              markRead(unread[0].id);
+              setReadIds((prev) => new Set([...prev, unread[0].id]));
+              void sendReads();
+            }}
+          />
+        ) : null}
       </CrewContext.Provider>
     );
   })();
@@ -224,9 +272,9 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
       <main className="mx-auto max-w-[980px] px-4 pt-4" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 104px)" }}>{page}</main>
       {me ? (
         <nav aria-label="Crew" className="fixed inset-x-0 bottom-0 z-50 border-t border-[var(--stroke)] bg-[rgb(24,33,27)]" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
-          <div className="mx-auto grid h-16 max-w-[560px] grid-cols-2">
+          <div className="mx-auto grid h-16 max-w-[560px] grid-cols-3">
             {TABS.map((t) => {
-              const active = t.href === "/crew" ? !pathname?.startsWith("/crew/time-off") : pathname?.startsWith(t.href);
+              const active = t.href === "/crew" ? !TABS.some((o) => o !== t && pathname?.startsWith(o.href) && o.href !== "/crew") : pathname?.startsWith(t.href);
               return (
                 <Link key={t.href} href={t.href} aria-current={active ? "page" : undefined} className={clsx("flex flex-col items-center justify-center gap-1 text-[12px] font-semibold", active ? "text-white" : "text-[rgba(255,255,255,.6)]")}>
                   <t.icon className="h-5 w-5" />

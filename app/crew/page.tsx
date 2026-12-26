@@ -4,6 +4,7 @@ import Link from "next/link";
 import React from "react";
 import { createPortal } from "react-dom";
 import PullToRefresh from "@/components/PullToRefresh";
+import PushCard from "@/components/crew/PushCard";
 import ContactButtons from "@/components/crew/ContactButtons";
 import { installDates, useCrew, type Install } from "@/components/crew/CrewShell";
 import { GlassCard, SecondaryButton } from "@/components/ui";
@@ -53,7 +54,7 @@ function DayInstall({ job }: { job: Install }) {
 }
 
 export default function CrewSchedulePage() {
-  const { me, installs, installsOn, blocked, today, timeOff, ready, refresh, month, setMonth, day, setDay, dayOpen, setDayOpen } = useCrew();
+  const { me, installs, installsOn, blocked, today, timeOff, notes, ready, refresh, month, setMonth, day, setDay, dayOpen, setDayOpen } = useCrew();
   // Which way the month is sliding, so the list below changes as the finger lifts
   // instead of when the slide ends.
   const [heading, setHeading] = React.useState<-1 | 0 | 1>(0);
@@ -132,6 +133,12 @@ export default function CrewSchedulePage() {
         <div className="text-xl font-black tracking-tight">{longDay(d)}</div>
         {blocked.has(key) ? <div className="mt-1 text-sm font-extrabold text-[rgb(255,150,150)]">Blocked</div> : null}
         {offLabel(key) ? <div className="mt-1 text-sm font-extrabold text-[rgb(255,214,10)]">{offLabel(key)}</div> : null}
+        {(notes ?? []).filter((n) => n.day === key && n.day <= toKey(today)).map((n) => (
+          <div key={n.id} className="mt-3 whitespace-pre-wrap break-words rounded-xl border border-[rgba(255,214,10,.5)] bg-[rgba(255,214,10,.12)] p-3 text-[15px]">
+            {n.body}
+            <div className="mt-1 text-[12px] text-[var(--muted)]">Note from {n.posted_by_name}</div>
+          </div>
+        ))}
         <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-4">
           {jobs.map((j) => <DayInstall key={j.id} job={j} />)}
           {jobs.length ? null : <div className="text-sm text-[var(--muted)]">{ready ? "No installs this day." : "Loading…"}</div>}
@@ -147,6 +154,7 @@ export default function CrewSchedulePage() {
   return (
     <div className="space-y-4">
       <PullToRefresh onRefresh={refresh} />
+      {me.role === "crew" ? <PushCard /> : null}
       <div
         ref={area}
         onPointerDown={(e) => swipe.down(e)}

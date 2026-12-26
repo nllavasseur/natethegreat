@@ -35,6 +35,8 @@ import {
   type DraftEntry
 } from "@/lib/schedule";
 import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
+import { GeneralNotes, NoteForm, NoteReaders } from "@/components/CrewNotes";
+import { deleteCrewNote, fetchActiveCrew, fetchCrewNotes, type CrewNote, type NoteRead } from "@/lib/crewNotes";
 import QuotePicker, { type PickedQuote } from "@/components/QuotePicker";
 import { ActionMenu, DotsButton, type MenuAction, type OpenMenu } from "@/components/ActionMenu";
 import { searchItems } from "@/lib/search";
@@ -2020,6 +2022,34 @@ export default function CalendarPage() {
       document.removeEventListener("visibilitychange", again);
     };
   }, [loadTimeOff]);
+  const [crewNotes, setCrewNotes] = React.useState<{ notes: CrewNote[]; reads: NoteRead[] }>({ notes: [], reads: [] });
+  const [crewList, setCrewList] = React.useState<Array<{ id: string; name: string }>>([]);
+  // day: null for a general note.
+  const [noteForm, setNoteForm] = React.useState<{ day: string | null } | null>(null);
+  const [notesOpen, setNotesOpen] = React.useState(false);
+  const [noteMessage, setNoteMessage] = React.useState("");
+  React.useEffect(() => {
+    if (!noteMessage) return;
+    const t = window.setTimeout(() => setNoteMessage(""), 7000);
+    return () => window.clearTimeout(t);
+  }, [noteMessage]);
+  const loadCrewNotes = React.useCallback(async () => {
+    const [res, crew] = await Promise.all([fetchCrewNotes(), fetchActiveCrew()]);
+    if (res) setCrewNotes(res);
+    if (crew) setCrewList(crew);
+  }, []);
+  React.useEffect(() => {
+    const again = () => document.visibilityState === "visible" && void loadCrewNotes();
+    const first = window.setTimeout(again, 0);
+    // Quicker while someone is watching for who has read one.
+    const poll = window.setInterval(again, notesOpen ? 5_000 : 30_000);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [loadCrewNotes, notesOpen]);
   const waitingTimeOff = timeOff.filter((t) => t.status === "pending");
   const comingTimeOff = timeOff.filter((t) => t.status === "approved" && isUpcoming(t));
   const decide = async (t: TimeOff, approve: boolean) => {
@@ -2831,7 +2861,18 @@ export default function CalendarPage() {
     }
     return (
       <GlassCard className="p-4">
-        <div className="text-center text-2xl font-black tracking-tight">{lbl}</div>
+        <div className="grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2">
+          <div className="col-start-2 text-center text-2xl font-black tracking-tight">{lbl}</div>
+          <DotsButton
+            label="Calendar options"
+            title="Calendar"
+            onOpen={setMenu}
+            actions={[
+              { label: "New general note", note: "Notifies your crew", onSelect: () => setNoteForm({ day: null }) },
+              { label: "General notes", note: "See who's read them", onSelect: () => setNotesOpen(true) }
+            ]}
+          />
+        </div>
 
         <div className="mt-3 grid grid-cols-7 gap-1">
           {weekday.map((w) => (
@@ -3224,6 +3265,12 @@ export default function CalendarPage() {
       }
     },
     {
+      label: "Daily note",
+      note: startOfDay(day).getTime() < today0.getTime() ? "Pick today or later" : "Pops up for your crew this day",
+      disabled: startOfDay(day).getTime() < today0.getTime(),
+      onSelect: () => setNoteForm({ day: toKey(day) })
+    },
+    {
       label: "Add job",
       note: startOfDay(day).getTime() < today0.getTime() ? "Pick today or later" : "From your quotes",
       disabled: startOfDay(day).getTime() < today0.getTime(),
@@ -3284,6 +3331,34 @@ export default function CalendarPage() {
               {timeOff.filter((t) => isOffOn(t, toKey(day))).map((t) => (
                 <div key={t.id} className="mt-3 rounded-2xl border border-[rgba(255,214,10,.45)] bg-[rgba(255,214,10,.12)] px-3 py-2 text-sm font-black">
                   {t.name} is off
+                </div>
+              ))}
+
+              {crewNotes.notes.filter((n) => n.day === toKey(day)).map((n) => (
+                <div key={n.id} className="mt-3 rounded-2xl border border-[rgba(255,214,10,.45)] bg-[rgba(255,214,10,.10)] px-3 py-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 pt-1">
+                      <div className="text-[12px] font-extrabold text-[rgb(255,214,10)]">Crew note from {n.posted_by_name}</div>
+                      <div className="mt-0.5 whitespace-pre-wrap break-words text-sm font-semibold">{n.body}</div>
+                    </div>
+                    <DotsButton
+                      label="Options for this note"
+                      title="Crew note"
+                      onOpen={setMenu}
+                      actions={[
+                        {
+                          label: "Delete note",
+                          danger: true,
+                          onSelect: () => {
+                            void deleteCrewNote(n.id)
+                              .catch(() => setNoteMessage("That note didn't delete. Check your signal and try again."))
+                              .then(loadCrewNotes);
+                          }
+                        }
+                      ]}
+                    />
+                  </div>
+                  {toKey(day) <= toKey(today0) ? <NoteReaders note={n} reads={crewNotes.reads} crew={crewList} /> : null}
                 </div>
               ))}
 
@@ -3670,6 +3745,36 @@ export default function CalendarPage() {
       , document.body) : null}
 
       {menu ? <ActionMenu menu={menu} onClose={closeMenu} /> : null}
+
+      {notesOpen ? (
+        <GeneralNotes
+          notes={crewNotes.notes}
+          reads={crewNotes.reads}
+          crew={crewList}
+          onNew={() => setNoteForm({ day: null })}
+          onChanged={() => void loadCrewNotes()}
+          onClose={() => setNotesOpen(false)}
+        />
+      ) : null}
+      {noteForm ? (
+        <NoteForm
+          day={noteForm.day}
+          onClose={() => setNoteForm(null)}
+          onPosted={(message) => {
+            setNoteMessage(message);
+            setNoteForm(null);
+            void loadCrewNotes();
+          }}
+        />
+      ) : null}
+      {portalReady && noteMessage ? createPortal(
+        <div className="vf-sharp fixed inset-x-0 z-[92] flex justify-center px-4" style={{ top: "calc(env(safe-area-inset-top) + 12px)" }}>
+          <button type="button" role="status" onClick={() => setNoteMessage("")} className="max-w-[460px] rounded-2xl border border-[rgba(255,255,255,.3)] bg-[rgb(24,60,42)] px-4 py-3 text-left text-sm font-extrabold">
+            {noteMessage}
+          </button>
+        </div>,
+        document.body
+      ) : null}
 
       {portalReady && picking ? createPortal(
         <QuotePicker
