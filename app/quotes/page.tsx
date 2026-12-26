@@ -2163,7 +2163,7 @@ export default function QuotesPage() {
             })();
 
             return (
-              <div key={stack.key} className="grid gap-2">
+              <div key={stack.key} className="grid grid-cols-[minmax(0,1fr)] gap-2">
                 <button
                   type="button"
                   data-no-swipe="true"
@@ -2519,7 +2519,7 @@ export default function QuotesPage() {
               </div>
 
               {q.style || (q as any).material ? (
-                <div className="text-[15px] font-black leading-tight">
+                <div className="text-[15px] font-black leading-tight break-words">
                   {String(
                     [(q as any).styleLabel ?? q.style, (q as any).material].filter((v) => Boolean(String(v || "").trim())).join(" · ")
                   )}
@@ -2865,7 +2865,7 @@ export default function QuotesPage() {
                   key={page}
                   data-side={side}
                   inert={side !== 0}
-                  className={"grid gap-2 content-start" + (side ? " absolute w-full" : "")}
+                  className={"grid grid-cols-[minmax(0,1fr)] gap-2 content-start" + (side ? " absolute w-full" : "")}
                   style={
                     side
                       ? { top: 0, height: "100%", overflow: "clip", [side === 1 ? "left" : "right"]: `calc(100% + ${PAGE_GAP_PX}px)` }
