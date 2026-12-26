@@ -118,10 +118,15 @@ function ScheduleForm({ lead, onDone, onCancel }: { lead: Lead; onDone: () => vo
   );
 }
 
+// Closed by hand, even if it's the only one.
+const NONE = "none";
+
 // Waiting for someone to get back to them. onTrash moves the estimate to Trash.
 export function NewLeads({ onTrash }: { onTrash: (lead: Lead) => void }) {
   const leads = useNewLeads();
   const [hidden, setHidden] = React.useState<string[]>([]);
+  const [isOpen, setIsOpen] = React.useState(false);
+  const [openId, setOpenId] = React.useState("");
   const [scheduling, setScheduling] = React.useState("");
   const [error, setError] = React.useState("");
   const shown = leads.filter((l) => !hidden.includes(l.id));
@@ -130,6 +135,7 @@ export function NewLeads({ onTrash }: { onTrash: (lead: Lead) => void }) {
     if (isJunk && !window.confirm(`Move ${lead.name || "this lead"} to Trash?`)) return;
     setError("");
     setHidden((prev) => [...prev, lead.id]);
+    setOpenId("");
     try {
       await handleLead(lead.id, true);
       if (isJunk) onTrash(lead);
@@ -142,20 +148,32 @@ export function NewLeads({ onTrash }: { onTrash: (lead: Lead) => void }) {
 
   if (!shown.length && !error) return null;
   return (
-    <div className="mb-4 grid grid-cols-[minmax(0,1fr)] gap-3">
-      <div className="text-lg font-black">New leads{shown.length > 1 ? ` (${shown.length})` : ""}</div>
+    <div className="mb-4 grid grid-cols-[minmax(0,1fr)] gap-2">
+      <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen((prev) => !prev)} className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-[rgb(255,214,10)] bg-[rgb(62,64,30)] px-4 py-2 text-left">
+        <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-[rgb(230,50,50)] px-1.5 text-[13px] font-black leading-none">{shown.length}</span>
+        <span className="shrink-0 text-[15px] font-black">New lead{shown.length === 1 ? "" : "s"}</span>
+        <span className="min-w-0 flex-1 truncate text-[13px] text-[rgba(255,255,255,.88)]">{isOpen ? "" : shown.map((l) => l.name || l.phone || "Website form").join(", ")}</span>
+        <span aria-hidden="true" className={"shrink-0 text-sm" + (isOpen ? " rotate-180" : "")}>▾</span>
+      </button>
       {error ? <div role="alert" className="text-sm font-extrabold">{error}</div> : null}
-      {shown.map((lead) => {
+      {(isOpen ? shown : []).map((lead) => {
+        // With only one waiting, there's nothing to pick from.
+        const isLeadOpen = openId ? openId === lead.id : shown.length === 1;
         const number = lead.phone.replace(/[^0-9+]/g, "");
         const first = customerFirstName(lead.name);
         const me = readSavedMe()?.name;
         const hello = `Hi${first ? ` ${first}` : ""}, this is ${me ? `${me} with ` : ""}Vasseur Fencing. Thanks for reaching out about a fence. When would be a good time to set up an estimate?`;
         return (
-          <GlassCard key={lead.id} className="p-4 !border-[rgb(255,214,10)]">
-            <div className="flex items-baseline justify-between gap-3">
-              <div className="min-w-0 break-words text-lg font-black">{lead.name || lead.phone || "Website form"}</div>
-              <div className="shrink-0 text-[12px] text-[rgba(255,255,255,.88)]">{leadTime(lead.received_at)}</div>
-            </div>
+          <GlassCard key={lead.id} className="px-4 py-2">
+            <button type="button" aria-expanded={isLeadOpen} onClick={() => setOpenId(isLeadOpen ? NONE : lead.id)} className="flex min-h-11 w-full items-center justify-between gap-3 text-left">
+              <span className="min-w-0">
+                <span className={"block text-[15px] font-black" + (isLeadOpen ? " break-words" : " truncate")}>{lead.name || lead.phone || "Website form"}</span>
+                {isLeadOpen ? null : <span className="block truncate text-[12px] text-[rgba(255,255,255,.88)]">{lead.services || lead.message || lead.email}</span>}
+              </span>
+              <span className="shrink-0 text-[12px] text-[rgba(255,255,255,.88)]">{leadTime(lead.received_at)}</span>
+            </button>
+            {isLeadOpen ? (
+              <>
             <LeadDetails lead={lead} />
             <div className="mt-3 grid grid-cols-2 gap-2">
               <PrimaryButton className="min-h-11" style={{ paddingInline: 4 }} disabled={number.length < 7} onClick={() => window.location.assign(`tel:${number}`)}>Call</PrimaryButton>
@@ -168,6 +186,8 @@ export function NewLeads({ onTrash }: { onTrash: (lead: Lead) => void }) {
               <button type="button" className="min-h-11 underline underline-offset-2" onClick={() => void finish(lead, false)}>Done</button>
               <button type="button" className="min-h-11 text-[rgb(255,170,170)] underline underline-offset-2" onClick={() => void finish(lead, true)}>Not a lead</button>
             </div>
+              </>
+            ) : null}
           </GlassCard>
         );
       })}
