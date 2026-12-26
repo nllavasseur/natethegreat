@@ -87,6 +87,10 @@ const STATUS_PAGES: StatusPage[] = ["all", "estimate", "pending", "sold", "compl
 // Matches the list card's horizontal padding (p-4) on both sides, so the next
 // page starts exactly at the card edge.
 const PAGE_GAP_PX = 32;
+// Pages next to the current one only draw this many customers, and hold space
+// for the rest so they're the right length from the start.
+const NEIGHBOR_STACKS = 20;
+const STACK_PX = 70;
 
 const QUOTES_DRAFTS_CACHE_KEY = "vf_quotes_drafts_cache_v1";
 const QUOTES_DELETED_TOMBSTONES_KEY = "vf_quotes_deleted_tombstones_v1";
@@ -2081,7 +2085,12 @@ export default function QuotesPage() {
       const track = swipeTrackRef.current;
       if (!track) return;
       if (!shown) leftPageRef.current = null;
-      if (track.parentElement) track.parentElement.style.overflowY = shown ? "clip" : "visible";
+      const area = track.parentElement;
+      if (area) {
+        area.style.overflowY = shown ? "clip" : "visible";
+        area.style.height = "";
+      }
+      let tallest = shown && area ? area.offsetHeight : 0;
       for (const side of [-1, 1] as const) {
         const panel = track.querySelector<HTMLElement>(`[data-side="${side}"]`);
         if (!panel) continue;
@@ -2090,9 +2099,23 @@ export default function QuotesPage() {
         if (on) swipeTopsRef.current[side] = top;
         panel.style.top = `${top}px`;
         panel.style.height = on ? "auto" : "100%";
+        if (on) tallest = Math.max(tallest, top + panel.offsetHeight);
       }
+      // Room for a longer page to show all of itself as it slides in.
+      if (area && tallest) area.style.height = `${tallest}px`;
     },
-    onRelease: (side) => startTransition(() => setSwipeTarget(side ? pageOn(side) : null)),
+    onRelease: (side) => {
+      const area = swipeTrackRef.current?.parentElement;
+      const panel = side ? swipeTrackRef.current?.querySelector<HTMLElement>(`[data-side="${side}"]`) : null;
+      if (side && area && panel) {
+        // Take the next page's length now rather than when it lands, but never so
+        // short that the screen has to scroll up in the middle of the slide.
+        const scroller = pageScroller();
+        const below = scroller ? scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop : 0;
+        area.style.height = `${Math.max(swipeTopsRef.current[side] + panel.offsetHeight, area.offsetHeight - below)}px`;
+      }
+      startTransition(() => setSwipeTarget(side ? pageOn(side) : null));
+    },
     commit: (side) => {
       // Before the lists change: a shorter one can move the scroll by itself.
       scrollBeforeRef.current = pageScroller()?.scrollTop ?? 0;
@@ -2110,7 +2133,8 @@ export default function QuotesPage() {
   });
 
   const renderStacks = (page: StatusPage, limit?: number) => {
-    const stacks = stacksForPage(page).slice(0, limit);
+    const all = stacksForPage(page);
+    const stacks = all.slice(0, limit);
     return (
         <>
           {stacks.length === 0 ? (
@@ -2579,6 +2603,7 @@ export default function QuotesPage() {
               </div>
             );
           })}
+          {all.length > stacks.length ? <div aria-hidden="true" style={{ height: (all.length - stacks.length) * STACK_PX - 8 }} /> : null}
         </>
     );
   };
@@ -2872,7 +2897,7 @@ export default function QuotesPage() {
                       : undefined
                   }
                 >
-                  {renderStacks(page, side || filledPage !== page ? 15 : undefined)}
+                  {renderStacks(page, side || filledPage !== page ? NEIGHBOR_STACKS : undefined)}
                 </div>
               ) : null;
             })}
