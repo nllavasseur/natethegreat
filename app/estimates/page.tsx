@@ -14,6 +14,7 @@ import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select 
 import { IconCamera, IconChevronRight, IconPhoto, IconRefresh, IconTrash } from "@/components/icons";
 import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
 import { openInMaps } from "@/lib/maps";
+import { combinePreInstall, removedPhotoKeys } from "@/lib/preInstallPhotos";
 import { inkForStorage, inkFromStorage, type PhotoInk, type SavedPhotoInk } from "@/lib/photoInk";
 import { keepScrollTop, pageScroller } from "@/lib/quotesPlace";
 import { reloadSafely } from "@/lib/supabaseClient";
@@ -52,6 +53,8 @@ type PreInstallPhoto = {
   srcPath?: string;
   note: string;
   createdAt: number;
+  // When its picture or note last changed.
+  editedAt?: number;
   // What was drawn on it. Undefined until it has been drawn on or loaded.
   ink?: SavedPhotoInk | null;
 };
@@ -635,6 +638,7 @@ function EstimatesPageInner() {
   >([]);
   const [notes, setNotes] = useState("");
   const [preInstallPhotos, setPreInstallPhotos] = useState<PreInstallPhoto[]>([]);
+  const [preInstallRemoved, setPreInstallRemoved] = useState<string[]>([]);
   const preInstallPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const [notePhotoIdx, setNotePhotoIdx] = useState<number | null>(null);
   const preInstallPendingRef = useRef<Set<number>>(new Set());
@@ -4371,6 +4375,7 @@ function EstimatesPageInner() {
             srcPath: typeof (p as any).srcPath === "string" ? (p as any).srcPath : undefined,
             note: String((p as any).note || ""),
             createdAt: Number((p as any).createdAt) || Date.now(),
+            editedAt: p.editedAt,
             ink: (inkForStorage(p.ink ?? null, p.src) ?? undefined) as SavedPhotoInk | undefined
           }))
           .filter((p) => Boolean(p.src))
@@ -4378,7 +4383,7 @@ function EstimatesPageInner() {
 
     const local = Array.isArray(sanitizedData)
       ? sanitizedData
-          .map((p) => ({ src: String((p as any).src || ""), note: String((p as any).note || ""), createdAt: Number((p as any).createdAt) || Date.now(), ink: (inkForStorage(p.ink ?? null, p.src) ?? undefined) as SavedPhotoInk | undefined }))
+          .map((p) => ({ src: String((p as any).src || ""), note: String((p as any).note || ""), createdAt: Number((p as any).createdAt) || Date.now(), editedAt: p.editedAt, ink: (inkForStorage(p.ink ?? null, p.src) ?? undefined) as SavedPhotoInk | undefined }))
           .filter((p) => Boolean(p.src))
       : [];
 
@@ -4501,6 +4506,7 @@ function EstimatesPageInner() {
       referenceLength,
       notes,
       preInstallPhotos: preInstallForStorage,
+      preInstallRemoved,
       segments,
       items
     };
@@ -4577,6 +4583,7 @@ function EstimatesPageInner() {
     referenceLength,
     notes,
     preInstallPhotos,
+    preInstallRemoved,
     segments,
     items
   ]);
@@ -4691,6 +4698,7 @@ function EstimatesPageInner() {
       referenceLength,
       notes,
       preInstallPhotos: preInstallForStorage,
+      preInstallRemoved,
       segments,
       items,
       takeoffMaterials: ((generatedMaterials?.length || 0) > 0
@@ -5807,7 +5815,7 @@ function EstimatesPageInner() {
       setSaveError("Couldn't add that drawing. Try drawing it again.");
       return;
     }
-    change((p) => ({ ...p, src: data, srcPath: undefined, ink: ink.strokes.length ? { ...ink, original: smallOriginal } : null }));
+    change((p) => ({ ...p, src: data, srcPath: undefined, editedAt: Date.now(), ink: ink.strokes.length ? { ...ink, original: smallOriginal } : null }));
 
     if (!draftId) return;
     void uploadDraftPhoto({ draftId, file, filename: "drawing.jpg", kind: "preinstall" }).then((res) => {
@@ -5861,6 +5869,7 @@ function EstimatesPageInner() {
         src,
         note: String((p as any).note || ""),
         createdAt: Number((p as any).createdAt) || Date.now(),
+        editedAt: p.editedAt,
         ink: p.ink
       });
       total += src.length;
@@ -5909,6 +5918,7 @@ function EstimatesPageInner() {
           srcPath: typeof (v as any).srcPath === "string" ? (v as any).srcPath : undefined,
           note: typeof (v as any).note === "string" ? (v as any).note : "",
           createdAt: Number((v as any).createdAt) || Date.now(),
+          editedAt: Number((v as any).editedAt) || undefined,
           ink: inkFromStorage((v as any).ink, src)
         });
       }
@@ -7024,6 +7034,7 @@ function EstimatesPageInner() {
     setProjectPhotoDataUrl(null);
     setProjectPhotoInk(null);
     setPreInstallPhotos([]);
+    setPreInstallRemoved([]);
     setNotePhotoIdx(null);
     preInstallPendingRef.current.clear();
     setPreInstallPendingCount(0);
@@ -7284,9 +7295,14 @@ function EstimatesPageInner() {
     if (storageId && storageId !== "__snapshot__") {
       try {
         hydratingRemoteRef.current = true;
-        const canon = await fetchCanonicalQuoteById({ quoteId: storageId });
+        // The canonical copy can be missing photos that the full draft has.
+        const [canon, full] = await Promise.all([
+          fetchCanonicalQuoteById({ quoteId: storageId }),
+          fetchDraft({ id: storageId }).catch(() => null)
+        ]);
         if ((canon as any)?.ok && (canon as any)?.quote) {
-          const merged = mergePreferNewerWithTakeoff(d, (canon as any).quote);
+          const photos = combinePreInstall(d, full?.ok ? full.draft : null, (canon as any).quote, store[storageId]);
+          const merged = { ...mergePreferNewerWithTakeoff(d, (canon as any).quote), ...photos };
           d = merged;
           try {
             const prev = store[storageId] as any;
@@ -7792,6 +7808,7 @@ function EstimatesPageInner() {
     setReferenceLength(Number(d.referenceLength ?? 0));
     setNotes(String(d.notes ?? ""));
     setPreInstallPhotos(loadedPreInstall);
+    setPreInstallRemoved(Array.isArray((d as any).preInstallRemoved) ? (d as any).preInstallRemoved : []);
     setSegments(
       Array.isArray(d.segments)
         ? d.segments.map((s: any) => {
@@ -7908,6 +7925,7 @@ function EstimatesPageInner() {
           referenceLength,
           notes,
           preInstallPhotos: preInstallForStorage,
+          preInstallRemoved,
           segments,
           items
         };
@@ -10595,6 +10613,7 @@ function EstimatesPageInner() {
                   type="button"
                   data-no-swipe="true"
                   onClick={() => {
+                    setPreInstallRemoved((prev) => [...prev, ...removedPhotoKeys(p)]);
                     setPreInstallPhotos((prev) => prev.filter((_, i) => i !== idx));
                     setNotePhotoIdx((cur) => (cur === idx ? null : cur != null && cur > idx ? cur - 1 : cur));
                   }}
@@ -10656,7 +10675,7 @@ function EstimatesPageInner() {
                   value={preInstallPhotos[notePhotoIdx].note}
                   onChange={(e) => {
                     const v = e.target.value;
-                    setPreInstallPhotos((prev) => prev.map((p, i) => (i === notePhotoIdx ? { ...p, note: v } : p)));
+                    setPreInstallPhotos((prev) => prev.map((p, i) => (i === notePhotoIdx ? { ...p, note: v, editedAt: Date.now() } : p)));
                   }}
                   placeholder=""
                 />

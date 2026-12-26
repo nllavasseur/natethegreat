@@ -210,6 +210,8 @@ function toQuotesDraftLite(d: DraftEntry): DraftEntry {
     id: String((d as any)?.id || ""),
     projectPhotoDataUrl: null,
     projectPhotoInk: undefined,
+    // Counted before trimming, so the card still shows how many there are.
+    preInstallCount: normalizePreInstallPhotos((d as any)?.preInstallPhotos).length || (d as any)?.preInstallCount,
     preInstallPhotos: stripDataUrlsFromPreInstall((d as any)?.preInstallPhotos),
     // The contract payload is large and unused by the list view; the detail
     // page re-reads it from the draft store / remote.
@@ -1075,6 +1077,8 @@ export default function QuotesPage() {
 
         if (getTs(d) > getTs(prev)) {
           const mergedNext: DraftEntry = { ...(prev as any), ...(d as any) } as any;
+          // The newer copy's count, not this device's older list.
+          if ((d as any).preInstallCount != null && (d as any).preInstallPhotos == null) (mergedNext as any).preInstallPhotos = undefined;
           if ((d as any).items == null && (prev as any).items != null) (mergedNext as any).items = (prev as any).items;
           if ((d as any).takeoffMaterials == null && (prev as any).takeoffMaterials != null)
             (mergedNext as any).takeoffMaterials = (prev as any).takeoffMaterials;
@@ -1796,10 +1800,8 @@ export default function QuotesPage() {
       const spanDays = computeSpanDays(laborDays);
       const endDate = startDate && spanDays > 0 ? addDaysIso(startDate, spanDays - 1) : "";
       const preInstallPhotoCount = (() => {
-        const normalized = normalizePreInstallPhotos((d as any).preInstallPhotos);
-        if (normalized.length > 0) return normalized.length;
         const c = Number((d as any).preInstallCount);
-        return Number.isFinite(c) && c > 0 ? Math.max(0, Math.floor(c)) : 0;
+        return Number.isFinite(c) && c > 0 ? Math.floor(c) : normalizePreInstallPhotos((d as any).preInstallPhotos).length;
       })();
       const hasIncompleteTasks = soldJobHasIncompleteTasks(d as any);
       const queueRank = Number((d as any).queueRank);

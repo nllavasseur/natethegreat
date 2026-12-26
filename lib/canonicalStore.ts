@@ -1,3 +1,4 @@
+import { combinePreInstall, hasPreInstall } from "./preInstallPhotos";
 import { DEFAULT_WORKSPACE_ID, resolveWorkspaceId } from "@/lib/draftsStore";
 import { upcomingScheduledFilter } from "@/lib/quotesRange";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
@@ -506,8 +507,22 @@ export async function upsertCanonicalQuote(params: { id: string; data: any; work
 
   const workspaceId = resolveWorkspaceId(params.workspaceId);
   const id = String(params.id || "").trim();
-  const data = params.data && typeof params.data === "object" ? params.data : {};
+  let data = params.data && typeof params.data === "object" ? params.data : {};
   if (!id) return { ok: false as const, reason: "missing_params" as const };
+
+  // Lists and the calendar hold copies with photos trimmed off. This replaces the
+  // whole saved copy, so put back whatever the full draft has.
+  try {
+    const { data: row } = await supabase
+      .from("drafts")
+      .select("preInstallPhotos:draft->preInstallPhotos,preInstallRemoved:draft->preInstallRemoved")
+      .eq("workspace_id", workspaceId)
+      .eq("draft_id", id)
+      .maybeSingle();
+    if (hasPreInstall(row)) data = { ...data, ...combinePreInstall(data, row) };
+  } catch {
+    // save what we have
+  }
 
   const toNum = (v: any) => {
     const n = Number(v);
@@ -554,7 +569,8 @@ export async function upsertCanonicalQuote(params: { id: string; data: any; work
       scheduled_at: (data as any)?.scheduledAt ?? null,
       project_photo_url: (data as any)?.projectPhotoUrl ?? null,
       preinstall_count: (() => {
-        const n = Number((data as any)?.preInstallCount);
+        const list = (data as any)?.preInstallPhotos;
+        const n = Array.isArray(list) && list.length ? list.length : Number((data as any)?.preInstallCount);
         return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
       })()
     };

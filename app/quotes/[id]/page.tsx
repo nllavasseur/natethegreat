@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import SwipeBar from "@/components/SwipeBar";
 import ContractThumbnail from "@/components/ContractThumbnail";
+import { combinePreInstall } from "@/lib/preInstallPhotos";
 import { jobPhotos, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 import { keepScrollTop, pageScroller } from "@/lib/quotesPlace";
 import { fetchDraft } from "@/lib/draftsStore";
@@ -172,8 +173,9 @@ function mergePreferNewer(local: DraftEntry | null, remote: DraftEntry | null, f
   const lts = Number((l as any)?.updatedAt ?? (l as any)?.createdAt ?? 0) || 0;
   const rts = Number((r as any)?.updatedAt ?? (r as any)?.createdAt ?? 0) || 0;
 
-  const base = rts >= lts ? r : l;
-  const overlay = rts >= lts ? l : r;
+  // The newer copy goes on top.
+  const base = rts >= lts ? l : r;
+  const overlay = rts >= lts ? r : l;
   const merged: any = { ...(base as any), ...(overlay as any), id };
 
   if ((base as any)?.items != null && (overlay as any)?.items == null) merged.items = (base as any).items;
@@ -182,7 +184,7 @@ function mergePreferNewer(local: DraftEntry | null, remote: DraftEntry | null, f
   if ((base as any)?.photos != null && (overlay as any)?.photos == null) merged.photos = (base as any).photos;
   if ((base as any)?.projectPhotoUrl != null && (overlay as any)?.projectPhotoUrl == null) merged.projectPhotoUrl = (base as any).projectPhotoUrl;
   if ((base as any)?.projectPhotoPath != null && (overlay as any)?.projectPhotoPath == null) merged.projectPhotoPath = (base as any).projectPhotoPath;
-  if ((base as any)?.preInstallPhotos != null && (overlay as any)?.preInstallPhotos == null) merged.preInstallPhotos = (base as any).preInstallPhotos;
+  Object.assign(merged, combinePreInstall(overlay, base));
 
   if (!(merged as any).createdAt) (merged as any).createdAt = Number((base as any)?.createdAt || (overlay as any)?.createdAt || Date.now());
 
@@ -289,14 +291,16 @@ export default function QuoteDetailPage() {
         canonicalDraft = null;
       }
 
-      // Fallback to legacy drafts remote if canonical missing (should be rare).
-      if (!canonicalDraft) {
-        try {
-          const remote = await fetchDraft({ id });
-          if (cancelled) return;
-          if (remote.ok && remote.draft) canonicalDraft = remote.draft as any;
-        } catch {
+      // The full draft: the canonical copy can be missing, or missing its photos.
+      try {
+        const remote = await fetchDraft({ id });
+        if (cancelled) return;
+        if (remote.ok && remote.draft) {
+          canonicalDraft = canonicalDraft
+            ? ({ ...canonicalDraft, ...combinePreInstall(canonicalDraft, remote.draft) } as any)
+            : (remote.draft as any);
         }
+      } catch {
       }
 
       const merged = mergePreferNewer(local as any, canonicalDraft as any, id);

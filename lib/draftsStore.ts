@@ -1,3 +1,4 @@
+import { combinePreInstall, hasPreInstall } from "./preInstallPhotos";
 import { upcomingScheduledFilter } from "@/lib/quotesRange";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
@@ -205,6 +206,8 @@ export async function upsertDraft(params: { id: string; data: any; workspaceId?:
                   if (isBlankField(merged[f]) && !isBlankField((remoteDraft as any)[f])) merged[f] = (remoteDraft as any)[f];
                 }
               }
+              // Even a full save only knows about the photos that device had.
+              if (hasPreInstall(remoteDraft)) Object.assign(merged, combinePreInstall(incomingClean, remoteDraft));
               nextDraft = merged;
             }
           } catch {
