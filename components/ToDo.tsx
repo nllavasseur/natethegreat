@@ -12,7 +12,7 @@ export type ToDoJob = { id: string; name: string; startIso: string };
 
 const COLOR = { late: "text-[rgb(255,140,140)]", due: "text-[rgb(255,214,10)]", later: "text-[var(--muted)]" };
 // Only the next jobs to start are worth a reminder.
-const REMIND_JOBS = 2;
+const REMIND_JOBS = 3;
 
 function TaskLine({ task, onCheck, onRemove }: { task: JobTask; onCheck: () => void; onRemove?: () => void }) {
   return (
