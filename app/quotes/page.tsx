@@ -2091,6 +2091,9 @@ export default function QuotesPage() {
         area.style.overflowY = shown ? "clip" : "visible";
         area.style.height = "";
       }
+      // Drawn one page at a time while moving. As a single strip they're wide enough
+      // for an iPhone to split into blocks, and the seam shows as a line in the cards.
+      for (const panel of track.querySelectorAll<HTMLElement>("[data-side]")) panel.style.willChange = shown ? "transform" : "";
       let tallest = shown && area ? area.offsetHeight : 0;
       for (const side of [-1, 1] as const) {
         const panel = track.querySelector<HTMLElement>(`[data-side="${side}"]`);
