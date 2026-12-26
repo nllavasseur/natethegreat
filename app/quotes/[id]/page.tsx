@@ -448,7 +448,7 @@ export default function QuoteDetailPage() {
 
   if (!id) {
     return (
-      <div className="space-y-4">
+      <div className="vf-sharp space-y-4">
         <SectionTitle title="Quote" />
         <GlassCard className="p-4">
           <div className="text-sm text-[var(--muted)]">Missing quote id.</div>
@@ -459,7 +459,7 @@ export default function QuoteDetailPage() {
 
   if (!draft) {
     return (
-      <div className="space-y-4">
+      <div className="vf-sharp space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div>
             <div className="text-xl font-black tracking-tight">Quote</div>
