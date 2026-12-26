@@ -3667,13 +3667,7 @@ export default function CalendarPage() {
       if (dayCardRef.current) dayCardRef.current.scrollTop = 0;
     }
   });
-  const dayArea = React.useCallback(
-    (el: HTMLDivElement | null) => {
-      dayTrackRef.current = el;
-      return daySwipe.area(el);
-    },
-    [daySwipe]
-  );
+  const dayArea = React.useCallback((el: HTMLDivElement | null) => daySwipe.area(el), [daySwipe]);
 
   // Coming back from a job: reopen the same day with that job in the same spot.
   const [placeOnOpen] = React.useState(readCalendarReturn);
@@ -4226,19 +4220,26 @@ export default function CalendarPage() {
           className="vf-sharp fixed inset-0 z-[70] overflow-x-clip grid place-items-center p-3"
           role="dialog"
           aria-modal="true"
+          ref={dayArea}
+          // On the whole screen, not just the card: a fast swipe can start where
+          // the card hasn't slid in yet.
+          // Capture phase: arm the swipe BEFORE any child can stopPropagation
+          // (action rows and editors inside do exactly that on pointerdown).
+          onPointerDownCapture={onDayPointerDown}
+          onPointerMove={onDayPointerMove}
+          onPointerUp={(e) => daySwipe.end(e)}
+          onPointerCancel={(e) => daySwipe.end(e, true)}
           style={{ touchAction: "pan-y" }}
         >
           <div
             className="absolute inset-0 bg-black/40"
-            onPointerDown={(e) => {
-              if (e.target !== e.currentTarget) return;
-              e.preventDefault();
-              e.stopPropagation();
-              window.setTimeout(() => requestCloseDayPreview(), 0);
+            // A tap closes, but not one that lands in the middle of fast swiping.
+            onClick={() => {
+              if (!daySwipe.justSwiped(700)) requestCloseDayPreview();
             }}
           />
           <div
-            ref={dayArea}
+            ref={dayTrackRef}
             className="vf-swipe-track vf-day-track relative w-full max-w-[520px]"
             onClick={(e) => {
               e.stopPropagation();
@@ -4249,16 +4250,10 @@ export default function CalendarPage() {
                 e.stopPropagation();
               }
             }}
-            // Capture phase: arm the swipe BEFORE any child can stopPropagation
-            // (action rows and editors inside do exactly that on pointerdown).
-            onPointerDownCapture={onDayPointerDown}
             onPointerDown={(e) => {
-              // Allow scroll/zoom inside card; still block bubbling to overlay close.
+              // Allow scroll/zoom inside card.
               e.stopPropagation();
             }}
-            onPointerMove={onDayPointerMove}
-            onPointerUp={(e) => daySwipe.end(e)}
-            onPointerCancel={(e) => daySwipe.end(e, true)}
             style={{
               // pan-y only: horizontal drags are ours — letting the browser
               // claim them as native pans cancels the pointer stream mid-swipe.

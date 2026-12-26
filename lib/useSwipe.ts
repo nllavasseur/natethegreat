@@ -276,7 +276,7 @@ export function useSwipe(options: SwipeOptions) {
       },
       isDragging: () => Boolean(gesture?.engaged),
       // A click that is really the end of a swipe.
-      justSwiped: () => Date.now() - lastSwipeAt < 350
+      justSwiped: (ms = 350) => Date.now() - lastSwipeAt < ms
     };
   });
 
