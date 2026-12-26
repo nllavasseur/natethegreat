@@ -104,7 +104,7 @@ export function officeTargets(day: string | null, meId: string, people: Person[]
   ];
 }
 
-export function NoteForm({ title, targets, day = null, job, onClose, onPosted }: { title: string; targets: NoteTarget[]; day?: string | null; job?: { id: string; name: string }; onClose: () => void; onPosted: (message: string) => void }) {
+export function NoteForm({ title, targets, day = null, onDay, job, onClose, onPosted }: { title: string; targets: NoteTarget[]; day?: string | null; onDay?: (day: string) => void; job?: { id: string; name: string }; onClose: () => void; onPosted: (message: string) => void }) {
   const [body, setBody] = React.useState("");
   const [picked, setPicked] = React.useState(targets.length === 1 ? targets[0].key : "");
   const to = targets.find((t) => t.key === picked);
@@ -152,6 +152,18 @@ export function NoteForm({ title, targets, day = null, job, onClose, onPosted }:
     <Panel label={title} onClose={() => !busy && isEmpty && onClose()}>
       <div className="text-lg font-black">{title}</div>
       {job ? <div className="break-words text-sm font-extrabold">About {job.name}</div> : null}
+      {onDay ? (
+        <input
+          type="date"
+          aria-label="Day"
+          value={day ?? ""}
+          min={toKey(new Date())}
+          disabled={busy}
+          onChange={(e) => e.target.value >= toKey(new Date()) && onDay(e.target.value)}
+          className="mt-2 block min-h-11 w-full min-w-0 rounded-xl border px-3 text-[16px] outline-none"
+          style={{ WebkitAppearance: "none", appearance: "none" }}
+        />
+      ) : null}
       {targets.length > 1 ? (
         <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-label="Who it's for">
           {targets.map((t) => (

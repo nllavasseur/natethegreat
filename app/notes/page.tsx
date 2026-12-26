@@ -7,7 +7,7 @@ import { canFinish, NoteForm, NoteMessage, OfficeNote, officeTargets } from "@/c
 import PullToRefresh from "@/components/PullToRefresh";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { deleteCrewNote, fetchAllNotes, fetchPeople, isFor, NOTES_CHANGED, notesChanged, noteTo, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
-import { toKey } from "@/lib/schedule";
+import { addDays, toKey } from "@/lib/schedule";
 import { pageScroller } from "@/lib/quotesPlace";
 import { searchRank } from "@/lib/search";
 import { readSavedMe } from "@/lib/staff";
@@ -20,21 +20,31 @@ const SIDE_NOTES = 12;
 const KINDS = [
   { key: "all", label: "All" },
   { key: "todo", label: "Not done" },
-  { key: "done", label: "Done" },
-  { key: "daily", label: "Daily" }
+  { key: "done", label: "Done" }
 ] as const;
 type Kind = (typeof KINDS)[number]["key"];
+const PAGES = [
+  { key: "general", label: "General" },
+  { key: "daily", label: "Daily" }
+] as const;
+type Page = (typeof PAGES)[number]["key"];
 
 const longDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
 const monthName = (month: string) => new Date(`${month}-01T12:00:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 // Filed under the day it was for, or the day it was sent.
 const dateOf = (n: CrewNote) => n.day ?? toKey(new Date(n.created_at));
 
-function Chip({ on, onClick, children }: React.PropsWithChildren<{ on: boolean; onClick: () => void }>) {
+// Lit up when it's hiding something.
+function Filter({ label, value, options, onChange }: { label: string; value: string; options: ReadonlyArray<{ key: string; label: string }>; onChange: (key: string) => void }) {
+  const isOn = value !== options[0].key;
   return (
-    <button type="button" aria-pressed={on} onClick={onClick} className={"min-h-10 shrink-0 whitespace-nowrap rounded-full border px-4 text-[13px] font-extrabold " + (on ? "border-white bg-[rgba(255,255,255,.26)]" : "border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.18)] text-[rgba(255,255,255,.85)]")}>
-      {children}
-    </button>
+    <div className={"relative flex min-h-11 min-w-0 items-center justify-between gap-2 rounded-xl border px-3 text-[14px] font-extrabold " + (isOn ? "border-white bg-[rgba(255,255,255,.26)]" : "border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.22)]")}>
+      <span className="min-w-0 truncate" aria-hidden="true">{label}: {options.find((o) => o.key === value)?.label}</span>
+      <span aria-hidden="true">▾</span>
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer text-[16px] text-black opacity-0">
+        {options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+      </select>
+    </div>
   );
 }
 
@@ -42,13 +52,15 @@ export default function NotesPage() {
   const [data, setData] = React.useState<{ notes: CrewNote[]; reads: NoteRead[] } | null>(null);
   const [people, setPeople] = React.useState<Person[]>([]);
   const [failed, setFailed] = React.useState(false);
+  const [page, setPage] = React.useState<Page>("general");
   const [query, setQuery] = React.useState("");
   const [who, setWho] = React.useState("");
   const [kind, setKind] = React.useState<Kind>("all");
   const [monthPicked, setMonthPicked] = React.useState("");
   // Which way the month is sliding, so the title changes as the finger lifts.
   const [heading, setHeading] = React.useState<-1 | 0 | 1>(0);
-  const [writing, setWriting] = React.useState(false);
+  // The day a new note is for, or null for a general one.
+  const [writing, setWriting] = React.useState<{ day: string | null } | null>(null);
   const [message, setMessage] = React.useState("");
   const [meId, setMeId] = React.useState("");
   const [portalReady, setPortalReady] = React.useState(false);
@@ -82,8 +94,9 @@ export default function NotesPage() {
   const others = people.filter((p) => p.id !== meId).sort((a, b) => Number(a.role === "crew") - Number(b.role === "crew"));
   const person = others.find((p) => p.id === who);
   const found = (data?.notes ?? [])
+    .filter((n) => Boolean(n.day) === (page === "daily"))
     .filter((n) => !person || n.posted_by === person.id || isFor(n, person))
-    .filter((n) => kind === "all" || (kind === "daily" ? Boolean(n.day) : canFinish(n, people) && Boolean(n.done_at) === (kind === "done")))
+    .filter((n) => kind === "all" || (canFinish(n, people) && Boolean(n.done_at) === (kind === "done")))
     .filter((n) => searchRank(query, [n.body, n.job_name, n.posted_by_name, noteTo(n), longDay(dateOf(n)), monthName(dateOf(n).slice(0, 7))]) !== null)
     .sort((a, b) => dateOf(b).localeCompare(dateOf(a)) || b.created_at.localeCompare(a.created_at));
   // Only months with something in them, oldest first, so swiping back goes back.
@@ -155,7 +168,6 @@ export default function NotesPage() {
       <React.Fragment key={n.id}>
         {i && dateOf(list[i - 1]) === dateOf(n) ? null : <div className={"text-[13px] font-extrabold text-[rgba(255,255,255,.9)]" + (i ? " pt-2" : "")}>{longDay(dateOf(n))}</div>}
         <GlassCard className="p-3">
-          {n.day ? <div className="mb-1 text-[12px] font-extrabold text-[rgb(255,214,10)]">Daily note</div> : null}
           <OfficeNote note={n} reads={data!.reads} people={people} onError={setMessage} />
           <button type="button" onClick={() => void remove(n)} className="mt-1 min-h-9 text-[12px] font-extrabold text-[var(--muted)] underline underline-offset-2">Delete</button>
         </GlassCard>
@@ -168,6 +180,22 @@ export default function NotesPage() {
     <div className="vf-sharp space-y-3 pb-[calc(env(safe-area-inset-bottom)+136px)]">
       <PullToRefresh onRefresh={load} />
       <h1 className="!text-xl font-black !normal-case !tracking-tight">Notes</h1>
+      <div className="grid grid-cols-2 gap-2" role="group" aria-label="Which notes">
+        {PAGES.map((p) => (
+          <button
+            key={p.key}
+            type="button"
+            aria-pressed={page === p.key}
+            onClick={() => {
+              setPage(p.key);
+              setMonthPicked("");
+            }}
+            className={"min-h-12 rounded-xl border text-[15px] font-black " + (page === p.key ? "border-[rgb(31,200,120)] bg-[rgb(31,77,58)]" : "border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.22)] text-[rgba(255,255,255,.85)]")}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
 
       <input
         value={query}
@@ -176,12 +204,9 @@ export default function NotesPage() {
         aria-label="Search notes"
         className="w-full rounded-xl border px-3 py-2.5 text-[16px] outline-none"
       />
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Who">
-        <Chip on={!person} onClick={() => setWho("")}>Everyone</Chip>
-        {others.map((p) => <Chip key={p.id} on={who === p.id} onClick={() => setWho(p.id)}>{p.name}</Chip>)}
-      </div>
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Kind">
-        {KINDS.map((k) => <Chip key={k.key} on={kind === k.key} onClick={() => setKind(k.key)}>{k.label}</Chip>)}
+      <div className="grid grid-cols-2 gap-2">
+        <Filter label="Who" value={person ? who : ""} onChange={setWho} options={[{ key: "", label: "Everyone" }, ...others.map((p) => ({ key: p.id, label: p.name }))]} />
+        <Filter label="Show" value={kind} onChange={(key) => setKind(key as Kind)} options={KINDS} />
       </div>
 
       {failed ? <div role="alert" className="text-sm font-extrabold">Couldn&apos;t load your notes. {data ? "These may be out of date. " : ""}Check your signal, then pull down to try again.</div> : null}
@@ -225,7 +250,7 @@ export default function NotesPage() {
           </div>
         </>
       ) : null}
-      {month || failed ? null : <div className="text-sm">{!data ? "Loading…" : data.notes.length ? "No notes match." : "No notes yet."}</div>}
+      {month || failed ? null : <div className="text-sm">{!data ? "Loading…" : data.notes.some((n) => Boolean(n.day) === (page === "daily")) ? "No notes match." : page === "daily" ? "No daily notes yet." : "No general notes yet."}</div>}
 
       {portalReady
         ? createPortal(
@@ -233,7 +258,7 @@ export default function NotesPage() {
               <div className="mx-auto max-w-[980px] rounded-2xl border border-[var(--stroke)] bg-[rgb(31,36,27)] p-4 shadow-glass">
                 <div className="mx-auto grid max-w-[560px] grid-cols-2 gap-3">
                   <SecondaryButton className="min-h-12" onClick={() => router.push("/calendar")}>Back to calendar</SecondaryButton>
-                  <PrimaryButton className="min-h-12" onClick={() => setWriting(true)}>New note</PrimaryButton>
+                  <PrimaryButton className="min-h-12" onClick={() => setWriting({ day: page === "daily" ? toKey(addDays(new Date(), 1)) : null })}>{page === "daily" ? "New daily note" : "New note"}</PrimaryButton>
                 </div>
               </div>
             </div>,
@@ -243,11 +268,13 @@ export default function NotesPage() {
 
       {writing ? (
         <NoteForm
-          title="New note"
-          targets={officeTargets(null, meId, people)}
-          onClose={() => setWriting(false)}
+          title={writing.day ? "New daily note" : "New note"}
+          day={writing.day}
+          onDay={writing.day ? (day) => setWriting({ day }) : undefined}
+          targets={officeTargets(writing.day, meId, people)}
+          onClose={() => setWriting(null)}
           onPosted={(text) => {
-            setWriting(false);
+            setWriting(null);
             setMessage(text);
           }}
         />
