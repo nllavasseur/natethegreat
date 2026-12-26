@@ -10,6 +10,7 @@ import PhotoDraw from "@/components/PhotoDraw";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
 import SwipeGallery from "@/components/SwipeGallery";
+import { LeadInfo } from "@/components/Leads";
 import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select } from "@/components/ui";
 import { IconCamera, IconChevronRight, IconPhoto, IconRefresh, IconTrash } from "@/components/icons";
 import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
@@ -7666,6 +7667,7 @@ function EstimatesPageInner() {
         </div>
       </div>
 
+      <LeadInfo draftId={draftId} />
       <GlassCard className="p-0 overflow-hidden">
         <div className="p-4">
           <div className="grid grid-cols-2 gap-3">

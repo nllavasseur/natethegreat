@@ -1,0 +1,50 @@
+import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
+
+export type Lead = {
+  id: string;
+  draft_id: string;
+  name: string;
+  phone: string;
+  email: string;
+  address: string;
+  contact_by: string;
+  services: string;
+  message: string;
+  score: string;
+  repeat_of: string | null;
+  received_at: string;
+  handled_at: string | null;
+  handled_by_name: string | null;
+};
+
+const COLUMNS = "id,draft_id,name,phone,email,address,contact_by,services,message,score,repeat_of,received_at,handled_at,handled_by_name";
+export const LEADS_CHANGED = "vf-leads-changed";
+export const leadsChanged = () => window.dispatchEvent(new Event(LEADS_CHANGED));
+
+// Null when they couldn't be read, or before scripts/supabase_leads.sql is run.
+export async function fetchNewLeads(): Promise<Lead[] | null> {
+  if (!supabaseConfigured) return null;
+  try {
+    const { data, error } = await supabase.from("vf_leads").select(COLUMNS).is("handled_at", null).order("received_at", { ascending: false }).limit(100);
+    return error ? null : (data as Lead[]);
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchLeadFor(draftId: string): Promise<Lead | null> {
+  if (!supabaseConfigured) return null;
+  try {
+    const { data, error } = await supabase.from("vf_leads").select(COLUMNS).eq("draft_id", draftId).limit(1);
+    return error ? null : ((data as Lead[])[0] ?? null);
+  } catch {
+    return null;
+  }
+}
+
+export async function handleLead(id: string, handled: boolean) {
+  const { error } = await supabase.rpc("vf_handle_lead", { p_id: id, p_handled: handled });
+  if (error) throw error;
+}
+
+export const leadTime = (iso: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });

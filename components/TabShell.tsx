@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import React from "react";
 import { IconCalendar, IconDoc, IconPortfolio, IconQuote } from "./icons";
+import { LeadBadge } from "./Leads";
 import OfficeNotePopup from "./OfficeNotePopup";
 import PhotoHost from "./PhotoHost";
 import TopBar from "./TopBar";
@@ -30,7 +31,7 @@ export default function TabShell({ children }: { children: React.ReactNode }) {
 function OfficeShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const active = tabs.find(t => pathname?.startsWith(t.href))?.href ?? (pathname?.startsWith("/team") || pathname?.startsWith("/notes") ? "/calendar" : "/estimates");
+  const active = tabs.find(t => pathname?.startsWith(t.href))?.href ?? (pathname?.startsWith("/team") || pathname?.startsWith("/notes") ? "/calendar" : pathname?.startsWith("/leads") ? "/quotes" : "/estimates");
 
   const hideChrome = pathname?.startsWith("/estimates/contract") || pathname?.startsWith("/auth");
 
@@ -436,7 +437,10 @@ function OfficeShell({ children }: { children: React.ReactNode }) {
                         isActive ? "bg-[rgba(255,255,255,.10)]" : "opacity-80 hover:opacity-100"
                       )}
                     >
-                      <Icon className={clsx("h-5 w-5", isActive ? "text-white" : "text-[rgba(255,255,255,.8)]")} />
+                      <span className="relative">
+                        <Icon className={clsx("h-5 w-5", isActive ? "text-white" : "text-[rgba(255,255,255,.8)]")} />
+                        {t.href === "/quotes" ? <LeadBadge /> : null}
+                      </span>
                       <span
                         className={clsx(
                           "text-[11px] font-semibold",

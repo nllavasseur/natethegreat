@@ -17,6 +17,7 @@ import {
   upsertCanonicalJob
 } from "@/lib/canonicalStore";
 import { startChangePolling } from "@/lib/changePolling";
+import { NewLeads } from "@/components/Leads";
 import { setStatusFromQuotes } from "@/lib/queuePipeline";
 import { applyClosedJobs, findClosedJobs, saveClosedJobs } from "@/lib/closedJobs";
 import { useSwipe } from "@/lib/useSwipe";
@@ -2645,6 +2646,12 @@ export default function QuotesPage() {
         </div>
       ) : null}
 
+      <NewLeads
+        onTrash={(lead) => {
+          if (drafts.some((d) => String(d.id) === lead.draft_id)) return setDraftStatus(lead.draft_id, "void");
+          void setStatusFromQuotes({ id: lead.draft_id, status: "void", draftSnapshot: { id: lead.draft_id, status: "estimate", customerName: lead.name, phoneNumber: lead.phone, email: lead.email } as any });
+        }}
+      />
       <SectionTitle title="Recent quotes" />
       <GlassCard className="p-4">
         <div className="mb-3 grid gap-2">

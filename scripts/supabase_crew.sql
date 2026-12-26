@@ -58,7 +58,7 @@ begin
   for t in
     select c.relname as name from pg_class c
     where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
-      and c.relname not in ('vf_staff', 'vf_time_off', 'vf_install_photos', 'vf_crew_notes', 'vf_crew_note_reads', 'vf_push_subscriptions', 'vf_morning_sender')
+      and c.relname not in ('vf_staff', 'vf_time_off', 'vf_install_photos', 'vf_crew_notes', 'vf_crew_note_reads', 'vf_push_subscriptions', 'vf_morning_sender', 'vf_leads', 'vf_lead_key')
   loop
     execute format('alter table public.%I enable row level security', t.name);
     -- Holds even if some other rule on the table lets signed-in people in.

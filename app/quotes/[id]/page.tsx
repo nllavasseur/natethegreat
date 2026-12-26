@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import React from "react";
 import { createPortal } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
+import { LeadInfo } from "@/components/Leads";
 import SwipeBar from "@/components/SwipeBar";
 import ContractThumbnail from "@/components/ContractThumbnail";
 import { asJobPhotos, fetchInstallPhotos } from "@/lib/installPhotos";
@@ -569,6 +570,7 @@ export default function QuoteDetailPage() {
         </GlassCard>
       ) : null}
 
+      <LeadInfo draftId={String(draft.id)} />
       <SectionTitle title="Contract & photos" />
       <GlassCard className="p-3">
         <div className={sidePhotos.length ? "grid grid-cols-2 gap-3 items-start" : ""}>
