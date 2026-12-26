@@ -47,4 +47,12 @@ export async function handleLead(id: string, handled: boolean) {
   if (error) throw error;
 }
 
+// Once an estimate has an appointment, its lead isn't waiting anymore, however it
+// was scheduled. Does nothing for an estimate that wasn't a lead.
+export async function leadScheduled(draftId: string) {
+  const lead = await fetchLeadFor(draftId);
+  if (!lead || lead.handled_at) return;
+  await handleLead(lead.id, true).then(leadsChanged, () => null);
+}
+
 export const leadTime = (iso: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });

@@ -41,6 +41,7 @@ import PushCard from "@/components/PushCard";
 import { JobTasksPanel, ToDoPanel, toDoSummary, type ToDoJob } from "@/components/ToDo";
 import { tasksFor } from "@/lib/jobReminders";
 import { clearTaskReturn, readTaskReturn, saveTaskReturn } from "@/lib/taskReturn";
+import { leadScheduled } from "@/lib/leads";
 import { useJobTasks } from "@/lib/useJobTasks";
 import { deleteCrewNote, fetchCrewNotes, fetchPeople, noteTo, NOTES_CHANGED, notesChanged, unreadNotes, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { readSavedMe } from "@/lib/staff";
@@ -775,6 +776,8 @@ export default function CalendarPage() {
   const efSourceRef = React.useRef<any>(null);
   const closeMenu = React.useCallback(() => setMenu(null), []);
   const router = useRouter();
+  // An estimate already in Quotes that came in without one, like a website lead.
+  const needsAddress = Boolean(efEditId) && !efAddress.trim();
   const lastDayTapRef = React.useRef({ key: "", at: 0 });
   const [holdOpenId, setHoldOpenId] = React.useState<string | null>(null);
   const [holdDraftIso, setHoldDraftIso] = React.useState<string>("");
@@ -2636,7 +2639,7 @@ export default function CalendarPage() {
         }
         setDrafts((prev) => [...prev.filter((d) => String((d as any).id) !== efEditId), draft]);
         try {
-          void upsertDraft({ id: efEditId, data: draft });
+          void upsertDraft({ id: efEditId, data: draft }).then((res) => (res.ok ? leadScheduled(efEditId) : undefined));
         } catch {
         }
         try {
@@ -4658,14 +4661,15 @@ export default function CalendarPage() {
                   />
                 </div>
                 <div>
-                  <div className="text-[11px] text-[var(--muted)] mb-1">Address</div>
+                  <div className={"mb-1 " + (needsAddress ? "text-[13px] font-extrabold text-[rgb(255,214,10)]" : "text-[11px] text-[var(--muted)]")}>{needsAddress ? "Address needed" : "Address"}</div>
                   <input
                     type="text"
+                    autoFocus={needsAddress}
                     value={efAddress}
                     onChange={(e) => setEfAddress(e.target.value)}
                     placeholder="Project address"
-                    className="block box-border w-full max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
-                    style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
+                    className={"block box-border w-full max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border outline-none " + (needsAddress ? "border-[rgb(255,214,10)]" : "border-[rgba(255,255,255,.16)]")}
+                    style={{ ...(needsAddress ? { borderColor: "rgb(255,214,10)" } : {}), minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
                   />
                 </div>
                 <div>

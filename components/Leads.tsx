@@ -99,7 +99,7 @@ function ScheduleForm({ lead, onDone, onCancel }: { lead: Lead; onDone: () => vo
   const picker = { WebkitAppearance: "none", appearance: "none" } as const;
   return (
     <form onSubmit={(e) => void save(e)} className="mt-3 grid gap-3 border-t border-[rgba(255,255,255,.2)] pt-3">
-      <label className="grid gap-1 text-[13px] font-extrabold">Address<Input value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="off" placeholder="Street, city" /></label>
+      <label className="grid gap-1 text-[13px] font-extrabold"><span className={address.trim() ? "" : "text-[rgb(255,214,10)]"}>{address.trim() ? "Address" : "Address needed"}</span><Input autoFocus={!address.trim()} className={address.trim() ? undefined : "!border-[rgb(255,214,10)]"} value={address} onChange={(e) => setAddress(e.target.value)} autoComplete="off" placeholder="Street, city" /></label>
       <div className="grid grid-cols-2 gap-2">
         <label className="grid min-w-0 gap-1 text-[13px] font-extrabold">Day<input type="date" value={day} onChange={(e) => setDay(e.target.value)} className="min-h-11 w-full min-w-0 rounded-xl border px-3 text-[16px] outline-none" style={picker} /></label>
         <label className="grid min-w-0 gap-1 text-[13px] font-extrabold">Time<input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="min-h-11 w-full min-w-0 rounded-xl border px-3 text-[16px] outline-none" style={picker} /></label>

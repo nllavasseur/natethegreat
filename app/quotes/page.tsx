@@ -18,6 +18,7 @@ import {
 } from "@/lib/canonicalStore";
 import { startChangePolling } from "@/lib/changePolling";
 import { NewLeads } from "@/components/Leads";
+import { leadScheduled } from "@/lib/leads";
 import { setStatusFromQuotes } from "@/lib/queuePipeline";
 import { applyClosedJobs, findClosedJobs, saveClosedJobs } from "@/lib/closedJobs";
 import { useSwipe } from "@/lib/useSwipe";
@@ -503,7 +504,8 @@ export default function QuotesPage() {
         notifyDraftsChanged();
 
         try {
-          await upsertDraft({ id: sid, data: nextDraft });
+          const res = await upsertDraft({ id: sid, data: nextDraft });
+          if (res.ok && nextScheduledAt) void leadScheduled(sid);
         } catch {
         }
 
@@ -2544,8 +2546,8 @@ export default function QuotesPage() {
               </div>
 
               <label className="mt-3 grid gap-1">
-                <span className="text-[11px] text-[var(--muted)]">Address</span>
-                <Input value={scheduleAddress} onChange={(e) => setScheduleAddress(e.target.value)} placeholder="Street, city" autoComplete="off" />
+                <span className={scheduleAddress.trim() ? "text-[11px] text-[var(--muted)]" : "text-[13px] font-extrabold text-[rgb(255,214,10)]"}>{scheduleAddress.trim() ? "Address" : "Address needed"}</span>
+                <Input autoFocus={!scheduleAddress.trim()} className={scheduleAddress.trim() ? undefined : "!border-[rgb(255,214,10)]"} value={scheduleAddress} onChange={(e) => setScheduleAddress(e.target.value)} placeholder="Street, city" autoComplete="off" />
               </label>
 
               <div className="mt-3 grid gap-2">
