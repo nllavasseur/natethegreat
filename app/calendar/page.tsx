@@ -4195,7 +4195,8 @@ export default function CalendarPage() {
                 <div className="mt-3 text-sm text-[var(--muted)]">No jobs scheduled.</div>
               )}
 
-              <div className="mt-4 flex items-center justify-start">
+              {/* Stays in the corner of the card while a long day scrolls behind it. */}
+              <div className="sticky bottom-0 -mx-4 mt-16 flex items-center justify-start bg-[rgb(24,33,27)] px-4 pb-4 pt-3">
                 <button
                   type="button"
                   data-no-swipe="true"
@@ -4271,7 +4272,7 @@ export default function CalendarPage() {
                   key={toKey(day)}
                   ref={side ? undefined : dayCardRef}
                   inert={side !== 0}
-                  className={"max-h-[85dvh] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4 pb-24" + (side ? " absolute top-1/2 w-full -translate-y-1/2" : "")}
+                  className={"max-h-[85dvh] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4 pb-0" + (side ? " absolute top-1/2 w-full -translate-y-1/2" : "")}
                   style={side ? { [side === 1 ? "left" : "right"]: `calc(100% + ${DAY_GAP_PX}px)` } : undefined}
                 >
                   {renderDayEditor(side ? day : selected)}
