@@ -86,7 +86,8 @@ type StatusPage = NonNullable<DraftEntry["status"]> | "all";
 const STATUS_PAGES: StatusPage[] = ["all", "estimate", "pending", "sold", "complete", "void"];
 // Matches the list card's horizontal padding (p-4) on both sides, so the next
 // page starts exactly at the card edge.
-const PAGE_GAP_PX = 32;
+// Each page also has 8px of room on both sides, so cards end up 32px apart.
+const PAGE_GAP_PX = 16;
 // Pages next to the current one only draw this many customers, and hold space
 // for the rest so they're the right length from the start.
 const NEIGHBOR_STACKS = 20;
@@ -2884,7 +2885,9 @@ export default function QuotesPage() {
             e.stopPropagation();
           }}
         >
-          <div ref={swipeTrackRef} className="relative">
+          {/* The room on the sides is for iPhones, which can trim a sliver off the
+              edge of these when they round it, taking the outline of every card. */}
+          <div ref={swipeTrackRef} className="relative -mx-2">
             {([-1, 0, 1] as const).map((side) => {
               const page = side ? pageOn(side) : statusFilter;
               return page ? (
@@ -2892,7 +2895,7 @@ export default function QuotesPage() {
                   key={page}
                   data-side={side}
                   inert={side !== 0}
-                  className={"grid grid-cols-[minmax(0,1fr)] gap-2 content-start" + (side ? " absolute w-full" : "")}
+                  className={"grid grid-cols-[minmax(0,1fr)] gap-2 content-start px-2" + (side ? " absolute w-full" : "")}
                   style={
                     side
                       ? { top: 0, height: "100%", overflowX: "visible", overflowY: "clip", [side === 1 ? "left" : "right"]: `calc(100% + ${PAGE_GAP_PX}px)` }
