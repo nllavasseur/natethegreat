@@ -95,13 +95,12 @@ returns jsonb language sql immutable set search_path = '' as $$
   select case when jsonb_typeof(v) = 'array' then v else '[]'::jsonb end;
 $$;
 
--- Jobs on the install calendar: sold, not finished, not in the trash.
-create or replace function public.vf_install_jobs()
-returns table (job_id text, q public.vf_quotes, d jsonb)
-language sql stable security definer set search_path = '' as $$
-  select q.id, q, d.draft
+-- Jobs on the install calendar: sold, not finished, not in the trash. Only the
+-- ids: a job's saved data can hold whole photos, which is slow to open.
+create or replace function public.vf_install_job_ids()
+returns setof text language sql stable security definer set search_path = '' as $$
+  select q.id
   from public.vf_quotes q
-  join public.drafts d on d.workspace_id = q.workspace_id and d.draft_id = q.id
   where q.workspace_id = (select s.workspace_id from public.vf_staff s where s.user_id = auth.uid() and s.active)
     and q.status = 'sold'
     and not coalesce(q.calendar_hidden, false)
@@ -112,9 +111,19 @@ language sql stable security definer set search_path = '' as $$
     );
 $$;
 
+create or replace function public.vf_install_jobs()
+returns table (job_id text, q public.vf_quotes, d jsonb)
+language sql stable security definer set search_path = '' as $$
+  select q.id, q, d.draft
+  from public.vf_quotes q
+  join public.drafts d on d.workspace_id = q.workspace_id and d.draft_id = q.id
+  where q.workspace_id = (select s.workspace_id from public.vf_staff s where s.user_id = auth.uid() and s.active)
+    and q.id in (select public.vf_install_job_ids());
+$$;
+
 create or replace function public.vf_can_see_install_job(p_job text)
 returns boolean language sql stable security definer set search_path = '' as $$
-  select exists (select 1 from public.vf_install_jobs() j where j.job_id = p_job);
+  select p_job in (select public.vf_install_job_ids());
 $$;
 
 create or replace function public.vf_style_names(d jsonb)
@@ -142,30 +151,36 @@ begin
   if ws is null then
     raise exception 'not_allowed' using errcode = '42501';
   end if;
-  return jsonb_build_object(
+  return (
+  with ids as materialized (select public.vf_install_job_ids() as id)
+  select jsonb_build_object(
     'jobs', coalesce((
       select jsonb_agg(jsonb_build_object(
-        'id', j.job_id,
+        'id', q.id,
         'status', 'sold',
-        'customerName', (j.q).customer_name,
-        'title', (j.q).title,
-        'projectAddress', (j.q).project_address,
-        'style', public.vf_style_names(j.d),
+        'customerName', q.customer_name,
+        'title', q.title,
+        'projectAddress', q.project_address,
+        'style', public.vf_style_names(jsonb_build_object('comboCards', x."comboCards", 'selectedStyle', x."selectedStyle")),
         'lf', (select round(coalesce(sum(public.vf_num(s ->> 'length')), 0))
-               from jsonb_array_elements(public.vf_list(j.d -> 'segments')) s
+               from jsonb_array_elements(public.vf_list(x.segments)) s
                where coalesce(s ->> 'removed', 'false') <> 'true'),
-        'laborDays', case when coalesce((j.q).labor_days, 0) > 0 then (j.q).labor_days
-                          else public.vf_num(j.d ->> 'laborManualDays') end,
-        'allowSaturday', coalesce((j.q).allow_saturday, false),
-        'allowSunday', coalesce((j.q).allow_sunday, false),
-        'holdDate', (j.q).hold_date,
-        'queueRank', (j.q).queue_rank,
-        'queueLocked', j.d -> 'queueLocked',
-        'queueLockedAt', j.d -> 'queueLockedAt',
-        'startDate', j.d ->> 'startDate',
-        'installDate', j.d ->> 'installDate'
+        'laborDays', case when coalesce(q.labor_days, 0) > 0 then q.labor_days
+                          else public.vf_num(x."laborManualDays") end,
+        'allowSaturday', coalesce(q.allow_saturday, false),
+        'allowSunday', coalesce(q.allow_sunday, false),
+        'holdDate', q.hold_date,
+        'queueRank', q.queue_rank,
+        'queueLocked', x."queueLocked",
+        'queueLockedAt', x."queueLockedAt",
+        'startDate', x."startDate",
+        'installDate', x."installDate"
       ))
-      from public.vf_install_jobs() j), '[]'::jsonb),
+      from public.vf_quotes q join public.drafts d on d.workspace_id = q.workspace_id and d.draft_id = q.id
+      -- Opens the saved job once instead of once per field.
+      cross join lateral jsonb_to_record(d.draft) as x ("comboCards" jsonb, "selectedStyle" jsonb, segments jsonb,
+        "laborManualDays" text, "queueLocked" jsonb, "queueLockedAt" jsonb, "startDate" text, "installDate" text)
+      where q.workspace_id = ws and q.id in (select ids.id from ids)), '[]'::jsonb),
     'blocked', coalesce((
       select jsonb_agg(jsonb_build_object('startIso', b.start_date, 'endIso', b.end_date))
       from public.vf_calendar_blockouts b where b.workspace_id = ws), '[]'::jsonb),
@@ -174,8 +189,8 @@ begin
       from public.drafts d, jsonb_each_text(d.draft -> 'colors') c
       where d.workspace_id = ws and d.draft_id = 'vf_calendar_colors_v1'
         and jsonb_typeof(d.draft -> 'colors') = 'object'
-        and public.vf_can_see_install_job(c.key)), '{}'::jsonb)
-  );
+        and c.key in (select ids.id from ids)), '{}'::jsonb)
+  ));
 end $$;
 
 -- One job. Lists what to include, so anything new stays out until it's added here.
@@ -506,13 +521,13 @@ begin
   for f in
     select p.oid::regprocedure as sig, p.proname as name from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.proname in (
-      'vf_is_office', 'vf_is_crew', 'vf_me', 'vf_num', 'vf_list', 'vf_install_jobs', 'vf_can_see_install_job',
+      'vf_is_office', 'vf_is_crew', 'vf_me', 'vf_num', 'vf_list', 'vf_install_job_ids', 'vf_install_jobs', 'vf_can_see_install_job',
       'vf_style_names', 'vf_crew_calendar', 'vf_crew_job', 'vf_can_add_install_photo', 'vf_stamp_install_photo',
       'vf_crew_can_open_photo', 'vf_stamp_time_off', 'vf_decide_time_off', 'vf_add_crew', 'vf_set_crew_active')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     -- vf_install_jobs returns whole quotes, so only the functions here may use it.
-    if f.name not in ('vf_install_jobs', 'vf_num', 'vf_list', 'vf_style_names', 'vf_stamp_install_photo', 'vf_stamp_time_off') then
+    if f.name not in ('vf_install_job_ids', 'vf_install_jobs', 'vf_num', 'vf_list', 'vf_style_names', 'vf_stamp_install_photo', 'vf_stamp_time_off') then
       execute format('grant execute on function %s to authenticated', f.sig);
     end if;
   end loop;

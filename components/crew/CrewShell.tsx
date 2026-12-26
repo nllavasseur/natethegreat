@@ -113,26 +113,46 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  // Open on the last schedule right away; the newest one replaces it.
+  React.useEffect(() => {
+    const t = window.setTimeout(() => {
+      const [savedMe, saved] = [readSavedMe(), readSavedCrewCalendar()];
+      if (!savedMe || !saved) return;
+      setMe((prev) => (prev === undefined ? savedMe : prev));
+      setCalendar((prev) => prev ?? saved.calendar);
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, []);
+
   const refresh = React.useCallback(async () => {
     setToday((prev) => (toKey(prev) === toKey(new Date()) ? prev : startOfDay(new Date())));
-    const [who, res, off] = await Promise.all([fetchMe(), fetchCrewCalendar(), fetchTimeOff()]);
-    if (who === null) {
-      clearCrewData();
-      setMe(null);
-      setCalendar(null);
-      return;
-    }
-    setMe((prev) => who ?? prev ?? readSavedMe() ?? undefined);
-    if (off) setTimeOff(off);
-    if (res.ok) {
-      setCalendar(res.data);
-      setSavedAt(null);
-      return;
-    }
-    const saved = readSavedCrewCalendar();
-    if (!saved) return;
-    setCalendar((prev) => prev ?? saved.calendar);
-    setSavedAt(saved.at);
+    // Each part shows as soon as it arrives, without waiting on the others.
+    let shutOff = false;
+    await Promise.all([
+      fetchMe().then((who) => {
+        if (who === null) {
+          shutOff = true;
+          clearCrewData();
+          setMe(null);
+          setCalendar(null);
+          return;
+        }
+        setMe((prev) => who ?? prev ?? readSavedMe() ?? undefined);
+      }),
+      fetchCrewCalendar().then((res) => {
+        if (shutOff) return clearCrewData();
+        if (res.ok) {
+          setCalendar(res.data);
+          setSavedAt(null);
+          return;
+        }
+        const saved = readSavedCrewCalendar();
+        if (!saved) return;
+        setCalendar((prev) => prev ?? saved.calendar);
+        setSavedAt(saved.at);
+      }),
+      fetchTimeOff().then((off) => off && setTimeOff(off))
+    ]);
   }, []);
 
   React.useEffect(() => {
@@ -157,8 +177,8 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
   const installsOn = React.useCallback((dayKey: string) => installs.filter((j) => j.days.includes(dayKey)), [installs]);
 
   const page = (() => {
-    if (signedIn === undefined) return null;
-    if (!signedIn) return <SignIn />;
+    if (signedIn === undefined && !(me && calendar)) return null;
+    if (signedIn === false) return <SignIn />;
     if (me === null)
       return (
         <GlassCard className="p-4">
