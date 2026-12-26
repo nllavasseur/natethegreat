@@ -8,6 +8,7 @@ import React from "react";
 import { IconCalendar, IconDoc, IconPortfolio, IconQuote } from "./icons";
 import TopBar from "./TopBar";
 import { PAGE_TABS, swipeNav } from "@/lib/pageTabs";
+import { fetchMe, readSavedMe } from "@/lib/staff";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
 const TAB_ICONS = {
@@ -18,10 +19,16 @@ const TAB_ICONS = {
 };
 const tabs = PAGE_TABS.map((t) => ({ ...t, icon: TAB_ICONS[t.href] }));
 
+// The crew app has its own header, tabs and sign-in.
 export default function TabShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  return pathname === "/crew" || pathname?.startsWith("/crew/") ? <>{children}</> : <OfficeShell>{children}</OfficeShell>;
+}
+
+function OfficeShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const router = useRouter();
-  const active = tabs.find(t => pathname?.startsWith(t.href))?.href ?? "/estimates";
+  const active = tabs.find(t => pathname?.startsWith(t.href))?.href ?? (pathname?.startsWith("/team") ? "/calendar" : "/estimates");
 
   const hideChrome = pathname?.startsWith("/estimates/contract") || pathname?.startsWith("/auth");
 
@@ -168,6 +175,20 @@ export default function TabShell({ children }: { children: React.ReactNode }) {
       }
     };
   }, [pathname, router]);
+
+  // The database already keeps quotes from anyone who isn't office; this takes
+  // them to the app they can use.
+  React.useEffect(() => {
+    if (!sessionChecked || !hasLocalAuthToken || !supabaseConfigured) return;
+    let cancelled = false;
+    if (readSavedMe()?.role === "crew") router.replace("/crew");
+    void fetchMe().then((me) => {
+      if (!cancelled && me !== undefined && me?.role !== "office") router.replace("/crew");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasLocalAuthToken, router, sessionChecked]);
 
   const headerRef = React.useRef<HTMLDivElement | null>(null);
   const mainRef = React.useRef<HTMLElement | null>(null);

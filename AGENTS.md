@@ -16,6 +16,14 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - Vinyl style pictures belong in `public/style-thumbs/vinyl/brochure/styles/<name>.jpg`. Most are still missing:
   weatherables.com was refusing automated requests (HTTP 429) on 2026-12-25.
 
+## Crew app (`/crew`)
+- Employees see installs with no prices. The database enforces it: `scripts/supabase_crew.sql` (undo, access report and
+  check scripts beside it). Never send crew whole quotes; add fields to `vf_crew_job` one at a time.
+- Install days are calculated, not saved. Both calendars use `lib/schedule.ts`.
+- Rollout, in order: Nate runs `supabase_access_report.sql` and it's compared with `supabase_crew.sql`; he runs
+  `supabase_crew.sql`, then `supabase_crew_check.sql`; only then does an employee get a login.
+- Still to do: make the `draft-photos` bucket private (signed links when showing photos, both phones updated, then switch).
+
 ## Pending: turn on the photo dimension reader
 Nate asked to be walked through this later. The code shipped in `c52365b`
 (`app/api/photo-dimensions/route.ts`); it only needs a key. Remove this section once it works.

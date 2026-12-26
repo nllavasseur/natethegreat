@@ -4,6 +4,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import ContractPhotos from "@/components/ContractPhotos";
 import { markCalendarReturn } from "@/lib/calendarPlace";
+import { asJobPhotos, fetchInstallPhotos } from "@/lib/installPhotos";
 import { jobPhotos, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 import { contractEmailUrl } from "@/lib/contractEmail";
 import { money } from "@/lib/money";
@@ -1547,7 +1548,8 @@ export default function EstimateContractPage() {
     // Refreshes run often, so keep the same list unless it really changed.
     const showPhotos = async (...drafts: any[]) => {
       const request = ++photosRequestRef.current;
-      const next = await withoutMissingStyles(jobPhotos(...drafts));
+      const [saved, installed] = await Promise.all([withoutMissingStyles(jobPhotos(...drafts)), fetchInstallPhotos(id)]);
+      const next = [...saved, ...asJobPhotos(installed)];
       if (request !== photosRequestRef.current || isCancelled()) return;
       setPhotos((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     };

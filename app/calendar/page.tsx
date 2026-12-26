@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React from "react";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
@@ -16,6 +17,7 @@ import {
 import { startChangePolling } from "@/lib/changePolling";
 import { customerFirstName } from "@/lib/contractEmail";
 import { assignJobColors, readLocalJobColors, syncJobColors } from "@/lib/jobColors";
+import { decideTimeOff, fetchTimeOff, isOffOn, isUpcoming, timeOffDates, type TimeOff } from "@/lib/timeOff";
 import { clearCalendarPlace, readCalendarReturn, saveCalendarPlace } from "@/lib/calendarPlace";
 import { openInMaps } from "@/lib/maps";
 import { useSwipe } from "@/lib/useSwipe";
@@ -1976,7 +1978,40 @@ export default function CalendarPage() {
   const lastGhostPosRef = React.useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const jobDragActiveRef = React.useRef(false);
   const edgeFlipLastRef = React.useRef(0);
+  const [timeOff, setTimeOff] = React.useState<TimeOff[]>([]);
+  const [timeOffError, setTimeOffError] = React.useState("");
+  const [deciding, setDeciding] = React.useState("");
+  const loadTimeOff = React.useCallback(async () => {
+    const list = await fetchTimeOff();
+    if (list) setTimeOff(list);
+  }, []);
+  React.useEffect(() => {
+    const again = () => document.visibilityState === "visible" && void loadTimeOff();
+    const first = window.setTimeout(again, 0);
+    const poll = window.setInterval(again, 60_000);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [loadTimeOff]);
+  const waitingTimeOff = timeOff.filter((t) => t.status === "pending");
+  const comingTimeOff = timeOff.filter((t) => t.status === "approved" && isUpcoming(t));
+  const decide = async (t: TimeOff, approve: boolean) => {
+    setDeciding(t.id);
+    setTimeOffError("");
+    try {
+      await decideTimeOff(t.id, approve);
+    } catch (e: any) {
+      setTimeOffError(String(e?.message).includes("request_gone") ? `${t.name} canceled that request.` : "That didn't save. Check your signal and try again.");
+    }
+    await loadTimeOff();
+    setDeciding("");
+  };
+
   const refreshCalendar = async () => {
+    void loadTimeOff();
     window.dispatchEvent(new Event("vf-drafts-changed"));
     do await new Promise((resolve) => window.setTimeout(resolve, 300));
     while (remoteRefreshInFlightRef.current);
@@ -2755,6 +2790,7 @@ export default function CalendarPage() {
             const jobs = jobsByDay.get(dayKey) ?? [];
             const dayTasks = tasksByDay.get(dayKey) ?? [];
             const isBlocked = blockedDays.set.has(dayKey);
+            const off = timeOff.filter((t) => isOffOn(t, dayKey));
             return (
               <button
                 key={c.date.toISOString()}
@@ -2799,6 +2835,11 @@ export default function CalendarPage() {
                     >
                       {c.date.getDate()}
                     </div>
+                    {off.length ? (
+                      <div className="min-w-0 truncate pl-1 text-[10px] font-extrabold leading-none text-[rgb(255,214,10)]" title={`${off.map((t) => t.name).join(", ")} off`}>
+                        Off
+                      </div>
+                    ) : null}
                   </div>
 
                   {jobs.length ? (
@@ -3099,6 +3140,12 @@ export default function CalendarPage() {
                   ))}
                 </div>
               ) : null}
+
+              {timeOff.filter((t) => isOffOn(t, toKey(day))).map((t) => (
+                <div key={t.id} className="mt-3 rounded-2xl border border-[rgba(255,214,10,.45)] bg-[rgba(255,214,10,.12)] px-3 py-2 text-sm font-black">
+                  {t.name} is off
+                </div>
+              ))}
 
               {dayTasks.length ? (
                 <div className="mt-3 grid gap-2">
@@ -4475,6 +4522,35 @@ export default function CalendarPage() {
         </div>
       ) : null}
 
+      {waitingTimeOff.length ? (
+        <GlassCard className="p-4">
+          <div className="text-sm font-black">
+            {waitingTimeOff.length} day-off request{waitingTimeOff.length === 1 ? "" : "s"}
+          </div>
+          <div className="mt-2 grid gap-3">
+            {waitingTimeOff.map((t) => {
+              const busyDays = soldQueue.filter((j) => j.installDate <= t.end_date && toKey(j.end) >= t.start_date);
+              return (
+                <div key={t.id} className="grid gap-2 border-t border-[rgba(255,255,255,.16)] pt-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                  <div className="min-w-0">
+                    <div className="text-sm font-extrabold">{t.name}: {timeOffDates(t)}</div>
+                    {t.reason ? <div className="break-words text-[12px] text-[var(--muted)]">{t.reason}</div> : null}
+                    <div className="break-words text-[12px] text-[var(--muted)]">
+                      {busyDays.length ? `Installs then: ${busyDays.map((j) => j.customerName || j.title || "Job").join(", ")}` : "No installs then"}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <SecondaryButton disabled={Boolean(deciding)} onClick={() => void decide(t, false)}>Deny</SecondaryButton>
+                    <PrimaryButton disabled={Boolean(deciding)} onClick={() => void decide(t, true)}>{deciding === t.id ? "Saving…" : "Approve"}</PrimaryButton>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </GlassCard>
+      ) : null}
+      {timeOffError ? <div role="alert" className="px-1 text-sm font-extrabold">{timeOffError}</div> : null}
+
       <div
         ref={monthSwipe.area}
         onPointerDown={onGridPointerDown}
@@ -4786,6 +4862,29 @@ export default function CalendarPage() {
           </div>
         </>
       ) : null}
+
+      <GlassCard className="p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="text-sm font-black">Crew</div>
+          <Link href="/team" className="text-[12px] font-extrabold underline underline-offset-2">Manage crew</Link>
+        </div>
+        <div className="mt-2 grid gap-2">
+          {comingTimeOff.map((t) => (
+            <div key={t.id} className="flex items-center justify-between gap-3 text-[12px]">
+              <span className="min-w-0"><b>{t.name}</b> off {timeOffDates(t)}{t.decided_by_name ? `, approved by ${t.decided_by_name}` : ""}</span>
+              <button
+                type="button"
+                disabled={Boolean(deciding)}
+                className="shrink-0 py-1 font-extrabold underline underline-offset-2"
+                onClick={() => window.confirm(`Take back ${t.name}'s day off?`) && void decide(t, false)}
+              >
+                Take back
+              </button>
+            </div>
+          ))}
+          {comingTimeOff.length ? null : <div className="text-[12px] text-[var(--muted)]">No days off coming up.</div>}
+        </div>
+      </GlassCard>
     </div>
   );
 }

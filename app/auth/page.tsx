@@ -3,6 +3,7 @@
 import React from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle, Input } from "@/components/ui";
+import { fetchMe } from "@/lib/staff";
 import { supabase } from "@/lib/supabaseClient";
 
 export default function AuthPage() {
@@ -48,7 +49,8 @@ export default function AuthPage() {
     try {
       const { error } = await supabase.auth.signInWithPassword({ email: e, password });
       if (error) throw error;
-      router.replace("/estimates");
+      const me = await fetchMe();
+      router.replace(me === undefined || me?.role === "office" ? "/estimates" : "/crew");
     } catch (err: any) {
       const raw = String(err?.message || "");
       setMessage(

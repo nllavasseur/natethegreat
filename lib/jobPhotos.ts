@@ -1,6 +1,6 @@
 import { combinePreInstall } from "./preInstallPhotos";
 
-export type JobPhoto = { src: string; note: string; isStyle?: boolean };
+export type JobPhoto = { src: string; note: string; isStyle?: boolean; isInstall?: boolean };
 
 function projectPhoto(d: any): JobPhoto[] {
   const src = String(d?.projectPhotoUrl || d?.projectPhotoDataUrl || "");

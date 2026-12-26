@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import SwipeBar from "@/components/SwipeBar";
 import ContractThumbnail from "@/components/ContractThumbnail";
+import { asJobPhotos, fetchInstallPhotos } from "@/lib/installPhotos";
 import { combinePreInstall } from "@/lib/preInstallPhotos";
 import { jobPhotos, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 import { keepScrollTop, pageScroller } from "@/lib/quotesPlace";
@@ -345,6 +346,14 @@ export default function QuoteDetailPage() {
     };
   }, [draft]);
   const styles = photos.filter((p) => p.isStyle);
+  const [installPhotos, setInstallPhotos] = React.useState<JobPhoto[]>([]);
+  React.useEffect(() => {
+    let cancelled = false;
+    void fetchInstallPhotos(id).then((list) => !cancelled && setInstallPhotos(asJobPhotos(list)));
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
 
   const segments = Array.isArray(draft?.segments) ? draft!.segments! : [];
   const totalLf = segments.reduce((sum, s) => sum + (Number(s.length) || 0), 0);
@@ -430,7 +439,7 @@ export default function QuoteDetailPage() {
 
   // photo: the one to open on, or none for the contract itself.
   function viewContract(photo?: string) {
-    const at = photo ? photos.findIndex((p) => p.src === photo) + 1 : 0;
+    const at = photo ? [...photos, ...installPhotos].findIndex((p) => p.src === photo) + 1 : 0;
     const href = `/estimates/contract?draft=${encodeURIComponent(id)}${at ? `&photo=${at}` : ""}`;
     try {
       window.sessionStorage.setItem(QUOTE_PLACE_KEY, JSON.stringify({ id, top: pageScroller()?.scrollTop ?? 0 }));
@@ -575,6 +584,15 @@ export default function QuoteDetailPage() {
             <div className="text-[11px] text-[var(--muted)] mb-2">Pre-install photos</div>
             <div className="grid grid-cols-3 items-start gap-2">
               {preInstall.map((p, idx) => photoTile(`Open pre-install photo ${idx + 1}`, p.src, p.note, "aspect-square"))}
+            </div>
+          </div>
+        ) : null}
+
+        {installPhotos.length ? (
+          <div className="mt-3 border-t border-[rgba(255,255,255,.14)] pt-3">
+            <div className="text-[11px] text-[var(--muted)] mb-2">Install photos</div>
+            <div className="grid grid-cols-3 items-start gap-2">
+              {installPhotos.map((p, idx) => photoTile(`Open install photo ${idx + 1}`, p.src, p.note, "aspect-square"))}
             </div>
           </div>
         ) : null}

@@ -94,7 +94,10 @@ function createPhotoZoom() {
 // Full-screen photo pages to the right of the contract. Page 0 is the contract
 // itself, which is only moved while a swipe is under way, so nothing here
 // affects how it prints.
-export default function ContractPhotos({ photos, startAt = 0 }: { photos: JobPhoto[]; startAt?: number }) {
+//
+// With onClose there is no contract: only the photos, and a button to leave.
+export default function ContractPhotos({ photos, startAt = 0, onClose }: { photos: JobPhoto[]; startAt?: number; onClose?: () => void }) {
+  const firstPage = onClose ? 1 : 0;
   const [page, setPage] = React.useState(startAt);
   const [failed, setFailed] = React.useState<Record<string, boolean>>({});
   const trackRef = React.useRef<HTMLDivElement | null>(null);
@@ -112,7 +115,7 @@ export default function ContractPhotos({ photos, startAt = 0 }: { photos: JobPho
   const swipe = useSwipe({
     el: () => trackRef.current,
     width: () => window.innerWidth,
-    has: (side) => current + side >= 0 && current + side <= photos.length,
+    has: (side) => current + side >= firstPage && current + side <= photos.length,
     commit: (side) => setPage(current + side),
     place,
     restX: () => -current * window.innerWidth
@@ -204,7 +207,7 @@ export default function ContractPhotos({ photos, startAt = 0 }: { photos: JobPho
         style={{
           position: "fixed",
           inset: 0,
-          zIndex: 40,
+          zIndex: onClose ? 58 : 40,
           overflow: "hidden",
           pointerEvents: current ? "auto" : "none",
           touchAction: "none"
@@ -229,7 +232,7 @@ export default function ContractPhotos({ photos, startAt = 0 }: { photos: JobPho
                 gap: 10,
                 background: "#0c0f09",
                 color: "#fff",
-                padding: "calc(env(safe-area-inset-top) + 12px) 8px calc(env(safe-area-inset-bottom) + 184px)"
+                padding: `calc(env(safe-area-inset-top) + 12px) 8px calc(env(safe-area-inset-bottom) + ${onClose ? 128 : 184}px)`
               }}
             >
               {failed[p.src] ? (
@@ -252,10 +255,10 @@ export default function ContractPhotos({ photos, startAt = 0 }: { photos: JobPho
       </div>
       <div
         className="noPrint"
-        style={{ position: "fixed", left: 0, right: 0, bottom: "calc(env(safe-area-inset-bottom) + 148px)", zIndex: 45, pointerEvents: "none" }}
+        style={{ position: "fixed", left: 0, right: 0, bottom: `calc(env(safe-area-inset-bottom) + ${onClose ? 92 : 148}px)`, zIndex: onClose ? 59 : 45, pointerEvents: "none" }}
       >
         <div style={{ width: "fit-content", margin: "0 auto", display: "flex", padding: "0 6px", borderRadius: 999, background: "rgba(20,30,24,.72)", pointerEvents: "auto" }}>
-          {[...Array(photos.length + 1).keys()].map((i) => (
+          {[...Array(photos.length + 1).keys()].slice(firstPage).map((i) => (
             <button
               key={i}
               type="button"
@@ -269,6 +272,15 @@ export default function ContractPhotos({ photos, startAt = 0 }: { photos: JobPho
           ))}
         </div>
       </div>
+      {onClose ? (
+        <button
+          type="button"
+          onClick={onClose}
+          style={{ position: "fixed", left: 16, bottom: "calc(env(safe-area-inset-bottom) + 88px)", zIndex: 60, padding: "12px 20px", borderRadius: 4, border: "1px solid rgba(255,255,255,.3)", background: "rgb(31,77,58)", color: "#fff", fontSize: 14, fontWeight: 700 }}
+        >
+          Close
+        </button>
+      ) : null}
     </>,
     document.body
   );

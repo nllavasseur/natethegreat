@@ -45,15 +45,19 @@ function fail(reason: string, status: number) {
   return NextResponse.json({ ok: false, reason }, { status });
 }
 
-// Each scan costs money, so only signed-in users may run one. When
+// Each scan costs money, so only the office may run one. When
 // PHOTO_SCAN_EMAILS is set, only those addresses can.
 async function isAllowedUser(req: Request) {
   const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!token || !url || !anon) return false;
-  const { data, error } = await createClient(url, anon, { auth: { persistSession: false } }).auth.getUser(token);
+  const client = createClient(url, anon, { auth: { persistSession: false }, global: { headers: { Authorization: `Bearer ${token}` } } });
+  const { data, error } = await client.auth.getUser(token);
   if (error || !data.user) return false;
+  // Not for employees. Missing only until scripts/supabase_crew.sql has been run.
+  const office = await client.rpc("vf_is_office");
+  if (office.error ? office.error.code !== "PGRST202" : !office.data) return false;
   const allowed = (process.env.PHOTO_SCAN_EMAILS || "").toLowerCase().split(",").map((e) => e.trim()).filter(Boolean);
   return allowed.length === 0 || allowed.includes(String(data.user.email || "").toLowerCase());
 }
