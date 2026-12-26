@@ -4,6 +4,7 @@ import clsx from "clsx";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import React from "react";
+import PhotoHost from "@/components/PhotoHost";
 import NotePopup from "@/components/NotePopup";
 import { IconCalendar, IconDoc, IconQuote } from "@/components/icons";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
@@ -264,6 +265,7 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
   const isOffice = me?.role === "office";
   return (
     <div className="vf-sharp vf-app-bg min-h-dvh overflow-x-hidden">
+      <PhotoHost />
       <header className="sticky top-0 z-50 border-b border-[var(--stroke)] bg-[rgb(31,45,28)]" style={{ paddingTop: "env(safe-area-inset-top)" }}>
         <div className="mx-auto flex h-14 max-w-[980px] items-center justify-between gap-3 px-4">
           <div className="min-w-0 truncate text-lg font-black tracking-tight">Vasseur Crew</div>

@@ -1,4 +1,5 @@
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
+import { removeNotePhotos } from "@/lib/notePhotos";
 import { fetchStaff } from "@/lib/staff";
 
 // Safe to share: phones use it to check that a notification came from us. The
@@ -16,6 +17,8 @@ export type CrewNote = {
   // Null for a general note.
   day: string | null;
   body: string;
+  // Missing until the database has a place for them.
+  photos?: string[];
   posted_by: string;
   posted_by_name: string;
   job_id: string | null;
@@ -31,17 +34,26 @@ export const NOTE_MAX = 1000;
 
 // The database returns an employee only what they may see, and only their own
 // reads. Null when it couldn't be read.
-const NOTE_COLUMNS = "id,audience,to_user,to_name,day,body,posted_by,posted_by_name,job_id,job_name,done_by_name,done_at,created_at";
+const NOTE_COLUMNS_BEFORE_PHOTOS = "id,audience,to_user,to_name,day,body,posted_by,posted_by_name,job_id,job_name,done_by_name,done_at,created_at";
+let noteColumns = `${NOTE_COLUMNS_BEFORE_PHOTOS},photos`;
+
+// Notes keep working before the photo update in scripts/supabase_crew_notes.sql.
+async function selectNotes<T extends { error: { code?: string } | null }>(run: (columns: string) => PromiseLike<T>) {
+  const res = await run(noteColumns);
+  if (res.error?.code !== "42703" || noteColumns === NOTE_COLUMNS_BEFORE_PHOTOS) return res;
+  noteColumns = NOTE_COLUMNS_BEFORE_PHOTOS;
+  return run(noteColumns);
+}
 
 export async function fetchCrewNotes(): Promise<{ notes: CrewNote[]; reads: NoteRead[] } | null> {
   if (!supabaseConfigured) return null;
   try {
     const [notes, reads] = await Promise.all([
-      supabase.from("vf_crew_notes").select(NOTE_COLUMNS).order("created_at", { ascending: false }).limit(300),
+      selectNotes((columns) => supabase.from("vf_crew_notes").select(columns).order("created_at", { ascending: false }).limit(300)),
       supabase.from("vf_crew_note_reads").select("note_id,user_id,name,read_at").order("read_at", { ascending: false }).limit(1000)
     ]);
     if (notes.error || reads.error) return null;
-    return { notes: notes.data as CrewNote[], reads: reads.data as NoteRead[] };
+    return { notes: notes.data as unknown as CrewNote[], reads: reads.data as NoteRead[] };
   } catch {
     return null;
   }
@@ -62,7 +74,7 @@ export async function fetchAllNotes(): Promise<{ notes: CrewNote[]; reads: NoteR
   };
   try {
     const [notes, reads] = await Promise.all([
-      all<CrewNote>((from, to) => supabase.from("vf_crew_notes").select(NOTE_COLUMNS).order("created_at", { ascending: false }).order("id").range(from, to)),
+      all<CrewNote>((from, to) => selectNotes((columns) => supabase.from("vf_crew_notes").select(columns).order("created_at", { ascending: false }).order("id").range(from, to))),
       all<NoteRead>((from, to) => supabase.from("vf_crew_note_reads").select("note_id,user_id,name,read_at").order("read_at", { ascending: false }).order("note_id").order("user_id").range(from, to))
     ]);
     return { notes, reads };
@@ -84,10 +96,10 @@ export async function fetchPeople(): Promise<Person[] | null> {
   }
 }
 
-export type NewNote = { audience: Audience; toUser?: string | null; body: string; day?: string | null; jobId?: string | null };
+export type NewNote = { audience: Audience; toUser?: string | null; body: string; day?: string | null; jobId?: string | null; photos?: string[] };
 
-export async function postCrewNote({ audience, toUser = null, body, day = null, jobId = null }: NewNote) {
-  const { data, error } = await supabase.from("vf_crew_notes").insert({ audience, to_user: toUser, body: body.trim(), day, job_id: jobId }).select("id").single();
+export async function postCrewNote({ audience, toUser = null, body, day = null, jobId = null, photos = [] }: NewNote) {
+  const { data, error } = await supabase.from("vf_crew_notes").insert({ audience, to_user: toUser, body: body.trim(), day, job_id: jobId, ...(photos.length ? { photos } : {}) }).select("id").single();
   if (error) throw error;
   return String(data.id);
 }
@@ -101,9 +113,10 @@ export async function finishNote(id: string, done: boolean) {
 export const NOTES_CHANGED = "vf-notes-changed";
 export const notesChanged = () => window.dispatchEvent(new Event(NOTES_CHANGED));
 
-export async function deleteCrewNote(id: string) {
-  const { error } = await supabase.from("vf_crew_notes").delete().eq("id", id);
+export async function deleteCrewNote(note: CrewNote) {
+  const { error } = await supabase.from("vf_crew_notes").delete().eq("id", note.id);
   if (error) throw error;
+  await removeNotePhotos(note.photos ?? []);
 }
 
 export type SendResult = { ok: boolean; reason?: string; phones?: number };

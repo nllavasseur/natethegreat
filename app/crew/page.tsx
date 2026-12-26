@@ -3,6 +3,7 @@
 import Link from "next/link";
 import React from "react";
 import { createPortal } from "react-dom";
+import NotePhotos from "@/components/NotePhotos";
 import PullToRefresh from "@/components/PullToRefresh";
 import PushCard from "@/components/PushCard";
 import ContactButtons from "@/components/crew/ContactButtons";
@@ -137,6 +138,7 @@ export default function CrewSchedulePage() {
         {(notes ?? []).filter((n) => isFor(n, { id: me.id, role: "crew" }) && n.day === key && n.day <= toKey(today)).map((n) => (
           <div key={n.id} className="mt-3 whitespace-pre-wrap break-words rounded-xl border border-[rgba(255,214,10,.5)] bg-[rgba(255,214,10,.12)] p-3 text-[15px]">
             {n.body}
+            <NotePhotos paths={n.photos} />
             <div className="mt-1 text-[12px] text-[var(--muted)]">Note from {n.posted_by_name}</div>
           </div>
         ))}

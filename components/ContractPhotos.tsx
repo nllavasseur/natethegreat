@@ -96,7 +96,7 @@ function createPhotoZoom() {
 // affects how it prints.
 //
 // With onClose there is no contract: only the photos, and a button to leave.
-export default function ContractPhotos({ photos, startAt = 0, onClose }: { photos: JobPhoto[]; startAt?: number; onClose?: () => void }) {
+export default function ContractPhotos({ photos, startAt = 0, onClose, onTop }: { photos: JobPhoto[]; startAt?: number; onTop?: boolean; onClose?: () => void }) {
   const firstPage = onClose ? 1 : 0;
   const [page, setPage] = React.useState(startAt);
   const [failed, setFailed] = React.useState<Record<string, boolean>>({});
@@ -207,7 +207,7 @@ export default function ContractPhotos({ photos, startAt = 0, onClose }: { photo
         style={{
           position: "fixed",
           inset: 0,
-          zIndex: onClose ? 58 : 40,
+          zIndex: onTop ? 100 : onClose ? 58 : 40,
           overflow: "hidden",
           pointerEvents: current ? "auto" : "none",
           touchAction: "none"
@@ -255,7 +255,7 @@ export default function ContractPhotos({ photos, startAt = 0, onClose }: { photo
       </div>
       <div
         className="noPrint"
-        style={{ position: "fixed", left: 0, right: 0, bottom: `calc(env(safe-area-inset-bottom) + ${onClose ? 92 : 148}px)`, zIndex: onClose ? 59 : 45, pointerEvents: "none" }}
+        style={{ position: "fixed", left: 0, right: 0, bottom: `calc(env(safe-area-inset-bottom) + ${onClose ? 92 : 148}px)`, zIndex: onTop ? 101 : onClose ? 59 : 45, pointerEvents: "none" }}
       >
         <div style={{ width: "fit-content", margin: "0 auto", display: "flex", padding: "0 6px", borderRadius: 999, background: "rgba(20,30,24,.72)", pointerEvents: "auto" }}>
           {[...Array(photos.length + 1).keys()].slice(firstPage).map((i) => (
@@ -276,7 +276,7 @@ export default function ContractPhotos({ photos, startAt = 0, onClose }: { photo
         <button
           type="button"
           onClick={onClose}
-          style={{ position: "fixed", left: 16, bottom: "calc(env(safe-area-inset-bottom) + 88px)", zIndex: 60, padding: "12px 20px", borderRadius: 4, border: "1px solid rgba(255,255,255,.3)", background: "rgb(31,77,58)", color: "#fff", fontSize: 14, fontWeight: 700 }}
+          style={{ position: "fixed", left: 16, bottom: "calc(env(safe-area-inset-bottom) + 88px)", zIndex: onTop ? 102 : 60, padding: "12px 20px", borderRadius: 4, border: "1px solid rgba(255,255,255,.3)", background: "rgb(31,77,58)", color: "#fff", fontSize: 14, fontWeight: 700 }}
         >
           Close
         </button>

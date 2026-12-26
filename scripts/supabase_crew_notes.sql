@@ -111,7 +111,9 @@ returns void language sql security definer set search_path = '' as $$
   insert into public.vf_crew_note_reads (note_id, user_id, name, read_at)
   select n.id, s.user_id, s.name, greatest(n.created_at, least(coalesce(p_at, now()), now()))
   from public.vf_crew_notes n, public.vf_staff s
-  where n.id = p_note and s.user_id = auth.uid() and s.active and s.user_id <> n.posted_by
+  where n.id = p_note and s.user_id = auth.uid() and s.active
+    -- A day's note comes back to whoever wrote it, as a reminder.
+    and (s.user_id <> n.posted_by or n.day is not null)
     and public.vf_note_is_for(n.audience, n.to_user, s.user_id, s.role)
     and public.vf_can_see_crew_note(n.workspace_id, n.audience, n.to_user, n.posted_by, n.day, n.created_at)
   on conflict do nothing;
@@ -182,5 +184,112 @@ begin
     end if;
   end loop;
 end $$;
+
+-- Notes written ahead go out the morning of their day. The server that sends them
+-- isn't signed in as anyone, so it proves itself with a token; only its hash is here.
+alter table public.vf_crew_notes add column if not exists notified_at timestamptz null;
+create table if not exists public.vf_morning_sender (
+  id boolean primary key default true check (id),
+  token_hash text not null
+);
+alter table public.vf_morning_sender enable row level security;
+revoke all on public.vf_morning_sender from anon, authenticated;
+
+create or replace function public.vf_set_morning_sender(p_hash text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.vf_is_office() then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  insert into public.vf_morning_sender (token_hash) values (p_hash)
+  on conflict (id) do update set token_hash = excluded.token_hash;
+end $$;
+
+create or replace function public.vf_take_morning_notes(p_token text)
+returns table (note_id uuid, body text, posted_by_name text, job_name text, endpoint text, user_id uuid, role text, p256dh text, auth text)
+language plpgsql security definer set search_path = '' as $$
+declare
+  here timestamp := now() at time zone 'America/New_York';
+begin
+  if not exists (select 1 from public.vf_morning_sender m where m.token_hash = encode(sha256(convert_to(coalesce(p_token, ''), 'UTF8')), 'hex')) then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  if extract(hour from here) < 7 then
+    return;
+  end if;
+  return query
+    with due as (
+      update public.vf_crew_notes n set notified_at = now()
+      where n.day = here::date and n.notified_at is null and n.done_at is null
+        -- One written that same day already went out.
+        and (n.created_at at time zone 'America/New_York')::date < n.day
+      returning n.*
+    )
+    select d.id, d.body, d.posted_by_name, d.job_name, p.endpoint, p.user_id, s.role, p.p256dh, p.auth
+    from due d -- to everyone it's for, whoever wrote it and whether or not they've read it
+    join public.vf_staff s on s.workspace_id = d.workspace_id and s.active
+      and public.vf_note_is_for(d.audience, d.to_user, s.user_id, s.role)
+    join public.vf_push_subscriptions p on p.user_id = s.user_id;
+end $$;
+revoke all on function public.vf_set_morning_sender(text) from public, anon, authenticated;
+revoke all on function public.vf_take_morning_notes(text) from public, anon, authenticated;
+grant execute on function public.vf_set_morning_sender(text) to authenticated;
+grant execute on function public.vf_take_morning_notes(text) to anon;
+
+-- Pictures ------------------------------------------------------------------
+
+alter table public.vf_crew_notes add column if not exists photos jsonb not null default '[]';
+alter table public.vf_crew_notes drop constraint if exists vf_crew_notes_photos_check;
+alter table public.vf_crew_notes add constraint vf_crew_notes_photos_check
+  check (jsonb_typeof(photos) = 'array' and jsonb_array_length(photos) <= 6);
+-- A picture can go without words.
+alter table public.vf_crew_notes drop constraint if exists vf_crew_notes_body_check;
+alter table public.vf_crew_notes add constraint vf_crew_notes_body_check
+  check (length(body) <= 1000 and (trim(body) <> '' or photos <> '[]'));
+grant insert (photos) on public.vf_crew_notes to authenticated;
+
+-- Only pictures the sender added themselves.
+create or replace function public.vf_check_note_photos()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (select 1 from jsonb_array_elements(new.photos) p where jsonb_typeof(p) <> 'string' or not starts_with(p #>> '{}', auth.uid() || '/')) then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+drop trigger if exists vf_check_note_photos on public.vf_crew_notes;
+create trigger vf_check_note_photos before insert on public.vf_crew_notes
+  for each row when (new.photos <> '[]') execute function public.vf_check_note_photos();
+revoke all on function public.vf_check_note_photos() from public, anon, authenticated;
+
+-- Whoever can see the note can open its pictures.
+create or replace function public.vf_can_open_note_photo(p_path text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.vf_crew_notes n
+    where n.photos ? p_path
+      and public.vf_can_see_crew_note(n.workspace_id, n.audience, n.to_user, n.posted_by, n.day, n.created_at)
+  );
+$$;
+revoke all on function public.vf_can_open_note_photo(text) from public, anon, authenticated;
+grant execute on function public.vf_can_open_note_photo(text) to authenticated;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('note-photos', 'note-photos', false, 15728640, array['image/jpeg'])
+on conflict (id) do update set public = false;
+
+-- Files are <who sent it>/<file>.
+drop policy if exists "Note photos: see" on storage.objects;
+create policy "Note photos: see" on storage.objects for select to authenticated
+  using (bucket_id = 'note-photos' and (public.vf_can_open_note_photo(name)
+    or (((select public.vf_is_office()) or (select public.vf_is_crew())) and (storage.foldername(name))[1] = auth.uid()::text)));
+drop policy if exists "Note photos: add" on storage.objects;
+create policy "Note photos: add" on storage.objects for insert to authenticated
+  with check (bucket_id = 'note-photos' and ((select public.vf_is_office()) or (select public.vf_is_crew()))
+    and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "Note photos: remove" on storage.objects;
+create policy "Note photos: remove" on storage.objects for delete to authenticated
+  using (bucket_id = 'note-photos' and ((select public.vf_is_office())
+    or ((select public.vf_is_crew()) and (storage.foldername(name))[1] = auth.uid()::text)));
 
 commit;

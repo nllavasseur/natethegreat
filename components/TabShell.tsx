@@ -7,6 +7,7 @@ import clsx from "clsx";
 import React from "react";
 import { IconCalendar, IconDoc, IconPortfolio, IconQuote } from "./icons";
 import OfficeNotePopup from "./OfficeNotePopup";
+import PhotoHost from "./PhotoHost";
 import TopBar from "./TopBar";
 import { PAGE_TABS, swipeNav } from "@/lib/pageTabs";
 import { fetchMe, readSavedMe } from "@/lib/staff";
@@ -385,6 +386,7 @@ function OfficeShell({ children }: { children: React.ReactNode }) {
         >
           <TopBar />
           <OfficeNotePopup />
+          <PhotoHost />
           <nav aria-label="Top navigation">
             <div className="mx-auto max-w-[980px] px-4 pb-3 pt-3">
               <div className="backdrop-blur-ios bg-[rgba(20,30,24,.55)] border border-[var(--stroke)] shadow-glass rounded-2xl h-16 flex items-center justify-around">

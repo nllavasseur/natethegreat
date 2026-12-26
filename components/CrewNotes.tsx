@@ -3,8 +3,10 @@
 import Link from "next/link";
 import React from "react";
 import { createPortal } from "react-dom";
+import NotePhotos from "@/components/NotePhotos";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
 import { finishNote, isFor, NOTE_MAX, notesChanged, noteTime, noteTo, notifyCrew, postCrewNote, type Audience, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
+import { MAX_NOTE_PHOTOS, removeNotePhotos, uploadNotePhotos } from "@/lib/notePhotos";
 import { toKey } from "@/lib/schedule";
 
 const dayText = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
@@ -64,12 +66,13 @@ export function OfficeNote({ note, reads, people, onError, children }: React.Pro
   return (
     <div className="flex items-start gap-2">
       {canFinish(note, people) ? (
-        <button type="button" role="checkbox" aria-checked={done} aria-label={`Done: ${note.body.slice(0, 60)}`} data-no-swipe="true" onClick={() => void toggle()} className="-ml-2 -mt-1.5 grid h-11 w-11 shrink-0 place-items-center">
+        <button type="button" role="checkbox" aria-checked={done} aria-label={`Done: ${note.body.slice(0, 60) || "picture"}`} data-no-swipe="true" onClick={() => void toggle()} className="-ml-2 -mt-1.5 grid h-11 w-11 shrink-0 place-items-center">
           <span className={"grid h-6 w-6 place-items-center rounded border-2 text-base font-black leading-none " + (done ? "border-[rgb(31,200,120)] bg-[rgb(31,200,120)] text-black" : "border-[rgba(255,255,255,.75)]")}>{done ? "✓" : ""}</span>
         </button>
       ) : null}
       <div className="min-w-0 flex-1">
         <div className={"whitespace-pre-wrap break-words text-[15px]" + (done ? " text-[var(--muted)] line-through" : "")}>{note.body}</div>
+        <NotePhotos paths={note.photos} />
         <div className="mt-1 break-words text-[12px] text-[var(--muted)]">
           {note.posted_by_name} to {noteTo(note)}, {noteTime(note.created_at)}
           {note.job_id && note.job_name ? <>{" · "}<Link href={`/quotes/${encodeURIComponent(note.job_id)}`} className="font-extrabold text-white underline underline-offset-2">{note.job_name}</Link></> : null}
@@ -92,7 +95,7 @@ export function officeTargets(day: string | null, meId: string, people: Person[]
   const today = day === toKey(new Date()) ? " That's today, so it notifies them now." : "";
   const help = (names: string[]) => {
     const who = list(names) || "No one yet";
-    return day ? `Pops up for ${who} on ${dayText(day)}.${today}` : `Notifies ${who} as soon as you send it.`;
+    return day ? `For ${who} on ${dayText(day)}.${today}` : `Notifies ${who} as soon as you send it.`;
   };
   return [
     ...others.map((p): NoteTarget => ({ key: p.id, audience: "one", toUser: p.id, label: p.name, help: help([p.name]) })),
@@ -105,18 +108,28 @@ export function NoteForm({ title, targets, day = null, job, onClose, onPosted }:
   const [body, setBody] = React.useState("");
   const [picked, setPicked] = React.useState(targets.length === 1 ? targets[0].key : "");
   const to = targets.find((t) => t.key === picked);
+  const [photos, setPhotos] = React.useState<Array<{ file: File; src: string }>>([]);
   const [busy, setBusy] = React.useState(false);
+  const isEmpty = !body.trim() && !photos.length;
+
+  const addPhotos = (files: FileList | null) => {
+    const added = [...(files ?? [])].slice(0, MAX_NOTE_PHOTOS - photos.length).map((file) => ({ file, src: URL.createObjectURL(file) }));
+    setPhotos((prev) => [...prev, ...added]);
+  };
   const [error, setError] = React.useState("");
 
   const post = async () => {
     if (!to) return;
     setBusy(true);
     setError("");
+    let paths: string[] = [];
+    let id = "";
     try {
-      const id = await postCrewNote({ audience: to.audience, toUser: to.toUser, body, day, jobId: job?.id });
+      paths = await uploadNotePhotos(photos.map((p) => p.file));
+      id = await postCrewNote({ audience: to.audience, toUser: to.toUser, body, day, jobId: job?.id, photos: paths });
       notesChanged();
-      if (day && day !== toKey(new Date())) return onPosted("Note saved. It pops up that day.");
       const sent = await notifyCrew(id);
+      if (day && day !== toKey(new Date())) return onPosted(sent.ok ? "Note saved. They get a notification that morning." : "Note saved. It pops up when they open the app that day.");
       onPosted(
         sent.ok
           ? sent.phones
@@ -127,13 +140,16 @@ export function NoteForm({ title, targets, day = null, job, onClose, onPosted }:
             : "Sent, but the notification didn't go through. It still pops up when they open the app."
       );
     } catch (e: any) {
+      if (!id) void removeNotePhotos(paths);
       setBusy(false);
+      if (/bucket not found/i.test(String(e?.message)) || e?.code === "PGRST204") return setError("Pictures aren't set up in Supabase yet.");
+      if (e?.name === "EncodingError" || e?.message === "photo_unreadable") return setError("One of those pictures couldn't be read. Take it off and try another.");
       setError(e?.code === "PGRST205" || e?.code === "42P01" ? "Notes aren't set up in Supabase yet." : "That didn't send. Check your signal and try again.");
     }
   };
 
   return (
-    <Panel label={title} onClose={() => !busy && !body.trim() && onClose()}>
+    <Panel label={title} onClose={() => !busy && isEmpty && onClose()}>
       <div className="text-lg font-black">{title}</div>
       {job ? <div className="break-words text-sm font-extrabold">About {job.name}</div> : null}
       {targets.length > 1 ? (
@@ -147,10 +163,35 @@ export function NoteForm({ title, targets, day = null, job, onClose, onPosted }:
       ) : null}
       <div className="mt-2 text-[13px] text-[var(--muted)]">{to?.help ?? "Pick who it's for."}</div>
       <textarea autoFocus rows={5} maxLength={NOTE_MAX} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Note" placeholder="Write your note…" className="mt-3 w-full resize-none rounded-xl border px-3 py-2.5 text-[16px] outline-none" />
+      <div className="mt-2 flex flex-wrap gap-2">
+        {photos.map((p, i) => (
+          <div key={p.src} className="relative h-16 w-16">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={p.src} alt={`Picture ${i + 1}`} className="h-full w-full rounded-xl object-cover" />
+            <button type="button" aria-label={`Remove picture ${i + 1}`} disabled={busy} onClick={() => setPhotos((prev) => prev.filter((x) => x !== p))} className="absolute -right-2 -top-2 grid h-8 w-8 place-items-center rounded-full border border-white bg-black text-base font-black leading-none">×</button>
+          </div>
+        ))}
+        {photos.length < MAX_NOTE_PHOTOS ? (
+          <label className={"relative grid h-16 place-items-center rounded-xl border border-dashed border-[rgba(255,255,255,.45)] px-4 text-sm font-extrabold" + (busy ? " opacity-50" : "")}>
+            {photos.length ? "Add more" : "Add pictures"}
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              disabled={busy}
+              onChange={(e) => {
+                addPhotos(e.target.files);
+                e.target.value = "";
+              }}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            />
+          </label>
+        ) : null}
+      </div>
       {error ? <div role="alert" className="mt-2 text-sm font-extrabold text-[rgb(255,170,170)]">{error}</div> : null}
       <div className="mt-3 grid grid-cols-2 gap-2">
         <SecondaryButton className="min-h-11" disabled={busy} onClick={onClose}>Cancel</SecondaryButton>
-        <PrimaryButton className="min-h-11" disabled={busy || !to || !body.trim()} onClick={() => void post()}>{busy ? "Sending…" : "Send"}</PrimaryButton>
+        <PrimaryButton className="min-h-11" disabled={busy || !to || isEmpty} onClick={() => void post()}>{busy ? "Sending…" : "Send"}</PrimaryButton>
       </div>
     </Panel>
   );

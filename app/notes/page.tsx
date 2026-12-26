@@ -142,7 +142,7 @@ export default function NotesPage() {
   const remove = async (n: CrewNote) => {
     if (!window.confirm("Delete this note for everyone? You won't be able to look back at it.")) return;
     try {
-      await deleteCrewNote(n.id);
+      await deleteCrewNote(n);
       notesChanged();
     } catch {
       setMessage("That didn't delete. Check your signal and try again.");

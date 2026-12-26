@@ -2,6 +2,7 @@
 
 import React from "react";
 import { NoteForm, NoteMessage, OFFICE_TARGET } from "@/components/CrewNotes";
+import NotePhotos from "@/components/NotePhotos";
 import PullToRefresh from "@/components/PullToRefresh";
 import PushCard from "@/components/PushCard";
 import { useCrew } from "@/components/crew/CrewShell";
@@ -25,6 +26,7 @@ export default function CrewNotesPage() {
       {general.map((n) => (
         <GlassCard key={n.id} className="p-4">
           <div className="whitespace-pre-wrap break-words text-[15px]">{n.body}</div>
+          <NotePhotos paths={n.photos} />
           <div className="mt-2 text-[12px] text-[var(--muted)]">{n.posted_by_name}, {noteTime(n.created_at)}</div>
         </GlassCard>
       ))}
@@ -36,6 +38,7 @@ export default function CrewNotesPage() {
           <GlassCard key={n.id} className="p-4">
             {n.job_name ? <div className="break-words text-sm font-extrabold">{n.job_name}</div> : null}
             <div className="whitespace-pre-wrap break-words text-[15px]">{n.body}</div>
+            <NotePhotos paths={n.photos} />
             <div className="mt-2 text-[12px] text-[var(--muted)]">Sent {noteTime(n.created_at)}</div>
             {seen.map((r) => <div key={r.user_id} className="text-[13px] font-extrabold text-[rgb(120,225,170)]">✓ {r.name} read it {noteTime(r.read_at)}</div>)}
             {seen.length ? null : <div className="text-[13px] font-extrabold text-[rgb(255,214,10)]">Not read yet</div>}

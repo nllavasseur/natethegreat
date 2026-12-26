@@ -1,0 +1,48 @@
+import { createHmac, createHash } from "crypto";
+import { sendNotification } from "web-push";
+import { PUSH_PUBLIC_KEY } from "@/lib/crewNotes";
+
+// Server only: uses the private notification key.
+export type Phone = { endpoint: string; user_id: string; role: string; p256dh: string; auth: string };
+type Note = { id: string; daily: boolean; body: string; posted_by_name: string; job_name: string | null };
+
+// Only the phone companies' own services, so a made-up address can't be used to
+// make this server call somewhere else.
+const PUSH_HOSTS = /(^|\.)(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/;
+
+const privateKey = () => (process.env.VAPID_PRIVATE_KEY || "").trim();
+export const canSendPush = () => Boolean(privateKey());
+
+// How the morning job proves itself to the database, which only keeps the hash.
+export const morningToken = () => createHmac("sha256", privateKey()).update("vf-morning-notes").digest("hex");
+export const morningTokenHash = () => createHash("sha256").update(morningToken()).digest("hex");
+
+export const todayInOhio = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
+
+// Returns who was reached. onGone: the app was deleted from that phone, or
+// notifications were turned off.
+export async function pushNote(note: Note, phones: Phone[], onGone?: (endpoint: string) => PromiseLike<unknown>) {
+  const vapidDetails = { subject: "mailto:nathan@vasseurfencing.com", publicKey: PUSH_PUBLIC_KEY, privateKey: privateKey() };
+  const message = (role: string) =>
+    JSON.stringify({
+      id: note.id,
+      title: `${note.daily ? "Today's note" : "New note"} from ${note.posted_by_name}`,
+      body: `${note.job_name ? `${note.job_name}: ` : ""}${note.body || "Sent a picture"}`.slice(0, 300),
+      url: role === "crew" ? "/crew" : "/calendar"
+    });
+  const reached = new Set<string>();
+  await Promise.all(
+    phones
+      .filter((p) => p.endpoint.startsWith("https://") && PUSH_HOSTS.test(new URL(p.endpoint).hostname))
+      .map(async (p) => {
+        try {
+          await sendNotification({ endpoint: p.endpoint, keys: { p256dh: p.p256dh, auth: p.auth } }, message(p.role), { vapidDetails, TTL: 24 * 3600, urgency: "high", timeout: 10_000 });
+          reached.add(p.user_id);
+        } catch (e: any) {
+          if (e?.statusCode === 404 || e?.statusCode === 410) await onGone?.(p.endpoint);
+          else console.error("push", e?.statusCode ?? e?.message);
+        }
+      })
+  );
+  return reached;
+}

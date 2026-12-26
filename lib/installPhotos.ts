@@ -7,17 +7,22 @@ const MAX_SIDE = 2000;
 
 export type InstallPhoto = { id: string; path: string; note: string; addedBy: string; addedByName: string; createdAt: string; src: string };
 
-// The folder is private, so each photo needs a temporary link. Kept while it
+// These folders are private, so each photo needs a temporary link. Kept while it
 // still works, so refreshing a page doesn't download every photo again.
 const links = new Map<string, { src: string; until: number }>();
 
-async function linkFor(paths: string[]) {
-  const stale = paths.filter((p) => (links.get(p)?.until ?? 0) < Date.now());
+async function linkFor(paths: string[], bucket = BUCKET) {
+  const stale = paths.filter((p) => (links.get(`${bucket}/${p}`)?.until ?? 0) < Date.now());
   if (!stale.length) return;
-  const { data } = await supabase.storage.from(BUCKET).createSignedUrls(stale, LINK_SECONDS);
+  const { data } = await supabase.storage.from(bucket).createSignedUrls(stale, LINK_SECONDS);
   data?.forEach((d) => {
-    if (d.path && d.signedUrl) links.set(d.path, { src: d.signedUrl, until: Date.now() + (LINK_SECONDS - 300) * 1000 });
+    if (d.path && d.signedUrl) links.set(`${bucket}/${d.path}`, { src: d.signedUrl, until: Date.now() + (LINK_SECONDS - 300) * 1000 });
   });
+}
+
+export async function photoLinks(bucket: string, paths: string[]) {
+  await linkFor(paths, bucket);
+  return paths.map((p) => links.get(`${bucket}/${p}`)?.src ?? "").filter(Boolean);
 }
 
 // Null when they couldn't be read, such as with no signal.
@@ -39,7 +44,7 @@ export async function fetchInstallPhotos(jobId: string): Promise<InstallPhoto[] 
         addedBy: r.added_by,
         addedByName: r.added_by_name,
         createdAt: r.created_at,
-        src: links.get(r.path)?.src ?? ""
+        src: links.get(`${BUCKET}/${r.path}`)?.src ?? ""
       }))
       .filter((p) => p.src);
   } catch {
@@ -54,7 +59,7 @@ export function installPhotoCaption(p: InstallPhoto) {
 
 export const asJobPhotos = (list: InstallPhoto[] | null): JobPhoto[] => (list ?? []).map((p) => ({ src: p.src, note: installPhotoCaption(p), isInstall: true }));
 
-async function shrink(file: Blob): Promise<Blob> {
+export async function shrink(file: Blob): Promise<Blob> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();

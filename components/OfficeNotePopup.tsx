@@ -7,6 +7,8 @@ import { toKey } from "@/lib/schedule";
 import { readSavedMe } from "@/lib/staff";
 
 const CHECK_MS = 20_000;
+// Your own note comes back as a reminder, but not on the day you write it.
+const wroteAhead = (n: CrewNote) => Boolean(n.day) && toKey(new Date(n.created_at)) < n.day!;
 
 // Notes for the office pop up on whichever page is open, but not on top of
 // something you're in the middle of.
@@ -24,7 +26,7 @@ export default function OfficeNotePopup() {
       if (stopped || !res) return;
       const read = new Set([...Object.keys(pendingReads()), ...res.reads.filter((r) => r.user_id === me.id).map((r) => r.note_id)]);
       const today = toKey(new Date());
-      setUnread(res.notes.filter((n) => isFor(n, me) && n.posted_by !== me.id && !n.done_at && !read.has(n.id) && (!n.day || n.day === today)).reverse());
+      setUnread(res.notes.filter((n) => isFor(n, me) && !n.done_at && !read.has(n.id) && (!n.day || n.day === today) && (n.posted_by !== me.id || wroteAhead(n))).reverse());
     };
     const onLoad = () => void load();
     const onPush = (e: MessageEvent) => e.data === "vf-new-note" && onLoad();

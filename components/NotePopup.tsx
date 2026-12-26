@@ -2,6 +2,7 @@
 
 import React from "react";
 import { createPortal } from "react-dom";
+import NotePhotos from "@/components/NotePhotos";
 import { PrimaryButton } from "@/components/ui";
 import { noteTime, type CrewNote } from "@/lib/crewNotes";
 
@@ -13,7 +14,7 @@ export default function NotePopup({ note, title, left, onRead }: { note: CrewNot
         <div id="note-title" className="text-lg font-black text-[rgb(255,214,10)]">{title}</div>
         <div className="text-[12px] text-[var(--muted)]">{note.posted_by_name}, {noteTime(note.created_at)}</div>
         {note.job_name ? <div className="mt-1 break-words text-sm font-extrabold">About {note.job_name}</div> : null}
-        <div id="note-body" className="mt-3 min-h-0 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words text-[17px] leading-snug">{note.body}</div>
+        <div id="note-body" className="mt-3 min-h-0 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words text-[17px] leading-snug">{note.body}<NotePhotos paths={note.photos} /></div>
         <PrimaryButton className="mt-4 min-h-12 text-base" onClick={onRead}>Got it</PrimaryButton>
         {left ? <div className="mt-2 text-center text-[12px] text-[var(--muted)]">{left} more after this</div> : null}
       </div>

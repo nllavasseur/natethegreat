@@ -36,6 +36,7 @@ import {
 } from "@/lib/schedule";
 import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
 import { NoteForm, NoteMessage, canFinish, OfficeNote, officeTargets } from "@/components/CrewNotes";
+import NotePhotos from "@/components/NotePhotos";
 import PushCard from "@/components/PushCard";
 import { JobTasksPanel, ToDoPanel, toDoSummary, type ToDoJob } from "@/components/ToDo";
 import { tasksFor } from "@/lib/jobReminders";
@@ -3410,7 +3411,7 @@ export default function CalendarPage() {
                           label: "Delete note",
                           danger: true,
                           onSelect: () => {
-                            void deleteCrewNote(n.id)
+                            void deleteCrewNote(n)
                               .then(notesChanged)
                               .catch(() => setNoteMessage("That note didn't delete. Check your signal and try again."));
                           }
@@ -5062,6 +5063,13 @@ export default function CalendarPage() {
         }}
       >
         <GlassCard className="p-4">
+          {crewNotes.notes.filter((n) => n.day === toKey(selected)).map((n) => (
+            <div key={n.id} className="mb-3 rounded-2xl border border-[rgba(255,214,10,.45)] bg-[rgba(255,214,10,.10)] px-3 py-2">
+              <div className="text-[12px] font-extrabold text-[rgb(255,214,10)]">{n.posted_by_name}&apos;s note for {noteTo(n)}{n.done_at ? " · Done" : ""}</div>
+              <div className="mt-0.5 whitespace-pre-wrap break-words text-sm font-semibold">{n.body}</div>
+              <div onClick={(e) => e.stopPropagation()}><NotePhotos paths={n.photos} /></div>
+            </div>
+          ))}
           {dayBlocks.length ? (
             <div className="mb-3 grid gap-2">
               {dayBlocks.map((b) => (
