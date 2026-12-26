@@ -5120,21 +5120,17 @@ export default function CalendarPage() {
                                 }
                               >
                                 {c.date.getDate()}
-                                {(ests.length || installs.length) ? (
-                                  <div className="absolute bottom-1.5 left-0 right-0 flex justify-center gap-1">
-                                    {ests.slice(0, 3).map((j: any, i: number) => (
-                                      <span
-                                        key={`e${i}`}
-                                        className="h-2 w-2 rounded-sm"
-                                        style={{ background: (j as any).color || ESTIMATE_DOT_COLOR }}
-                                      />
+                                {installs.length ? (
+                                  <div className="absolute left-0 right-0 top-1.5 flex justify-center gap-1">
+                                    {installs.slice(0, 2).map((j: any) => (
+                                      <span key={j.id} className="h-2 w-3 rounded-sm" style={{ background: j.color || "rgba(255,255,255,.4)" }} />
                                     ))}
-                                    {installs.slice(0, 2).map((j: any, i: number) => (
-                                      <span
-                                        key={`i${i}`}
-                                        className="h-2 w-3 rounded-sm"
-                                        style={{ background: (j as any).color || "rgba(255,255,255,.4)" }}
-                                      />
+                                  </div>
+                                ) : null}
+                                {ests.length ? (
+                                  <div className="absolute bottom-1.5 left-0 right-0 flex justify-center gap-1">
+                                    {ests.slice(0, 3).map((j: any) => (
+                                      <span key={j.id} className="h-2 w-2 rounded-sm" style={{ background: j.color || ESTIMATE_DOT_COLOR }} />
                                     ))}
                                   </div>
                                 ) : null}
