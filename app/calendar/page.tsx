@@ -3633,13 +3633,34 @@ export default function CalendarPage() {
     has: () => true,
     // Already built, but out of sight until a swipe; a tablet is wide enough to
     // show them otherwise.
-    peek: (shown) => dayTrackRef.current?.toggleAttribute("data-swiping", Boolean(shown)),
-    commit: (side) =>
+    peek: (shown) => {
+      const track = dayTrackRef.current;
+      track?.toggleAttribute("data-swiping", Boolean(shown));
+      if (track && !shown) {
+        track.removeAttribute("data-leaving");
+        delete track.dataset.left;
+      }
+    },
+    // On a tablet the day being left would still be on screen, beside the new
+    // one. It fades as the finger lifts, and stays gone if another swipe follows.
+    onRelease: (side) => {
+      const track = dayTrackRef.current;
+      if (!track || !side) return;
+      track.setAttribute("data-leaving", "");
+      if (track.dataset.left === String(side)) delete track.dataset.left;
+    },
+    commit: (side) => {
+      const track = dayTrackRef.current;
+      if (track) {
+        track.removeAttribute("data-leaving");
+        track.dataset.left = String(-side);
+      }
       setSelected((prev) => {
         const d = new Date(prev);
         d.setDate(d.getDate() + side);
         return d;
-      }),
+      });
+    },
     onCommitted: () => {
       if (dayCardRef.current) dayCardRef.current.scrollTop = 0;
     }
@@ -4245,6 +4266,7 @@ export default function CalendarPage() {
                 <div
                   key={toKey(day)}
                   ref={side ? undefined : dayCardRef}
+                  data-side={side}
                   inert={side !== 0}
                   className={"max-h-[85dvh] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4 pb-0" + (side ? " absolute top-1/2 w-full -translate-y-1/2" : "")}
                   style={side ? { [side === 1 ? "left" : "right"]: `calc(100% + ${DAY_GAP_PX}px)` } : undefined}

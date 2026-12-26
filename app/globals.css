@@ -115,6 +115,11 @@ input, textarea{ -webkit-user-select: text; user-select: text; }
 
 .vf-day-track > *{ background-color: rgb(24, 33, 27); }
 .vf-day-track:not([data-swiping]) > [inert]{ visibility: hidden; }
+@media (min-width: 640px){
+  .vf-day-track[data-leaving] > :not([inert]){ opacity: 0; transition: opacity .11s ease-out; }
+  .vf-day-track[data-left="-1"] > [data-side="-1"],
+  .vf-day-track[data-left="1"] > [data-side="1"]{ visibility: hidden; }
+}
 
 /* Blurring what's behind a moving panel is slow on tablets, and these panels are
    nearly solid, so it doesn't show. */
