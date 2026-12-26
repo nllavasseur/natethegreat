@@ -1,12 +1,12 @@
 "use client";
 
 import React from "react";
-import { NoteForm, NoteMessage } from "@/components/CrewNotes";
+import { NoteForm, NoteMessage, OFFICE_TARGET } from "@/components/CrewNotes";
 import PullToRefresh from "@/components/PullToRefresh";
 import PushCard from "@/components/PushCard";
 import { useCrew } from "@/components/crew/CrewShell";
 import { GlassCard, PrimaryButton } from "@/components/ui";
-import { noteTime } from "@/lib/crewNotes";
+import { isFor, noteTime } from "@/lib/crewNotes";
 
 export default function CrewNotesPage() {
   const { me, notes, reads, refresh } = useCrew();
@@ -14,7 +14,7 @@ export default function CrewNotesPage() {
   const [message, setMessage] = React.useState("");
   const clearMessage = React.useCallback(() => setMessage(""), []);
   const isCrew = me.role === "crew";
-  const general = (notes ?? []).filter((n) => n.audience === "crew" && !n.day);
+  const general = (notes ?? []).filter((n) => isFor(n, { id: me.id, role: "crew" }) && !n.day);
   const sent = isCrew ? (notes ?? []).filter((n) => n.posted_by === me.id) : [];
   return (
     <div className="space-y-3">
@@ -45,7 +45,7 @@ export default function CrewNotesPage() {
       {writing ? (
         <NoteForm
           title="Note to the office"
-          targets={[{ audience: "office", label: "Office", help: "The office gets a notification." }]}
+          targets={[OFFICE_TARGET]}
           onClose={() => setWriting(false)}
           onPosted={(text) => {
             setWriting(false);

@@ -35,12 +35,12 @@ import {
   type DraftEntry
 } from "@/lib/schedule";
 import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
-import { NoteForm, NoteMessage, NotesPanel, OfficeNote, officeTargets } from "@/components/CrewNotes";
+import { NoteForm, NoteMessage, canFinish, NotesPanel, OfficeNote, officeTargets } from "@/components/CrewNotes";
 import PushCard from "@/components/PushCard";
 import { JobTasksPanel, ToDoPanel, toDoSummary, type ToDoJob } from "@/components/ToDo";
 import { tasksFor } from "@/lib/jobReminders";
 import { useJobTasks } from "@/lib/useJobTasks";
-import { deleteCrewNote, fetchCrewNotes, fetchPeople, NOTES_CHANGED, notesChanged, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
+import { deleteCrewNote, fetchCrewNotes, fetchPeople, noteTo, NOTES_CHANGED, notesChanged, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { readSavedMe } from "@/lib/staff";
 import QuotePicker, { type PickedQuote } from "@/components/QuotePicker";
 import { ActionMenu, DotsButton, type MenuAction, type OpenMenu } from "@/components/ActionMenu";
@@ -2054,8 +2054,9 @@ export default function CalendarPage() {
       document.removeEventListener("visibilitychange", again);
     };
   }, [loadCrewNotes, notesOpen]);
-  // Notes to the office that no one has checked off.
-  const toDo = crewNotes.notes.filter((n) => n.audience === "office" && !n.done_at && (!n.day || n.day <= toKey(new Date())));
+  const meId = readSavedMe()?.id ?? "";
+  // Notes to you, or to the whole office, that no one has checked off.
+  const toDo = crewNotes.notes.filter((n) => canFinish(n, people) && (n.audience === "office" || n.to_user === meId) && !n.done_at && (!n.day || n.day <= toKey(new Date())));
   const [toDoOpen, setToDoOpen] = React.useState(false);
   const [tasksJob, setTasksJob] = React.useState<ToDoJob | null>(null);
   const waitingTimeOff = timeOff.filter((t) => t.status === "pending");
@@ -2905,7 +2906,7 @@ export default function CalendarPage() {
             onOpen={setMenu}
             actions={[
               { label: "To do", note: "Tasks, notes and upcoming jobs", onSelect: () => setToDoOpen(true) },
-              { label: "New note", note: "To the crew or each other", onSelect: () => setNoteForm({ day: null }) },
+              { label: "New note", note: "To one person, the crew or everyone", onSelect: () => setNoteForm({ day: null }) },
               { label: "All notes", note: "See who's read them", onSelect: () => setNotesOpen(true) }
             ]}
           />
@@ -3374,8 +3375,8 @@ export default function CalendarPage() {
 
               {crewNotes.notes.filter((n) => n.day === toKey(day)).map((n) => (
                 <div key={n.id} className="mt-3 rounded-2xl border border-[rgba(255,214,10,.45)] bg-[rgba(255,214,10,.10)] px-3 py-2">
-                  <div className="mb-1 text-[12px] font-extrabold text-[rgb(255,214,10)]">{n.audience === "crew" ? "Note for the crew" : "Note for the office"}</div>
-                  <OfficeNote note={n} reads={crewNotes.reads} people={toKey(day) <= toKey(today0) ? people : []} onError={setNoteMessage}>
+                  <div className="mb-1 text-[12px] font-extrabold text-[rgb(255,214,10)]">Note for {noteTo(n)}</div>
+                  <OfficeNote note={n} reads={crewNotes.reads} people={people} onError={setNoteMessage}>
                     <DotsButton
                       label="Options for this note"
                       title="Note"
@@ -3816,7 +3817,7 @@ export default function CalendarPage() {
         <NoteForm
           title={noteForm.day ? `Note for ${dayLabel(noteForm.day)}` : "New note"}
           day={noteForm.day}
-          targets={officeTargets(noteForm.day, readSavedMe()?.id ?? "", people)}
+          targets={officeTargets(noteForm.day, meId, people)}
           onClose={() => setNoteForm(null)}
           onPosted={(message) => {
             setNoteMessage(message);

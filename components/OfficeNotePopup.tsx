@@ -2,7 +2,7 @@
 
 import React from "react";
 import NotePopup from "@/components/NotePopup";
-import { fetchCrewNotes, markRead, NOTES_CHANGED, notesChanged, pendingReads, sendReads, type CrewNote } from "@/lib/crewNotes";
+import { fetchCrewNotes, isFor, markRead, NOTES_CHANGED, notesChanged, pendingReads, sendReads, type CrewNote } from "@/lib/crewNotes";
 import { toKey } from "@/lib/schedule";
 import { readSavedMe } from "@/lib/staff";
 
@@ -24,7 +24,7 @@ export default function OfficeNotePopup() {
       if (stopped || !res) return;
       const read = new Set([...Object.keys(pendingReads()), ...res.reads.filter((r) => r.user_id === me.id).map((r) => r.note_id)]);
       const today = toKey(new Date());
-      setUnread(res.notes.filter((n) => n.audience === "office" && !n.done_at && !read.has(n.id) && (n.day ? n.day === today : n.posted_by !== me.id)).reverse());
+      setUnread(res.notes.filter((n) => isFor(n, me) && n.posted_by !== me.id && !n.done_at && !read.has(n.id) && (!n.day || n.day === today)).reverse());
     };
     const onLoad = () => void load();
     const onPush = (e: MessageEvent) => e.data === "vf-new-note" && onLoad();

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import React from "react";
 import ContractPhotos from "@/components/ContractPhotos";
-import { NoteForm, NoteMessage } from "@/components/CrewNotes";
+import { NoteForm, NoteMessage, OFFICE_TARGET } from "@/components/CrewNotes";
 import PullToRefresh from "@/components/PullToRefresh";
 import ContactButtons from "@/components/crew/ContactButtons";
 import { installDates, useCrew } from "@/components/crew/CrewShell";
@@ -201,7 +201,7 @@ export default function CrewJobPage() {
         <NoteForm
           title="Note to the office"
           job={{ id: jobId, name: job.customerName || job.title || "this job" }}
-          targets={[{ audience: "office", label: "Office", help: "The office gets a notification." }]}
+          targets={[OFFICE_TARGET]}
           onClose={() => setWriting(false)}
           onPosted={(text) => {
             setWriting(false);

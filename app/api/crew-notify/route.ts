@@ -5,7 +5,7 @@ import { PUSH_PUBLIC_KEY } from "@/lib/crewNotes";
 
 export const maxDuration = 30;
 
-type Phone = { endpoint: string; user_id: string; p256dh: string; auth: string };
+type Phone = { endpoint: string; user_id: string; role: string; p256dh: string; auth: string };
 
 // Only the phone companies' own services, so a made-up address can't be used to
 // make this server call somewhere else.
@@ -31,15 +31,16 @@ export async function POST(req: Request) {
     ]);
     if (note.error || phones.error) return fail("not_allowed", 403);
     if (!note.data) return fail("no_note", 404);
+    const { id, day, body, posted_by_name, job_name } = note.data;
 
     const privateKey = (process.env.VAPID_PRIVATE_KEY || "").trim();
     if (!privateKey) return fail("not_configured", 503);
     const vapidDetails = { subject: "mailto:nathan@vasseurfencing.com", publicKey: PUSH_PUBLIC_KEY, privateKey };
-    const message = JSON.stringify({
-      id: note.data.id,
-      title: `${note.data.day ? "Today's note" : "New note"} from ${note.data.posted_by_name}`,
-      body: `${note.data.job_name ? `${note.data.job_name}: ` : ""}${note.data.body}`.slice(0, 300),
-      url: note.data.audience === "crew" ? "/crew" : "/calendar"
+    const message = (role: string) => JSON.stringify({
+      id,
+      title: `${day ? "Today's note" : "New note"} from ${posted_by_name}`,
+      body: `${job_name ? `${job_name}: ` : ""}${body}`.slice(0, 300),
+      url: role === "crew" ? "/crew" : "/calendar"
     });
 
     const reached = new Set<string>();
@@ -48,7 +49,7 @@ export async function POST(req: Request) {
         .filter((s) => s.endpoint.startsWith("https://") && PUSH_HOSTS.test(new URL(s.endpoint).hostname))
         .map(async (s) => {
           try {
-            await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, message, { vapidDetails, TTL: 24 * 3600, urgency: "high", timeout: 10_000 });
+            await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, message(s.role), { vapidDetails, TTL: 24 * 3600, urgency: "high", timeout: 10_000 });
             reached.add(s.user_id);
           } catch (e: any) {
             // The app was deleted from that phone, or notifications were turned off.

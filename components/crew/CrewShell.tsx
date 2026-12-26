@@ -8,7 +8,7 @@ import NotePopup from "@/components/NotePopup";
 import { IconCalendar, IconDoc, IconQuote } from "@/components/icons";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { clearCrewData, fetchCrewCalendar, readSavedCrewCalendar, type CrewCalendar } from "@/lib/crewStore";
-import { fetchCrewNotes, forgetPendingReads, markRead, NOTES_CHANGED, pendingReads, sendReads, type CrewNote, type NoteRead } from "@/lib/crewNotes";
+import { fetchCrewNotes, forgetPendingReads, isFor, markRead, NOTES_CHANGED, pendingReads, sendReads, type CrewNote, type NoteRead } from "@/lib/crewNotes";
 import { assignJobColors } from "@/lib/jobColors";
 import { buildMonthJobs, buildSoldQueue, createWorkdays, addDays, startOfDay, toKey } from "@/lib/schedule";
 import { fetchMe, readSavedMe, type Me } from "@/lib/staff";
@@ -211,7 +211,7 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
 
   // Oldest first. A day's note only pops up on its day.
   const unread =
-    me?.role === "crew" ? (notes ?? []).filter((n) => n.audience === "crew" && !readIds.has(n.id) && (!n.day || n.day === toKey(today))).reverse() : [];
+    me?.role === "crew" ? (notes ?? []).filter((n) => n.posted_by !== me.id && isFor(n, me) && !readIds.has(n.id) && (!n.day || n.day === toKey(today))).reverse() : [];
 
   const { installs, blocked } = React.useMemo(
     () => (calendar ? buildInstalls(calendar, today) : { installs: [], blocked: new Set<string>() }),

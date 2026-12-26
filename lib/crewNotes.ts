@@ -5,10 +5,14 @@ import { fetchStaff } from "@/lib/staff";
 // matching private key is only in Vercel, as VAPID_PRIVATE_KEY.
 export const PUSH_PUBLIC_KEY = "BImSpO416ND6rnst5C8oFKOfpN9wljbxWWPbRgrAAaLHT1osfpAlZEAAVsj9mw1RgR680JY6IAAb8rpSrxlu6LI";
 
-export type Audience = "crew" | "office";
+export type Role = "crew" | "office";
+// A role, everyone, or the one person in to_user.
+export type Audience = Role | "all" | "one";
 export type CrewNote = {
   id: string;
   audience: Audience;
+  to_user: string | null;
+  to_name: string | null;
   // Null for a general note.
   day: string | null;
   body: string;
@@ -31,7 +35,7 @@ export async function fetchCrewNotes(): Promise<{ notes: CrewNote[]; reads: Note
   if (!supabaseConfigured) return null;
   try {
     const [notes, reads] = await Promise.all([
-      supabase.from("vf_crew_notes").select("id,audience,day,body,posted_by,posted_by_name,job_id,job_name,done_by_name,done_at,created_at").order("created_at", { ascending: false }).limit(300),
+      supabase.from("vf_crew_notes").select("id,audience,to_user,to_name,day,body,posted_by,posted_by_name,job_id,job_name,done_by_name,done_at,created_at").order("created_at", { ascending: false }).limit(300),
       supabase.from("vf_crew_note_reads").select("note_id,user_id,name,read_at").order("read_at", { ascending: false }).limit(1000)
     ]);
     if (notes.error || reads.error) return null;
@@ -41,7 +45,10 @@ export async function fetchCrewNotes(): Promise<{ notes: CrewNote[]; reads: Note
   }
 }
 
-export type Person = { id: string; name: string; role: Audience };
+export type Person = { id: string; name: string; role: Role };
+
+export const isFor = (n: CrewNote, p: { id: string; role: Role }) => n.audience === "all" || n.audience === p.role || (n.audience === "one" && n.to_user === p.id);
+export const noteTo = (n: CrewNote) => ({ crew: "Crew", office: "Office", all: "Everyone", one: n.to_name || "" })[n.audience];
 
 export async function fetchPeople(): Promise<Person[] | null> {
   try {
@@ -51,10 +58,10 @@ export async function fetchPeople(): Promise<Person[] | null> {
   }
 }
 
-export type NewNote = { audience: Audience; body: string; day?: string | null; jobId?: string | null };
+export type NewNote = { audience: Audience; toUser?: string | null; body: string; day?: string | null; jobId?: string | null };
 
-export async function postCrewNote({ audience, body, day = null, jobId = null }: NewNote) {
-  const { data, error } = await supabase.from("vf_crew_notes").insert({ audience, body: body.trim(), day, job_id: jobId }).select("id").single();
+export async function postCrewNote({ audience, toUser = null, body, day = null, jobId = null }: NewNote) {
+  const { data, error } = await supabase.from("vf_crew_notes").insert({ audience, to_user: toUser, body: body.trim(), day, job_id: jobId }).select("id").single();
   if (error) throw error;
   return String(data.id);
 }

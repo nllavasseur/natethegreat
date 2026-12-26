@@ -7,8 +7,10 @@ begin;
 create table if not exists public.vf_crew_notes (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null,
-  -- Who it's for. The same words as vf_staff.role.
-  audience text not null check (audience in ('crew', 'office')),
+  -- Who it's for: everyone with that role, everyone, or just to_user.
+  audience text not null,
+  to_user uuid null,
+  to_name text null,
   -- Null for a general note.
   day date null,
   body text not null check (length(trim(body)) between 1 and 1000),
@@ -22,6 +24,12 @@ create table if not exists public.vf_crew_notes (
   done_at timestamptz null,
   created_at timestamptz not null default now()
 );
+-- For a database that ran an earlier version of this file.
+alter table public.vf_crew_notes add column if not exists to_user uuid null;
+alter table public.vf_crew_notes add column if not exists to_name text null;
+alter table public.vf_crew_notes drop constraint if exists vf_crew_notes_audience_check;
+alter table public.vf_crew_notes add constraint vf_crew_notes_audience_check
+  check (audience in ('crew', 'office', 'all', 'one') and (audience = 'one') = (to_user is not null));
 create index if not exists vf_crew_notes_idx on public.vf_crew_notes (workspace_id, created_at desc);
 
 create table if not exists public.vf_crew_note_reads (
@@ -47,6 +55,10 @@ begin
   select s.user_id, s.name, s.workspace_id, now()
     into new.posted_by, new.posted_by_name, new.workspace_id, new.created_at
     from public.vf_staff s where s.user_id = auth.uid() and s.active;
+  new.to_name := (select s.name from public.vf_staff s where s.user_id = new.to_user and s.active and s.workspace_id = new.workspace_id);
+  if new.to_user is not null and new.to_name is null then
+    raise exception 'no_such_person';
+  end if;
   new.job_name := (select coalesce(nullif(trim(q.customer_name), ''), q.title) from public.vf_quotes q where q.workspace_id = new.workspace_id and q.id = new.job_id);
   return new;
 end $$;
@@ -54,24 +66,29 @@ drop trigger if exists vf_stamp_crew_note on public.vf_crew_notes;
 create trigger vf_stamp_crew_note before insert on public.vf_crew_notes
   for each row execute function public.vf_stamp_crew_note();
 
--- The office sees every note. An employee sees what they sent, a day's note once
--- that day comes, and general notes to the crew posted since they were added.
-create or replace function public.vf_can_see_crew_note(p_workspace uuid, p_audience text, p_by uuid, p_day date, p_created timestamptz)
+create or replace function public.vf_note_is_for(p_audience text, p_to uuid, p_user uuid, p_role text)
+returns boolean language sql immutable set search_path = '' as $$
+  select p_audience in ('all', p_role) or (p_audience = 'one' and p_to = p_user);
+$$;
+
+-- The office sees every note. An employee sees what they sent, and what was sent
+-- to them: a day's note once that day comes, and others posted since they were added.
+create or replace function public.vf_can_see_crew_note(p_workspace uuid, p_audience text, p_to uuid, p_by uuid, p_day date, p_created timestamptz)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.vf_staff s
     where s.user_id = auth.uid() and s.active and s.workspace_id = p_workspace
       and (s.role = 'office' or p_by = s.user_id
-        or p_audience = 'crew' and case when p_day is null then p_created >= s.created_at else p_day <= (now() at time zone 'America/New_York')::date end)
+        or public.vf_note_is_for(p_audience, p_to, s.user_id, s.role) and case when p_day is null then p_created >= s.created_at else p_day <= (now() at time zone 'America/New_York')::date end)
   );
 $$;
 
 alter table public.vf_crew_notes enable row level security;
 revoke all on public.vf_crew_notes from anon, authenticated;
 grant select, delete on public.vf_crew_notes to authenticated;
-grant insert (audience, day, body, job_id) on public.vf_crew_notes to authenticated;
+grant insert (audience, to_user, day, body, job_id) on public.vf_crew_notes to authenticated;
 drop policy if exists "See" on public.vf_crew_notes;
-create policy "See" on public.vf_crew_notes for select to authenticated using (public.vf_can_see_crew_note(workspace_id, audience, posted_by, day, created_at));
+create policy "See" on public.vf_crew_notes for select to authenticated using (public.vf_can_see_crew_note(workspace_id, audience, to_user, posted_by, day, created_at));
 drop policy if exists "Post" on public.vf_crew_notes;
 create policy "Post" on public.vf_crew_notes for insert to authenticated
   with check ((select public.vf_is_office())
@@ -94,8 +111,9 @@ returns void language sql security definer set search_path = '' as $$
   insert into public.vf_crew_note_reads (note_id, user_id, name, read_at)
   select n.id, s.user_id, s.name, greatest(n.created_at, least(coalesce(p_at, now()), now()))
   from public.vf_crew_notes n, public.vf_staff s
-  where n.id = p_note and s.user_id = auth.uid() and s.active and s.role = n.audience
-    and public.vf_can_see_crew_note(n.workspace_id, n.audience, n.posted_by, n.day, n.created_at)
+  where n.id = p_note and s.user_id = auth.uid() and s.active and s.user_id <> n.posted_by
+    and public.vf_note_is_for(n.audience, n.to_user, s.user_id, s.role)
+    and public.vf_can_see_crew_note(n.workspace_id, n.audience, n.to_user, n.posted_by, n.day, n.created_at)
   on conflict do nothing;
 $$;
 
@@ -108,7 +126,7 @@ begin
   update public.vf_crew_notes set
     done_at = case when p_done then now() end,
     done_by_name = case when p_done then (select s.name from public.vf_staff s where s.user_id = auth.uid()) end
-  where id = p_note and audience = 'office';
+  where id = p_note and (audience = 'office' or exists (select 1 from public.vf_staff s where s.user_id = to_user and s.role = 'office'));
 end $$;
 
 alter table public.vf_push_subscriptions enable row level security;
@@ -116,13 +134,15 @@ revoke all on public.vf_push_subscriptions from anon, authenticated;
 
 -- The phones a note goes to: everyone it's for, except whoever wrote it. Only for
 -- the person who wrote it.
-create or replace function public.vf_note_phones(p_note uuid)
-returns table (endpoint text, user_id uuid, p256dh text, auth text)
+drop function if exists public.vf_note_phones(uuid);
+create function public.vf_note_phones(p_note uuid)
+returns table (endpoint text, user_id uuid, role text, p256dh text, auth text)
 language sql stable security definer set search_path = '' as $$
-  select p.endpoint, p.user_id, p.p256dh, p.auth
+  select p.endpoint, p.user_id, s.role, p.p256dh, p.auth
   from public.vf_crew_notes n
   join public.vf_staff me on me.user_id = auth.uid() and me.active and me.user_id = n.posted_by
-  join public.vf_staff s on s.workspace_id = n.workspace_id and s.role = n.audience and s.active and s.user_id <> n.posted_by
+  join public.vf_staff s on s.workspace_id = n.workspace_id and s.active and s.user_id <> n.posted_by
+    and public.vf_note_is_for(n.audience, n.to_user, s.user_id, s.role)
   join public.vf_push_subscriptions p on p.user_id = s.user_id
   where n.id = p_note;
 $$;
@@ -145,13 +165,16 @@ begin
   on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth;
 end $$;
 
+-- From an earlier version of this file.
+drop function if exists public.vf_can_see_crew_note(uuid, text, uuid, date, timestamptz);
+
 do $$
 declare f record;
 begin
   for f in
     select p.oid::regprocedure as sig, p.proname as name from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.proname in (
-      'vf_stamp_crew_note', 'vf_can_see_crew_note', 'vf_read_crew_note', 'vf_finish_note', 'vf_note_phones', 'vf_drop_phone', 'vf_save_push')
+      'vf_stamp_crew_note', 'vf_note_is_for', 'vf_can_see_crew_note', 'vf_read_crew_note', 'vf_finish_note', 'vf_note_phones', 'vf_drop_phone', 'vf_save_push')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.name <> 'vf_stamp_crew_note' then
