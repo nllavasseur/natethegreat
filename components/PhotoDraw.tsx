@@ -13,14 +13,37 @@ const COLORS = [
   { name: "Red", value: "#e5261f" },
   { name: "Black", value: "#111111" },
   { name: "White", value: "#ffffff" },
-  { name: "Yellow", value: "#ffd60a" }
+  { name: "Yellow", value: "#ffd60a" },
+  { name: "Orange", value: "#ff7a00" },
+  { name: "Green", value: "#14b34a" },
+  { name: "Purple", value: "#9b3dff" },
+  { name: "Pink", value: "#ff3fa4" },
+  { name: "Brown", value: "#8a5a2b" }
 ];
 const SIZES = [
-  { name: "Thin", px: 4 },
-  { name: "Medium", px: 8 },
-  { name: "Thick", px: 16 }
+  { name: "Extra fine", px: 1.2, dot: 2 },
+  { name: "Fine", px: 2.2, dot: 4 },
+  { name: "Thin", px: 4, dot: 7 },
+  { name: "Medium", px: 8, dot: 12 },
+  { name: "Thick", px: 16, dot: 18 }
 ];
-const MAX_SIDE = 2000;
+const TOOLS = [
+  { key: "pen", label: "Pen" },
+  { key: "line", label: "Line" },
+  { key: "erase", label: "Eraser" }
+] as const;
+type Tool = (typeof TOOLS)[number]["key"];
+type At = { clientX: number; clientY: number; pointerType: string };
+// In screen pixels, so they feel the same however far it's zoomed in. A Pencil
+// lands where it's aimed, so it has to be right on another end to connect.
+const CONNECT_PX = { pen: 7, other: 12 };
+const HOLD_STILL_PX = 4;
+const HOLD_MIN_PX = 60;
+const HOLD_MS = 500;
+const LOUPE_PX = 116;
+// Big enough that fine lines still print sharp, even drawn on a small screenshot.
+const MIN_SIDE = 2400;
+const MAX_SIDE = 3000;
 const MAX_ZOOM = 8;
 
 async function loadPhoto(source: File | string) {
@@ -30,11 +53,14 @@ async function loadPhoto(source: File | string) {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const side = Math.max(img.naturalWidth, img.naturalHeight);
+    const scale = Math.min(MAX_SIDE, Math.max(MIN_SIDE, side)) / side;
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const ctx = canvas.getContext("2d")!;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     return canvas;
   } finally {
     URL.revokeObjectURL(url);
@@ -96,6 +122,18 @@ function drawSegment(ctx: CanvasRenderingContext2D, stroke: Stroke, i: number, l
   ctx.stroke();
 }
 
+// Nearly a straight line already, so holding still at the end means to make it one.
+function isAlmostStraight(points: Point[]) {
+  const [a, b] = [points[0], points[points.length - 1]];
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  let path = 0;
+  for (let i = 1; i < points.length; i++) {
+    path += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    if (Math.abs((b.x - a.x) * (a.y - points[i].y) - (a.x - points[i].x) * (b.y - a.y)) / length > length * 0.08) return false;
+  }
+  return path < length * 1.25;
+}
+
 // Full-screen drawing on a photo. An Apple Pencil draws while fingers only move
 // and zoom, so a resting palm leaves no marks. Without a Pencil, one finger
 // draws and two fingers move and zoom.
@@ -120,15 +158,18 @@ export default function PhotoDraw({
   const viewRef = React.useRef({ x: 0, y: 0, scale: 1, fit: 1 });
   const strokesRef = React.useRef<Stroke[]>([]);
   const undoneRef = React.useRef<Stroke[]>([]);
-  const liveRef = React.useRef<{ id: number; stroke: Stroke } | null>(null);
+  // isLine: the stroke is just its two ends, shown on its own layer until it's done.
+  const liveRef = React.useRef<{ id: number; stroke: Stroke; isLine: boolean; still?: { x: number; y: number; timer: number } } | null>(null);
+  const liveCanvasRef = React.useRef<HTMLCanvasElement | null>(null);
+  const loupeRef = React.useRef<HTMLCanvasElement | null>(null);
   const touchesRef = React.useRef(new Map<number, { x: number; y: number }>());
   const penSeenRef = React.useRef(false);
   const changedRef = React.useRef(false);
 
   const [status, setStatus] = React.useState<"loading" | "ready" | "failed">("loading");
   const [color, setColor] = React.useState(COLORS[0].value);
-  const [size, setSize] = React.useState(1);
-  const [erasing, setErasing] = React.useState(false);
+  const [size, setSize] = React.useState(SIZES.findIndex((s) => s.name === "Medium"));
+  const [tool, setTool] = React.useState<Tool>("pen");
   const [counts, setCounts] = React.useState({ done: 0, undone: 0 });
   const [confirmClose, setConfirmClose] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -177,8 +218,10 @@ export default function PhotoDraw({
         photoRef.current = photo;
         photo.style.cssText = "position:absolute;left:0;top:0";
         stageRef.current.prepend(photo);
-        inkRef.current.width = photo.width;
-        inkRef.current.height = photo.height;
+        for (const layer of [inkRef.current, liveCanvasRef.current!]) {
+          layer.width = photo.width;
+          layer.height = photo.height;
+        }
         if (savedInk) {
           strokesRef.current = unpackInk(savedInk, photo);
           setCounts({ done: strokesRef.current.length, undone: 0 });
@@ -192,6 +235,7 @@ export default function PhotoDraw({
     window.addEventListener("resize", onResize);
     return () => {
       cancelled = true;
+      window.clearTimeout(liveRef.current?.still?.timer);
       photoRef.current?.remove();
       window.removeEventListener("resize", onResize);
     };
@@ -210,23 +254,120 @@ export default function PhotoDraw({
     };
   }, []);
 
+  const clearLive = () => {
+    const layer = liveCanvasRef.current;
+    layer?.getContext("2d")!.clearRect(0, 0, layer.width, layer.height);
+    if (loupeRef.current) loupeRef.current.style.display = "none";
+  };
+
   const dropLive = () => {
     if (!liveRef.current) return;
+    window.clearTimeout(liveRef.current.still?.timer);
     liveRef.current = null;
+    clearLive();
     redraw();
+  };
+
+  const inkWidth = () => {
+    const photo = photoRef.current!;
+    return (SIZES[size].px * Math.max(photo.width, photo.height)) / 1600;
+  };
+  const toPhoto = (e: { clientX: number; clientY: number }) => {
+    const box = boxRef.current!.getBoundingClientRect();
+    const v = viewRef.current;
+    return { x: (e.clientX - box.left - v.x) / v.scale, y: (e.clientY - box.top - v.y) / v.scale };
+  };
+
+  // The end of a line already there, so corners meet exactly.
+  const lineEndNear = (at: { x: number; y: number }, pointerType: string) => {
+    let best: Point | null = null;
+    let bestGap = (pointerType === "pen" ? CONNECT_PX.pen : CONNECT_PX.other) / viewRef.current.scale;
+    for (const s of strokesRef.current) {
+      if (s.erase || s.points.length !== 2) continue;
+      for (const p of s.points) {
+        const gap = Math.hypot(p.x - at.x, p.y - at.y);
+        if (gap <= bestGap) [best, bestGap] = [p, gap];
+      }
+    }
+    return best;
+  };
+
+  // A fingertip covers the end it's placing, so show what's under it to the side.
+  const showLoupe = (e: At, at: { x: number; y: number }) => {
+    const loupe = loupeRef.current;
+    const box = boxRef.current?.getBoundingClientRect();
+    if (!loupe || !box) return;
+    const isNear = e.clientX - box.left < LOUPE_PX * 1.6 && e.clientY - box.top < LOUPE_PX * 1.6;
+    loupe.style.display = "block";
+    loupe.style.left = isNear ? "auto" : "12px";
+    loupe.style.right = isNear ? "12px" : "auto";
+    const ctx = loupe.getContext("2d")!;
+    const span = LOUPE_PX / (viewRef.current.scale * 2);
+    ctx.fillStyle = "#0c0f09";
+    ctx.fillRect(0, 0, loupe.width, loupe.height);
+    for (const layer of [photoRef.current, inkRef.current, liveCanvasRef.current])
+      if (layer) ctx.drawImage(layer, at.x - span / 2, at.y - span / 2, span, span, 0, 0, loupe.width, loupe.height);
+  };
+
+  const moveLine = (e: At) => {
+    const live = liveRef.current;
+    const ctx = liveCanvasRef.current?.getContext("2d");
+    if (!live || !ctx) return;
+    const at = toPhoto(e);
+    const [start] = live.stroke.points;
+    const near = lineEndNear(at, e.pointerType);
+    const joined = near && (near.x !== start.x || near.y !== start.y) ? near : null;
+    live.stroke.points = [start, { x: joined?.x ?? at.x, y: joined?.y ?? at.y, w: start.w }];
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    live.stroke.points.forEach((_, i) => drawSegment(ctx, live.stroke, i, i === 1));
+    if (joined) {
+      const px = 1 / viewRef.current.scale;
+      ctx.beginPath();
+      ctx.arc(joined.x, joined.y, 11 * px, 0, Math.PI * 2);
+      for (const [style, width] of [["#111", 5], ["#fff", 2.5]] as const) {
+        ctx.strokeStyle = style;
+        ctx.lineWidth = width * px;
+        ctx.stroke();
+      }
+    }
+    if (e.pointerType === "touch") showLoupe(e, live.stroke.points[1]);
+  };
+
+  const startLine = (at: { x: number; y: number }, e: At) => {
+    const from = lineEndNear(at, e.pointerType) ?? at;
+    liveRef.current!.isLine = true;
+    liveRef.current!.stroke.points = [{ x: from.x, y: from.y, w: inkWidth() }];
+    moveLine(e);
+  };
+
+  // Like Apple Notes: draw a line, hold still, and it straightens.
+  const watchForHold = (e: At) => {
+    const live = liveRef.current;
+    if (!live || live.isLine || live.stroke.erase) return;
+    if (live.still && Math.hypot(e.clientX - live.still.x, e.clientY - live.still.y) < HOLD_STILL_PX) return;
+    window.clearTimeout(live.still?.timer);
+    const at: At = { clientX: e.clientX, clientY: e.clientY, pointerType: e.pointerType };
+    const timer = window.setTimeout(() => {
+      const { points } = live.stroke;
+      const [a, b] = [points[0], points[points.length - 1]];
+      if (liveRef.current !== live || !a || Math.hypot(b.x - a.x, b.y - a.y) * viewRef.current.scale < HOLD_MIN_PX || !isAlmostStraight(points)) return;
+      redraw();
+      startLine(a, at);
+    }, HOLD_MS);
+    live.still = { x: e.clientX, y: e.clientY, timer };
   };
 
   const addPoint = (e: { clientX: number; clientY: number; pressure: number; pointerType: string }) => {
     const live = liveRef.current;
     const ctx = inkRef.current?.getContext("2d");
-    const photo = photoRef.current;
-    const box = boxRef.current?.getBoundingClientRect();
-    if (!live || !ctx || !photo || !box) return;
-    const v = viewRef.current;
-    const base = (SIZES[size].px * Math.max(photo.width, photo.height)) / 1600;
-    const press = e.pointerType === "pen" && e.pressure > 0 ? 0.6 + e.pressure * 0.8 : 1;
+    if (!live || !ctx) return;
     const { points, erase } = live.stroke;
-    const next = { x: (e.clientX - box.left - v.x) / v.scale, y: (e.clientY - box.top - v.y) / v.scale, w: erase ? base * 4 : base * press };
+    const base = inkWidth();
+    const press = e.pointerType === "pen" && e.pressure > 0 ? 0.6 + e.pressure * 0.8 : 1;
+    const before = points[points.length - 1]?.w;
+    // Pressure jumps around, which shows as lumps in a fine line.
+    const w = erase ? base * 4 : before ? before * 0.7 + base * press * 0.3 : base * press;
+    const next = { ...toPhoto(e), w };
     const last = points[points.length - 1];
     if (last && Math.hypot(next.x - last.x, next.y - last.y) < 0.5) return;
     points.push(next);
@@ -252,12 +393,16 @@ export default function PhotoDraw({
       // the pointer already lifted
     }
     setConfirmClose(false);
-    liveRef.current = { id: e.pointerId, stroke: { color, erase: erasing, points: [] } };
+    liveRef.current = { id: e.pointerId, isLine: false, stroke: { color, erase: tool === "erase", points: [] } };
+    if (tool === "line") return startLine(toPhoto(e), e);
     addPoint(e);
+    watchForHold(e);
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
     if (liveRef.current?.id === e.pointerId) {
+      if (liveRef.current.isLine) return moveLine(e);
+      watchForHold(e);
       const parts = e.nativeEvent.getCoalescedEvents?.() ?? [];
       (parts.length ? parts : [e.nativeEvent]).forEach(addPoint);
       return;
@@ -284,10 +429,17 @@ export default function PhotoDraw({
     touchesRef.current.delete(e.pointerId);
     const live = liveRef.current;
     if (live?.id !== e.pointerId) return;
+    window.clearTimeout(live.still?.timer);
     liveRef.current = null;
-    if (!live.stroke.points.length) return;
+    const { points } = live.stroke;
+    if (!points.length) return;
     const ctx = inkRef.current?.getContext("2d");
-    if (ctx) drawSegment(ctx, live.stroke, live.stroke.points.length - 1, true);
+    if (live.isLine) {
+      clearLive();
+      // A tap, not a line.
+      if (Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y) * viewRef.current.scale < 6) return;
+      if (ctx) points.forEach((_, i) => drawSegment(ctx, live.stroke, i, i === 1));
+    } else if (ctx) drawSegment(ctx, live.stroke, points.length - 1, true);
     strokesRef.current.push(live.stroke);
     undoneRef.current = [];
     changed();
@@ -336,7 +488,7 @@ export default function PhotoDraw({
       <div className="flex items-center justify-between gap-2 px-3 pb-2 pt-[calc(env(safe-area-inset-top)+10px)]">
         <SecondaryButton onClick={() => (changedRef.current ? setConfirmClose(true) : onClose())}>Close</SecondaryButton>
         <div className="text-center text-[12px] text-[var(--muted)]">
-          {saveFailed ? "Couldn't save the drawing. Try again." : "Two fingers to zoom and move"}
+          {saveFailed ? "Couldn't save the drawing. Try again." : tool === "line" ? "Drag from one end to the other" : "Two fingers to zoom. Hold still to straighten a line."}
         </div>
         <PrimaryButton onClick={() => void save()} disabled={status !== "ready" || saving}>
           {saving ? "Saving…" : "Done"}
@@ -364,7 +516,16 @@ export default function PhotoDraw({
       >
         <div ref={stageRef} className="absolute left-0 top-0" style={{ transformOrigin: "0 0" }}>
           <canvas ref={inkRef} className="absolute left-0 top-0" />
+          <canvas ref={liveCanvasRef} className="pointer-events-none absolute left-0 top-0" />
         </div>
+        <canvas
+          ref={loupeRef}
+          width={LOUPE_PX * 2}
+          height={LOUPE_PX * 2}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-3 rounded-full border-2 border-white"
+          style={{ display: "none", width: LOUPE_PX, height: LOUPE_PX }}
+        />
         {status !== "ready" ? (
           <div className="absolute inset-0 grid place-items-center text-sm text-[var(--muted)]">
             {status === "loading" ? "Opening photo…" : "This photo couldn't be opened."}
@@ -372,39 +533,47 @@ export default function PhotoDraw({
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center justify-center gap-2 px-3 pt-2 pb-[calc(env(safe-area-inset-bottom)+12px)]">
-        {COLORS.map((c) => (
-          <button
-            key={c.value}
-            type="button"
-            aria-label={c.name}
-            aria-pressed={!erasing && color === c.value}
-            className={toolClass(!erasing && color === c.value)}
-            onClick={() => {
-              setColor(c.value);
-              setErasing(false);
-            }}
-          >
-            <span className="h-6 w-6 rounded-full border border-[rgba(255,255,255,.5)]" style={{ background: c.value }} />
+      <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 px-3 pt-2 pb-[calc(env(safe-area-inset-bottom)+12px)]">
+        <div className="flex gap-1.5">
+          {TOOLS.map((t) => (
+            <button key={t.key} type="button" aria-pressed={tool === t.key} className={toolClass(tool === t.key)} onClick={() => setTool(t.key)}>
+              {t.label}
+            </button>
+          ))}
+          <button type="button" className={toolClass(false)} disabled={!counts.done} onClick={undo}>
+            Undo
           </button>
-        ))}
-        {SIZES.map((s, i) => (
-          <button key={s.name} type="button" aria-label={s.name} aria-pressed={size === i} className={toolClass(size === i)} onClick={() => setSize(i)}>
-            <span className="rounded-full bg-white" style={{ width: 5 + i * 6, height: 5 + i * 6 }} />
+          <button type="button" className={toolClass(false)} disabled={!counts.undone} onClick={redo}>
+            Redo
           </button>
-        ))}
-        <button type="button" aria-pressed={erasing} className={toolClass(erasing)} onClick={() => setErasing((v) => !v)}>
-          Eraser
-        </button>
-        <button type="button" className={toolClass(false)} disabled={!counts.done} onClick={undo}>
-          Undo
-        </button>
-        <button type="button" className={toolClass(false)} disabled={!counts.undone} onClick={redo}>
-          Redo
-        </button>
-        <button type="button" className={toolClass(false)} onClick={fitView}>
-          Fit
-        </button>
+          <button type="button" className={toolClass(false)} onClick={fitView}>
+            Fit
+          </button>
+        </div>
+        <div className="flex gap-1.5" role="group" aria-label="Thickness">
+          {SIZES.map((s, i) => (
+            <button key={s.name} type="button" aria-label={s.name} aria-pressed={size === i} className={toolClass(size === i)} onClick={() => setSize(i)}>
+              <span className="rounded-full bg-white" style={{ width: s.dot, height: s.dot }} />
+            </button>
+          ))}
+        </div>
+        <div className="flex max-w-full gap-1.5 overflow-x-auto" role="group" aria-label="Color">
+          {COLORS.map((c) => (
+            <button
+              key={c.value}
+              type="button"
+              aria-label={c.name}
+              aria-pressed={tool !== "erase" && color === c.value}
+              className={toolClass(tool !== "erase" && color === c.value) + " shrink-0"}
+              onClick={() => {
+                setColor(c.value);
+                if (tool === "erase") setTool("pen");
+              }}
+            >
+              <span className="h-6 w-6 rounded-full border border-[rgba(255,255,255,.5)]" style={{ background: c.value }} />
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );
