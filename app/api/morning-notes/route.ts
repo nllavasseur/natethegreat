@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { canSendPush, morningToken, pushNote, sendToPhones, todayInOhio, type Phone } from "@/lib/sendPush";
-import { urgentMessage, urgentTasks, type AlertInputs } from "@/lib/taskAlerts";
+import { dueTasks, taskMessage, type AlertInputs } from "@/lib/taskAlerts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -15,8 +15,8 @@ async function sendTaskAlerts(db: SupabaseClient) {
     const today = todayInOhio();
     const sent = await Promise.all(
       ((data ?? []) as Array<AlertInputs & { phones: Phone[] }>).map(async (office) => {
-        const urgent = urgentTasks(office, today);
-        return urgent.length ? (await sendToPhones(office.phones, () => urgentMessage(urgent, today))).size : 0;
+        const due = dueTasks(office, today);
+        return due.length ? (await sendToPhones(office.phones, () => taskMessage(due, today))).size : 0;
       })
     );
     return sent.reduce((n, x) => n + x, 0);
