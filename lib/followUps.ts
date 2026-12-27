@@ -4,7 +4,7 @@ import { fetchCanonicalQuoteSummaries } from "@/lib/canonicalStore";
 import { customerFirstName } from "@/lib/contractEmail";
 import { fetchQuotesEntries } from "@/lib/draftsStore";
 import { isPastEstimateAppointment } from "@/lib/quotesRange";
-import { isNotSetUp } from "@/lib/staff";
+import { isNotSetUp, readSavedMe } from "@/lib/staff";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
 export const QUIET_DAYS = 7;
@@ -60,6 +60,7 @@ export function useFollowUps(known: any[], leadIds: Set<string>) {
   const [canSave, setCanSave] = React.useState(false);
   const [state, setState] = React.useState<"loading" | "ok" | "failed">("loading");
   const [now, setNow] = React.useState(0);
+  const savingRef = React.useRef(0);
 
   const load = React.useCallback(async () => {
     if (!supabaseConfigured) return setState("failed");
@@ -67,7 +68,8 @@ export function useFollowUps(known: any[], leadIds: Set<string>) {
     const [quotes, entries, marks] = await Promise.all([fetchCanonicalQuoteSummaries(params), fetchQuotesEntries(params), fetchFollowUps()]);
     const ok = (quotes.ok || entries.ok) && marks !== null;
     if (quotes.ok || entries.ok) setLoaded([...quotes.quotes, ...entries.drafts]);
-    if (marks) setDone(new Map(marks === "off" ? [] : marks.map((m) => [m.quote_id, m])));
+    // Not while a tap is still saving: these could be from before it.
+    if (marks && !savingRef.current) setDone(new Map(marks === "off" ? [] : marks.map((m) => [m.quote_id, m])));
     if (marks) setCanSave(marks !== "off");
     setNow(Date.now());
     setState((prev) => (ok ? "ok" : prev === "ok" ? prev : "failed"));
@@ -90,10 +92,28 @@ export function useFollowUps(known: any[], leadIds: Set<string>) {
     const mark = done.get(q.id);
     return Boolean(mark && (!mark.until || Date.parse(mark.until) > now));
   };
+  // Shows right away, and goes back if it couldn't be saved.
   const save = async (id: string, days: number | null) => {
-    const { error } = await supabase.rpc("vf_follow_up", { p_quote: id, p_days: days });
-    if (error) throw error;
-    await load();
+    const before = done.get(id);
+    const set = (mark?: FollowUp) =>
+      setDone((prev) => {
+        const next = new Map(prev);
+        if (mark) next.set(id, mark);
+        else next.delete(id);
+        return next;
+      });
+    const at = Date.now();
+    set(days === 0 ? undefined : { quote_id: id, until: days === null ? null : new Date(at + days * DAY_MS).toISOString(), by_name: readSavedMe()?.name ?? "", at: new Date(at).toISOString() });
+    savingRef.current += 1;
+    try {
+      const { error } = await supabase.rpc("vf_follow_up", { p_quote: id, p_days: days });
+      if (error) throw error;
+    } catch (e) {
+      set(before);
+      throw e;
+    } finally {
+      savingRef.current -= 1;
+    }
   };
   return { waiting: all.filter((q) => !isDone(q)), hidden: all.filter(isDone), done, canSave, state, save };
 }

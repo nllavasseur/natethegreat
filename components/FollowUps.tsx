@@ -3,6 +3,7 @@
 import Link from "next/link";
 import React from "react";
 import { Panel } from "@/components/CrewNotes";
+import { SwipeAway } from "@/components/NoteTrash";
 import { SecondaryButton } from "@/components/ui";
 import { followUpText, GIVE_UP_DAYS, QUIET_DAYS, type useFollowUps, type Waiting } from "@/lib/followUps";
 import { money } from "@/lib/money";
@@ -39,7 +40,7 @@ export default function FollowUps({ list, onClose }: { list: ReturnType<typeof u
   const card = (q: Waiting) => {
     const number = q.phoneNumber.replace(/[^0-9+]/g, "");
     const name = q.customerName || q.phoneNumber;
-    return (
+    const body = (
       <div key={q.id} data-follow-up={q.id} className="rounded-xl border border-[rgba(255,255,255,.18)] bg-[rgba(255,255,255,.06)] p-3">
         <Link href={q.why === "answer" ? `/estimates/contract?draft=${encodeURIComponent(q.id)}` : `/estimates?draft=${encodeURIComponent(q.id)}`} className="block">
           <span className="flex items-baseline justify-between gap-3">
@@ -65,11 +66,13 @@ export default function FollowUps({ list, onClose }: { list: ReturnType<typeof u
         ) : null}
       </div>
     );
+    return canSave ? <SwipeAway key={q.id} onAway={() => void mark(q.id, null)}>{body}</SwipeAway> : body;
   };
 
   return (
     <Panel label="Follow up" onClose={onClose}>
       <div className="text-lg font-black">Follow up</div>
+      {canSave && waiting.length ? <div className="text-[13px]">Swipe away anyone you don&apos;t want to reach back out to.</div> : null}
       {error ? <div role="alert" className="mt-1 text-sm font-extrabold text-[rgb(255,170,170)]">{error}</div> : null}
       <div className="mt-2 grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain">
         {GROUPS.map(({ title, note, has }) => {
