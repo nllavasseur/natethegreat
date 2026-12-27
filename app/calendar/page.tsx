@@ -19,7 +19,7 @@ import { customerFirstName } from "@/lib/contractEmail";
 import { assignJobColors, readLocalJobColors, syncJobColors } from "@/lib/jobColors";
 import { decideTimeOff, fetchTimeOff, isOffOn, isUpcoming, timeOffDates, type TimeOff } from "@/lib/timeOff";
 import { clearCalendarPlace, readCalendarReturn, saveCalendarPlace } from "@/lib/calendarPlace";
-import { openInGoogleMaps, openInMaps } from "@/lib/maps";
+import { openAuditorMap, openInGoogleMaps, openInMaps } from "@/lib/maps";
 import { DAY_GAP_PX, useDaySwipe } from "@/lib/useDaySwipe";
 import { useSwipe } from "@/lib/useSwipe";
 import { keepAligned, pageScroller } from "@/lib/quotesPlace";
@@ -3578,6 +3578,7 @@ export default function CalendarPage() {
                         }
                       },
                       { label: "Navigate", disabled: !address, onSelect: () => openInMaps(address) },
+                      ...(isEstimate ? [{ label: "Auditor map", disabled: !address.trim(), onSelect: () => void openAuditorMap(address.trim()) }] : []),
                       ...(isEstimate
                         ? [
                             { label: "Edit", divider: true, onSelect: () => openEstimateFormForEdit(j) },
