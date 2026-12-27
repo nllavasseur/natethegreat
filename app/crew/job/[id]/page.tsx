@@ -253,15 +253,35 @@ export default function CrewJobPage() {
 
       {job.segments.length ? (
         <Section title="Fence">
-          <div className="grid gap-1.5 text-sm">
-            {job.segments.map((s, i) => (
-              <div key={i} className="flex justify-between gap-3">
-                <span className="font-extrabold">{s.label || `Section ${i + 1}`}</span>
-                <span className="text-right">{[`${feet(s.length)} ft`, s.removed ? "" : gateText(s), s.removed ? "Tear-out only" : s.tearOut ? "Tear out old fence" : ""].filter(Boolean).join(" · ")}</span>
-              </div>
-            ))}
-            {tearOut ? <div className="mt-1 border-t border-[rgba(255,255,255,.2)] pt-2 font-extrabold">Tear-out: {tearOut} ft</div> : null}
-          </div>
+          <table className="w-full text-sm tabular-nums">
+            <thead>
+              <tr className="text-[12px] text-[rgba(255,255,255,.8)]">
+                <th scope="col" className="pb-1 text-left font-semibold">Section</th>
+                <th scope="col" className="px-2 pb-1 text-right font-semibold">LF</th>
+                <th scope="col" className="px-2 pb-1 text-left font-semibold">Gate</th>
+                <th scope="col" className="pb-1 text-right font-semibold">Removal</th>
+              </tr>
+            </thead>
+            <tbody>
+              {job.segments.map((s, i) => (
+                <tr key={i} className="border-t border-[rgba(255,255,255,.14)] align-top">
+                  <th scope="row" className="break-words py-2 text-left font-extrabold">{s.label || i + 1}</th>
+                  {/* Nothing goes back up where it's only a removal. */}
+                  <td className="whitespace-nowrap px-2 py-2 text-right">{s.removed ? "–" : feet(s.length)}</td>
+                  <td className="px-2 py-2 text-left">{(!s.removed && gateText(s).replace(" gate", "")) || "–"}</td>
+                  <td className="whitespace-nowrap py-2 text-right">{s.tearOut ? `${feet(s.length)} ft` : "–"}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-[rgba(255,255,255,.35)] font-extrabold">
+                <th scope="row" className="pt-2 text-left">Total</th>
+                <td className="whitespace-nowrap px-2 pt-2 text-right">{lf}</td>
+                <td className="px-2 pt-2 text-left">{fence.filter((s) => s.gate !== "none").length || "–"}</td>
+                <td className="whitespace-nowrap pt-2 text-right">{tearOut ? `${tearOut} ft` : "–"}</td>
+              </tr>
+            </tfoot>
+          </table>
         </Section>
       ) : null}
 
