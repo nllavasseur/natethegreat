@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import React from "react";
+import TabBadge from "@/components/TabBadge";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { upsertCanonicalQuote } from "@/lib/canonicalStore";
 import { customerFirstName } from "@/lib/contractEmail";
@@ -44,10 +45,7 @@ export function useNewLeads() {
 
 // On the Quotes tab, so a lead is noticed from any page.
 export function LeadBadge() {
-  const { length } = useNewLeads();
-  return length ? (
-    <span role="status" aria-label={`${length} new lead${length === 1 ? "" : "s"}`} className="absolute -right-3 -top-2 grid h-5 min-w-5 place-items-center rounded-full bg-[rgb(230,50,50)] px-1 text-[11px] font-black leading-none text-white">{length}</span>
-  ) : null;
+  return <TabBadge count={useNewLeads().length} label="new lead" />;
 }
 
 function LeadDetails({ lead }: { lead: Lead }) {

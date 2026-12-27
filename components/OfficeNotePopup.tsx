@@ -9,7 +9,7 @@ const CHECK_MS = 20_000;
 
 // Notes for the office pop up on whichever page is open, but not on top of
 // something you're in the middle of.
-export default function OfficeNotePopup() {
+export default function OfficeNotePopup({ onCount }: { onCount: (unread: number) => void }) {
   const [unread, setUnread] = React.useState<CrewNote[]>([]);
   const [free, setFree] = React.useState(true);
 
@@ -21,11 +21,13 @@ export default function OfficeNotePopup() {
       await sendReads();
       const res = await fetchCrewNotes();
       if (stopped || !res) return;
-      setUnread(unreadNotes(res.notes, res.reads, me).reverse());
+      const list = unreadNotes(res.notes, res.reads, me).reverse();
+      setUnread(list);
+      onCount(list.length);
     };
     const onLoad = () => void load();
     const onPush = (e: MessageEvent) => e.data === "vf-new-note" && onLoad();
-    const first = window.setTimeout(onLoad, 1500);
+    const first = window.setTimeout(onLoad, 300);
     const poll = window.setInterval(onLoad, CHECK_MS);
     window.addEventListener(NOTES_CHANGED, onLoad);
     document.addEventListener("visibilitychange", onLoad);
@@ -38,7 +40,7 @@ export default function OfficeNotePopup() {
       document.removeEventListener("visibilitychange", onLoad);
       navigator.serviceWorker?.removeEventListener("message", onPush);
     };
-  }, []);
+  }, [onCount]);
 
   React.useEffect(() => {
     if (!unread.length) return;
@@ -62,6 +64,7 @@ export default function OfficeNotePopup() {
       onRead={() => {
         markRead(note.id);
         setUnread((prev) => prev.slice(1));
+        onCount(unread.length - 1);
         void sendReads().then(notesChanged);
       }}
     />

@@ -8,6 +8,7 @@ import React from "react";
 import { IconCalendar, IconDoc, IconPortfolio, IconQuote } from "./icons";
 import { LeadBadge } from "./Leads";
 import OfficeNotePopup from "./OfficeNotePopup";
+import TabBadge from "./TabBadge";
 import PhotoHost from "./PhotoHost";
 import TopBar from "./TopBar";
 import { PAGE_TABS, swipeNav } from "@/lib/pageTabs";
@@ -197,6 +198,7 @@ function OfficeShell({ children }: { children: React.ReactNode }) {
     };
   }, [hasLocalAuthToken, router, sessionChecked]);
 
+  const [unreadNotes, setUnreadNotes] = React.useState(0);
   React.useEffect(() => startRestartLog(), []);
 
   const headerRef = React.useRef<HTMLDivElement | null>(null);
@@ -392,7 +394,7 @@ function OfficeShell({ children }: { children: React.ReactNode }) {
           className={clsx("sticky top-0 z-[59] isolate w-full max-w-full", !pathname?.startsWith("/quotes/print") && "vf-sharp")}
         >
           <TopBar />
-          <OfficeNotePopup />
+          <OfficeNotePopup onCount={setUnreadNotes} />
           <PhotoHost />
           <nav aria-label="Top navigation">
             <div className="mx-auto max-w-[980px] px-4 pb-3 pt-3">
@@ -445,7 +447,7 @@ function OfficeShell({ children }: { children: React.ReactNode }) {
                     >
                       <span className="relative">
                         <Icon className={clsx("h-5 w-5", isActive ? "text-white" : "text-[rgba(255,255,255,.8)]")} />
-                        {t.href === "/quotes" ? <LeadBadge /> : null}
+                        {t.href === "/quotes" ? <LeadBadge /> : t.href === "/calendar" ? <TabBadge count={unreadNotes} label="unread note" /> : null}
                       </span>
                       <span
                         className={clsx(
