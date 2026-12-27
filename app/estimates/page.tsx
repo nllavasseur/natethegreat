@@ -13524,7 +13524,7 @@ function EstimatesPageInner() {
             >
               <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
                 <SwipeBar page="/estimates" onLeave={leaveBySwipe}>
-                  <div className="mx-auto w-full max-w-[560px] grid grid-cols-[1fr_1.3fr_1fr_46px] gap-2">
+                  <div className="mx-auto w-full max-w-[560px] grid grid-cols-[1fr_1.3fr_1fr_48px] gap-2">
                     <PrimaryButton
                       type="button"
                       data-no-swipe="true"
@@ -13534,7 +13534,7 @@ function EstimatesPageInner() {
                       onClick={save}
                       disabled={saving || savingAsNew}
                       style={{ touchAction: "manipulation" }}
-                      className="w-full px-2 whitespace-nowrap"
+                      className="min-h-12 w-full px-1 text-[14px] whitespace-nowrap"
                     >
                       {saving ? "Saving…" : "Save"}
                     </PrimaryButton>
@@ -13547,7 +13547,7 @@ function EstimatesPageInner() {
                       onClick={saveAsNew}
                       disabled={saving || savingAsNew}
                       style={{ touchAction: "manipulation" }}
-                      className="w-full px-2 whitespace-nowrap"
+                      className="min-h-12 w-full px-1 text-[14px] whitespace-nowrap"
                     >
                       {savingAsNew ? "Saving…" : saveAsNewJustSaved ? "Saved" : "Save as new"}
                     </SecondaryButton>
@@ -13560,7 +13560,7 @@ function EstimatesPageInner() {
                       onClick={resetEstimate}
                       disabled={saving || savingAsNew}
                       style={{ touchAction: "manipulation" }}
-                      className="w-full px-2 whitespace-nowrap"
+                      className="min-h-12 w-full px-1 text-[14px] whitespace-nowrap"
                     >
                       Reset
                     </SecondaryButton>
@@ -13570,7 +13570,7 @@ function EstimatesPageInner() {
                       aria-label="Take pre-install photos"
                       onClick={openCamera}
                       style={{ touchAction: "manipulation", paddingInline: 0 }}
-                      className="grid w-full place-items-center"
+                      className="grid min-h-12 w-full place-items-center"
                     >
                       <IconCamera className="h-5 w-5" />
                     </SecondaryButton>
