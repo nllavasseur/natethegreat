@@ -1,7 +1,9 @@
 import { DEFAULT_ADP, type AdpSettings } from "@/lib/adpExport";
-import { isNotSetUp } from "@/lib/staff";
+import { jobHours, type JobHours } from "@/lib/jobCost";
+import { fetchStaff, isNotSetUp } from "@/lib/staff";
 import { supabase } from "@/lib/supabaseClient";
-import type { TimeEntry, TimeKind, TimeSettings } from "@/lib/timeMath";
+import { fetchTimeSettings, TIME_COLUMNS } from "@/lib/timeClock";
+import { dayOf, shiftDay, weekOf, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
 
 // For the office. The database refuses all of these to anyone else.
 export type TimeEdit = { id: string; entry_id: string; reason: string; edited_by_name: string; created_at: string };
@@ -57,11 +59,38 @@ export async function fetchAdp(firstDay: string): Promise<{ adp: AdpSettings; ma
 export const saveAdp = (a: AdpSettings) => call("vf_set_adp", { p_company_code: a.company_code, p_regular_code: a.regular_code, p_overtime_code: a.overtime_code });
 export const recordExport = (first: string, last: string, entries: number) => call("vf_record_export", { p_first: first, p_last: last, p_entries: entries });
 
-export type JobHours = { user_id: string; name: string; hours: number; cost: number | null; on_now: boolean };
+const PAGE = 1000;
 export async function fetchJobHours(jobId: string): Promise<JobHours[] | null> {
   try {
-    const { data, error } = await supabase.rpc("vf_job_hours", { p_job: jobId });
-    return error ? null : ((data ?? []) as any[]).map((r) => ({ ...r, hours: Number(r.hours), cost: r.cost == null ? null : Number(r.cost) }));
+    const { data: mine, error } = await supabase.from("vf_time_entries").select("user_id,in_at").eq("job_id", jobId).order("in_at");
+    if (error) return null;
+    if (!mine.length) return [];
+    const [settings, pay, staff] = await Promise.all([fetchTimeSettings(), fetchPay(), fetchStaff()]);
+    const first = weekOf(dayOf(mine[0].in_at), settings.week_start);
+    const last = shiftDay(weekOf(dayOf(mine[mine.length - 1].in_at), settings.week_start), 8);
+    const entries: TimeEntry[] = [];
+    for (;;) {
+      const res = await supabase
+        .from("vf_time_entries")
+        .select(TIME_COLUMNS)
+        .in("user_id", [...new Set(mine.map((e) => e.user_id))])
+        .gte("in_at", `${first}T00:00:00Z`)
+        .lt("in_at", `${last}T00:00:00Z`)
+        .order("in_at")
+        .order("id")
+        .range(entries.length, entries.length + PAGE - 1);
+      if (res.error) return null;
+      entries.push(...(res.data as TimeEntry[]));
+      if (res.data.length < PAGE) break;
+    }
+    return jobHours({
+      jobId,
+      entries,
+      wages: new Map(pay.flatMap((p) => (p.hourly_cost == null ? [] : [[p.user_id, p.hourly_cost] as const]))),
+      hourly: new Set(staff.filter((s) => s.role === "crew").map((s) => s.user_id)),
+      settings,
+      now: Date.now()
+    });
   } catch {
     return null;
   }

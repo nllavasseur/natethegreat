@@ -211,7 +211,7 @@ function PayRow({ person, pay, onSaved }: { person: StaffRow; pay?: Pay; onSaved
       <div className="font-extrabold">{person.name}</div>
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
         {person.role === "crew" ? <label className="grid min-w-0 gap-1 text-[12px]">ADP employee ID<Input value={file} onChange={(e) => setFile(e.target.value)} autoComplete="off" /></label> : <div className="self-center text-[12px]">Not in the ADP file</div>}
-        <label className="grid min-w-0 gap-1 text-[12px]">Cost per hour<Input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="$" autoComplete="off" /></label>
+        <label className="grid min-w-0 gap-1 text-[12px]">Hourly wage<Input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="$" autoComplete="off" /></label>
         <PrimaryButton type="submit" className="min-h-10" disabled={!isValid}>Save</PrimaryButton>
       </div>
       {state ? <div role="status" className="text-[12px]">{state}</div> : null}
@@ -476,7 +476,7 @@ export default function TimePage() {
                     <option value="all">All paid</option>
                   </select>
                 </label>
-                <div className="text-[12px]">Overtime is anything over {settings.overtime_after} hours in a workweek. Cost per hour is the wage, plus payroll taxes and insurance if you know them. It&apos;s only for job costs, and your crew never sees it.</div>
+                <div className="text-[12px]">Overtime is anything over {settings.overtime_after} hours in a workweek. The hourly wage is for what each job costs you, with overtime at time and a half. It doesn&apos;t include payroll taxes or insurance, it doesn&apos;t change anyone&apos;s pay, and your crew never sees it.</div>
                 {adp && adp !== "off" ? <AdpRow key={JSON.stringify(adp.adp)} adp={adp.adp} onSaved={() => void load()} /> : null}
                 {pay ? staff.filter((s) => s.active).map((s) => <PayRow key={s.user_id} person={s} pay={pay.find((x) => x.user_id === s.user_id)} onSaved={() => void load()} />) : null}
               </div>

@@ -3,7 +3,8 @@
 import React from "react";
 import { GlassCard, SectionTitle } from "@/components/ui";
 import { money } from "@/lib/money";
-import { fetchJobHours, type JobHours as Row } from "@/lib/officeTime";
+import type { JobHours as Row } from "@/lib/jobCost";
+import { fetchJobHours } from "@/lib/officeTime";
 
 // Actual man-hours beside what was estimated. Hidden until someone has clocked in.
 export default function JobHours({ jobId, laborPrice }: { jobId: string; laborPrice: number }) {
@@ -37,16 +38,16 @@ export default function JobHours({ jobId, laborPrice }: { jobId: string; laborPr
         <div className="grid gap-2 text-sm">
           {rows.map((r) => (
             <div key={r.user_id} className="flex justify-between gap-3">
-              <div className="min-w-0 break-words">{r.name}{r.on_now ? <span className="font-extrabold text-[rgb(150,240,190)]"> · on now</span> : null}</div>
+              <div className="min-w-0 break-words">{r.name}{r.on_now ? <span className="font-extrabold text-[rgb(150,240,190)]"> · on now</span> : null}{r.overtime >= 0.01 ? <span className="block text-[12px]">{r.overtime.toFixed(2)} of it overtime</span> : null}</div>
               <div className="shrink-0 font-extrabold tabular-nums">{r.hours.toFixed(2)} hrs{r.cost == null ? "" : ` · ${money(r.cost)}`}</div>
             </div>
           ))}
           <div className="mt-1 grid gap-2 border-t border-[rgba(255,255,255,.3)] pt-3">
             {line("Man-hours", hours.toFixed(2), "text-base font-black")}
-            {line("Labor cost so far", missing.length === rows.length ? "Not set" : money(cost))}
+            {line("Wages so far", missing.length === rows.length ? "Not set" : money(cost))}
             {line("Labor in the estimate", money(laborPrice))}
           </div>
-          {missing.length ? <div className="text-[12px] text-[rgb(255,214,10)]">Not counting {missing.join(" and ")}. Set the hourly cost on the Time page.</div> : null}
+          {missing.length ? <div className="text-[12px] text-[rgb(255,214,10)]">Not counting {missing.join(" and ")}. Set the hourly wage on the Time page.</div> : null}
         </div>
       </GlassCard>
     </>
