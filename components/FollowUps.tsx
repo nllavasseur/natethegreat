@@ -1,0 +1,108 @@
+"use client";
+
+import Link from "next/link";
+import React from "react";
+import { Panel } from "@/components/CrewNotes";
+import { SecondaryButton } from "@/components/ui";
+import { followUpText, GIVE_UP_DAYS, QUIET_DAYS, type useFollowUps, type Waiting } from "@/lib/followUps";
+import { money } from "@/lib/money";
+import { readSavedMe } from "@/lib/staff";
+
+const GROUPS = [
+  { title: "Waiting on an answer", note: `Pending, with no changes in ${QUIET_DAYS} days`, has: (q: Waiting) => q.why === "answer" },
+  { title: "Estimates to schedule or finish", note: "No appointment coming up", has: (q: Waiting) => q.why !== "answer" }
+];
+const BUTTON = "grid min-h-11 place-items-center rounded-xl border text-sm font-extrabold ";
+const LINK = "min-h-11 underline underline-offset-2 disabled:opacity-50";
+const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const ago = (days: number) => (days < 1 ? "today" : days === 1 ? "yesterday" : `${days} days ago`);
+
+export default function FollowUps({ list, onClose }: { list: ReturnType<typeof useFollowUps>; onClose: () => void }) {
+  const { waiting, hidden, done, canSave, state, save } = list;
+  const [busy, setBusy] = React.useState("");
+  const [error, setError] = React.useState("");
+  // Whoever was just called or texted, to ask how it went.
+  const [reached, setReached] = React.useState("");
+  const [showHidden, setShowHidden] = React.useState(false);
+  const mark = async (id: string, days: number | null) => {
+    setBusy(id);
+    setError("");
+    try {
+      await save(id, days);
+      setReached("");
+    } catch {
+      setError("That didn't save. Check your signal and try again.");
+    }
+    setBusy("");
+  };
+
+  const card = (q: Waiting) => {
+    const number = q.phoneNumber.replace(/[^0-9+]/g, "");
+    const name = q.customerName || q.phoneNumber;
+    return (
+      <div key={q.id} data-follow-up={q.id} className="rounded-xl border border-[rgba(255,255,255,.18)] bg-[rgba(255,255,255,.06)] p-3">
+        <Link href={q.why === "answer" ? `/estimates/contract?draft=${encodeURIComponent(q.id)}` : `/estimates?draft=${encodeURIComponent(q.id)}`} className="block">
+          <span className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 break-words text-[15px] font-extrabold underline underline-offset-2">{name}</span>
+            <span className="shrink-0 text-sm font-extrabold">{q.total ? money(q.total) : ""}</span>
+          </span>
+          <span className="mt-0.5 block break-words text-[13px]">
+            {q.why === "quote" ? `Appointment was ${day(q.scheduledAt)}, still an estimate` : q.why === "book" ? `Not scheduled. Last changed ${ago(q.days)}` : `Last changed ${ago(q.days)}`}
+          </span>
+          {q.projectAddress ? <span className="block break-words text-[12px] text-[var(--muted)]">{q.projectAddress}</span> : null}
+        </Link>
+        {number ? (
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <a href={`tel:${number}`} onClick={() => setReached(q.id)} className={BUTTON + "border-[rgba(255,255,255,.2)] bg-[rgba(255,255,255,.1)]"}>Call</a>
+            <a href={`sms:${number}?&body=${encodeURIComponent(followUpText(q, readSavedMe()?.name ?? ""))}`} onClick={() => setReached(q.id)} className={BUTTON + "border-[rgba(31,200,120,.5)] bg-[rgb(31,77,58)]"}>Text</a>
+          </div>
+        ) : <div className="mt-2 text-[13px] font-extrabold text-[rgb(255,214,10)]">No phone number</div>}
+        {canSave ? (
+          <div className={"mt-2 flex items-center justify-between gap-3 text-[13px] font-extrabold " + (reached === q.id ? "rounded-xl bg-[rgba(255,214,10,.16)] px-3" : "")}>
+            <button type="button" disabled={busy === q.id} onClick={() => void mark(q.id, QUIET_DAYS)} className={LINK}>{busy === q.id ? "Saving…" : reached === q.id ? `Reached out? Hide ${QUIET_DAYS} days` : `Hide for ${QUIET_DAYS} days`}</button>
+            <button type="button" disabled={busy === q.id} onClick={() => void mark(q.id, null)} className={LINK}>Stop reminding</button>
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
+  return (
+    <Panel label="Follow up" onClose={onClose}>
+      <div className="text-lg font-black">Follow up</div>
+      {error ? <div role="alert" className="mt-1 text-sm font-extrabold text-[rgb(255,170,170)]">{error}</div> : null}
+      <div className="mt-2 grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain">
+        {GROUPS.map(({ title, note, has }) => {
+          const group = waiting.filter(has);
+          return group.length ? (
+            <React.Fragment key={title}>
+              <div className="pt-1">
+                <div className="text-[15px] font-black">{title} · {group.length}</div>
+                <div className="text-[12px] text-[var(--muted)]">{note}</div>
+              </div>
+              {group.map(card)}
+            </React.Fragment>
+          ) : null;
+        })}
+        {waiting.length ? null : <div className="py-2 text-sm">{state === "loading" ? "Loading…" : state === "failed" ? "Couldn't load this. Check your signal and try again." : "No one to follow up with right now."}</div>}
+        {hidden.length ? (
+          <button type="button" aria-expanded={showHidden} onClick={() => setShowHidden((v) => !v)} className="min-h-11 text-left text-[13px] font-extrabold underline underline-offset-2">{showHidden ? "Close" : "See"} hidden ({hidden.length})</button>
+        ) : null}
+        {showHidden ? hidden.map((q) => {
+          const m = done.get(q.id);
+          return (
+            <div key={q.id} className="flex items-center justify-between gap-3 rounded-xl border border-[rgba(255,255,255,.14)] px-3 py-2">
+              <div className="min-w-0">
+                <div className="break-words text-sm font-extrabold">{q.customerName || q.phoneNumber}</div>
+                <div className="text-[12px] text-[var(--muted)]">{m?.until ? `Back ${day(m.until)}` : "Stopped"}, by {m?.by_name}</div>
+              </div>
+              <SecondaryButton className="min-h-11 shrink-0" disabled={busy === q.id} onClick={() => void mark(q.id, 0)}>Put back</SecondaryButton>
+            </div>
+          );
+        }) : null}
+      </div>
+      <div className="mt-2 text-[12px] text-[var(--muted)]">Quotes with no changes in {GIVE_UP_DAYS} days aren&apos;t listed.</div>
+      <SecondaryButton className="mt-2 min-h-11" onClick={onClose}>Close</SecondaryButton>
+    </Panel>
+  );
+}

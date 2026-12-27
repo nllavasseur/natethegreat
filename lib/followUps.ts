@@ -1,0 +1,99 @@
+import React from "react";
+import { newestQuotes, toQuote, type Quote } from "@/components/QuotePicker";
+import { fetchCanonicalQuoteSummaries } from "@/lib/canonicalStore";
+import { customerFirstName } from "@/lib/contractEmail";
+import { fetchQuotesEntries } from "@/lib/draftsStore";
+import { isPastEstimateAppointment } from "@/lib/quotesRange";
+import { isNotSetUp } from "@/lib/staff";
+import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
+
+export const QUIET_DAYS = 7;
+// Older than this, they've likely gone with someone else.
+export const GIVE_UP_DAYS = 90;
+const DAY_MS = 86_400_000;
+const CHECK_MS = 120_000;
+
+export type FollowUp = { quote_id: string; until: string | null; by_name: string; at: string };
+// answer: sent a quote. book: needs an appointment. quote: been there, no quote yet.
+export type Waiting = Quote & { why: "answer" | "book" | "quote"; days: number };
+
+// Longest wait first.
+export function waitingOn(quotes: Quote[], leadIds: Set<string>, now: number): Waiting[] {
+  return quotes
+    .flatMap((q): Waiting[] => {
+      const days = Math.floor((now - (q.updatedAt || q.createdAt)) / DAY_MS);
+      if (days > GIVE_UP_DAYS || !(q.customerName || q.phoneNumber)) return [];
+      if (q.status === "pending") return days >= QUIET_DAYS ? [{ ...q, why: "answer", days }] : [];
+      // New leads have their own spot at the top of the page.
+      if (q.status !== "estimate" || leadIds.has(q.id)) return [];
+      if (isPastEstimateAppointment(q)) return [{ ...q, why: "quote", days }];
+      return q.scheduledAt ? [] : [{ ...q, why: "book", days }];
+    })
+    .sort((a, b) => b.days - a.days);
+}
+
+export function followUpText(q: Waiting, sender: string) {
+  const first = customerFirstName(q.customerName);
+  const ask = {
+    answer: "I'm checking in on your fence quote. Do you have any questions I can answer?",
+    book: "I'd like to set up a time to come out and look at your fence project. What day and time work best for you?",
+    quote: "I'm following up on your fence estimate. Is there anything else you'd like me to include?"
+  }[q.why];
+  return `Hi${first ? ` ${first}` : ""}, this is ${sender ? `${sender} with ` : ""}Vasseur Fencing. ${ask}`;
+}
+
+// Null: couldn't be read. "off": before scripts/supabase_follow_ups.sql is run.
+async function fetchFollowUps(): Promise<FollowUp[] | "off" | null> {
+  try {
+    const { data, error } = await supabase.from("vf_follow_ups").select("quote_id,until,by_name,at").order("at", { ascending: false }).limit(1000);
+    if (isNotSetUp(error)) return "off";
+    return error ? null : (data as FollowUp[]);
+  } catch {
+    return null;
+  }
+}
+
+// known: quotes the page already has, which are newer right after a change there.
+export function useFollowUps(known: any[], leadIds: Set<string>) {
+  const [loaded, setLoaded] = React.useState<any[]>([]);
+  const [done, setDone] = React.useState<Map<string, FollowUp>>(new Map());
+  const [canSave, setCanSave] = React.useState(false);
+  const [state, setState] = React.useState<"loading" | "ok" | "failed">("loading");
+  const [now, setNow] = React.useState(0);
+
+  const load = React.useCallback(async () => {
+    if (!supabaseConfigured) return setState("failed");
+    const params = { limit: 4000, sinceMs: Date.now() - (GIVE_UP_DAYS + 1) * DAY_MS };
+    const [quotes, entries, marks] = await Promise.all([fetchCanonicalQuoteSummaries(params), fetchQuotesEntries(params), fetchFollowUps()]);
+    const ok = (quotes.ok || entries.ok) && marks !== null;
+    if (quotes.ok || entries.ok) setLoaded([...quotes.quotes, ...entries.drafts]);
+    if (marks) setDone(new Map(marks === "off" ? [] : marks.map((m) => [m.quote_id, m])));
+    if (marks) setCanSave(marks !== "off");
+    setNow(Date.now());
+    setState((prev) => (ok ? "ok" : prev === "ok" ? prev : "failed"));
+  }, []);
+  React.useEffect(() => {
+    const again = () => document.visibilityState === "visible" && void load();
+    // After the page's own quotes, which matter more.
+    const first = window.setTimeout(again, 800);
+    const poll = window.setInterval(again, CHECK_MS);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [load]);
+
+  const all = React.useMemo(() => (state === "ok" ? waitingOn(newestQuotes([known, loaded]).map(toQuote), leadIds, now) : []), [known, leadIds, loaded, now, state]);
+  const isDone = (q: Waiting) => {
+    const mark = done.get(q.id);
+    return Boolean(mark && (!mark.until || Date.parse(mark.until) > now));
+  };
+  const save = async (id: string, days: number | null) => {
+    const { error } = await supabase.rpc("vf_follow_up", { p_quote: id, p_days: days });
+    if (error) throw error;
+    await load();
+  };
+  return { waiting: all.filter((q) => !isDone(q)), hidden: all.filter(isDone), done, canSave, state, save };
+}

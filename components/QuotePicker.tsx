@@ -10,7 +10,7 @@ import { searchItems } from "@/lib/search";
 import { useSwipe } from "@/lib/useSwipe";
 
 export type PickedQuote = { id: string; status: string; customerName: string; estimateTitle: string; projectAddress: string; phoneNumber: string };
-type Quote = PickedQuote & Record<string, any>;
+export type Quote = PickedQuote & Record<string, any>;
 type Tab = { key: string; label: string; has: (q: Quote) => boolean };
 
 const isScheduled = (q: Quote) => Boolean(q.scheduledAt);
@@ -47,7 +47,7 @@ const FIRST_ROWS = 40;
 
 const tsOf = (d: any) => Number(d?.updatedAt ?? d?.createdAt) || 0;
 
-function toQuote(d: any): Quote {
+export function toQuote(d: any): Quote {
   const scheduledAt = String(d.scheduledAt || "").trim();
   return {
     id: String(d.id),
@@ -66,7 +66,7 @@ function toQuote(d: any): Quote {
 }
 
 // The newest copy of each quote, with anything it leaves out taken from an older one.
-function newest(lists: any[][]) {
+export function newestQuotes(lists: any[][]) {
   const byId = new Map<string, any>();
   for (const d of lists.flat()) {
     const id = String(d?.id || "");
@@ -128,7 +128,7 @@ export default function QuotePicker({
 
   const found = React.useMemo(() => {
     const cutoff = rangeCutoffMs(active);
-    const quotes = newest([known, loaded]).filter((d) => isInQuotesRange(d, cutoff)).map(toQuote).sort((a, b) => tsOf(b) - tsOf(a));
+    const quotes = newestQuotes([known, loaded]).filter((d) => isInQuotesRange(d, cutoff)).map(toQuote).sort((a, b) => tsOf(b) - tsOf(a));
     const q = query.trim();
     return searchItems(quotes, q, quoteSearchFields(q));
   }, [active, known, loaded, query]);

@@ -72,7 +72,7 @@ async function fetchContractDraft(id: string) {
 
 // These are served from cache, so history.back() can bring up a copy from before
 // the last deploy. Loading them again gets the current version.
-const CACHED_PAGES = ["/quotes", "/calendar", "/totals", "/portfolio"];
+const CACHED_PAGES = ["/quotes", "/calendar", "/portfolio"];
 
 function goBack() {
   try {

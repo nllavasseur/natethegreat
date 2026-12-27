@@ -4,7 +4,9 @@ import Link from "next/link";
 import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import PullToRefresh from "@/components/PullToRefresh";
+import FollowUps from "@/components/FollowUps";
 import SwipeBar from "@/components/SwipeBar";
+import { useFollowUps } from "@/lib/followUps";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle, Input } from "@/components/ui";
 import { money } from "@/lib/money";
 import { computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
@@ -17,7 +19,7 @@ import {
   upsertCanonicalJob
 } from "@/lib/canonicalStore";
 import { startChangePolling } from "@/lib/changePolling";
-import { NewLeads } from "@/components/Leads";
+import { NewLeads, useNewLeads } from "@/components/Leads";
 import { leadScheduled } from "@/lib/leads";
 import { setStatusFromQuotes } from "@/lib/queuePipeline";
 import { applyClosedJobs, findClosedJobs, saveClosedJobs } from "@/lib/closedJobs";
@@ -1897,6 +1899,20 @@ export default function QuotesPage() {
     };
   }, [cards, searchQuery]);
 
+  const newLeads = useNewLeads();
+  const leadIds = useMemo(() => new Set(newLeads.map((l) => l.draft_id)), [newLeads]);
+  const followUps = useFollowUps(drafts, leadIds);
+  const [followUpOpen, setFollowUpOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  // All in the tap itself, or an iPhone won't bring up the keyboard.
+  const goToSearch = () => {
+    const input = searchRef.current;
+    const scroller = pageScroller();
+    if (!input) return;
+    if (scroller) scroller.scrollTop += input.getBoundingClientRect().top - 90;
+    input.focus({ preventScroll: true });
+    input.select();
+  };
   const swipeTrackRef = useRef<HTMLDivElement | null>(null);
   const tabRowRef = useRef<HTMLDivElement | null>(null);
   // A page starts with its first cards and gets the rest right after, so landing
@@ -2674,6 +2690,7 @@ export default function QuotesPage() {
         <div className="mb-3 grid gap-2">
           <div className="flex items-center gap-2">
             <input
+              ref={searchRef}
               value={searchQuery}
               onChange={(e) => changeSearch(e.target.value)}
               placeholder="Search name, address, phone, style…"
@@ -2771,20 +2788,27 @@ export default function QuotesPage() {
         </div>
       </GlassCard>
 
+      {followUpOpen ? <FollowUps list={followUps} onClose={() => setFollowUpOpen(false)} /> : null}
       {portalReady
         ? createPortal(
             <div className="vf-sharp fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate" aria-label="Quotes actions">
               <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
                 <SwipeBar page="/quotes">
-                  <div className="mx-auto w-full max-w-[560px] flex items-center justify-between gap-3">
-                    <Link href="/estimates" className="shrink-0">
-                      <PrimaryButton>New Quote</PrimaryButton>
-                    </Link>
-
-                    <Link href="/totals" className="shrink-0">
-                      <PrimaryButton>Running Totals</PrimaryButton>
-                    </Link>
-
+                  <div className="mx-auto w-full max-w-[560px] grid grid-cols-2 gap-3">
+                    <button type="button" onClick={goToSearch} className="rounded-2xl border border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.10)] min-h-12 px-3 text-[15px] font-black">
+                      Search
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFollowUpOpen(true)}
+                      className="rounded-2xl border min-h-12 px-3 text-[15px] font-black border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.14)] hover:bg-[rgba(31,200,120,.20)]"
+                      aria-label={followUps.waiting.length ? `Follow up, ${followUps.waiting.length} waiting` : "Follow up"}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <span>Follow up</span>
+                        {followUps.waiting.length ? <span className="rounded-full border border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.18)] px-2 py-[2px] text-[11px] font-black leading-none">{followUps.waiting.length}</span> : null}
+                      </span>
+                    </button>
                   </div>
                 </SwipeBar>
               </div>
