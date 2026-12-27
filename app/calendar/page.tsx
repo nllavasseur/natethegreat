@@ -2137,8 +2137,10 @@ export default function CalendarPage() {
 
   const handleComplete = React.useCallback((id: string) => {
     const sid = String(id);
-    localMutationEpochRef.current = Date.now();
     const fallback = (drafts || []).find((d) => String((d as any).id) === sid);
+    const name = String(fallback?.customerName || fallback?.title || fallback?.projectAddress || "this job");
+    if (!window.confirm(`Mark ${name} complete? It comes off the calendar, and the jobs behind it may move up.`)) return;
+    localMutationEpochRef.current = Date.now();
     // Optimistic UI: hide the job immediately; persistence happens in markDraftComplete.
     setDrafts((prev) =>
       prev.map((d) =>
