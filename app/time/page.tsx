@@ -1,0 +1,335 @@
+"use client";
+
+import Link from "next/link";
+import React from "react";
+import { Panel } from "@/components/CrewNotes";
+import PullToRefresh from "@/components/PullToRefresh";
+import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
+import { approveTime, deleteTime, fetchEdits, fetchJobOptions, fetchOpenEntries, fetchPay, jobSpot, milesBetween, savePay, saveTime, saveTimeSettings, timeError, type JobOption, type Pay, type TimeEdit } from "@/lib/officeTime";
+import { fetchStaff, type StaffRow } from "@/lib/staff";
+import { fetchTime, fetchTimeSettings, TIME_COLUMNS } from "@/lib/timeClock";
+import { byDay, clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, momentOf, msOf, placeName, shiftDay, timeOf, weekOf, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
+
+const FAR_MILES = 0.5;
+const LONG_MS = 14 * 3_600_000;
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const FREQUENCIES = { weekly: "Every week", biweekly: "Every 2 weeks", semimonthly: "Twice a month", monthly: "Once a month" };
+const FIELD = "min-h-11 w-full min-w-0 rounded-xl border px-3 text-[16px] outline-none";
+const PICKER = { WebkitAppearance: "none", appearance: "none" } as const;
+
+type Editing = { entry: TimeEntry | null; userId: string; name: string; day: string };
+
+function EditForm({ editing, jobs, onDone, onClose }: { editing: Editing; jobs: JobOption[]; onDone: () => void; onClose: () => void }) {
+  const e = editing.entry;
+  const [place, setPlace] = React.useState(e ? (e.kind === "job" ? `job:${e.job_id}` : e.kind) : "");
+  const [inDay, setInDay] = React.useState(e ? dayOf(e.in_at) : editing.day);
+  const [inTime, setInTime] = React.useState(e ? timeOf(e.in_at) : "07:00");
+  const [outDay, setOutDay] = React.useState(e?.out_at ? dayOf(e.out_at) : e ? dayOf(e.in_at) : editing.day);
+  const [outTime, setOutTime] = React.useState(e?.out_at ? timeOf(e.out_at) : e ? "" : "15:30");
+  const [reason, setReason] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const options = e?.kind === "job" && !jobs.some((j) => j.id === e.job_id) ? [{ id: e.job_id!, name: e.job_name || "Job", address: "" }, ...jobs] : jobs;
+
+  const run = async (work: () => Promise<unknown>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await work();
+      onDone();
+    } catch (err) {
+      setBusy(false);
+      setError(timeError(err));
+    }
+  };
+  // Times left alone keep their seconds.
+  const moment = (day: string, time: string, was?: string | null) => (was && dayOf(was) === day && timeOf(was) === time ? was : new Date(momentOf(day, time)).toISOString());
+  const save = (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const [kind, ...id] = place.split(":");
+    void run(() => saveTime({ id: e?.id ?? null, userId: editing.userId, kind: kind as TimeKind, jobId: kind === "job" ? id.join(":") : null, in: moment(inDay, inTime, e?.in_at), out: outTime ? moment(outDay, outTime, e?.out_at) : null, reason }));
+  };
+  return (
+    <Panel label={e ? "Fix time" : "Add time"} onClose={() => !busy && onClose()}>
+      <form onSubmit={save} className="grid min-h-0 gap-3 overflow-y-auto overscroll-contain">
+        <div className="text-lg font-black">{e ? "Fix time" : "Add time"} for {editing.name}</div>
+        <label className="grid gap-1 text-[13px] font-extrabold">Working on
+          <select required value={place} onChange={(ev) => setPlace(ev.target.value)} className={FIELD + " bg-[rgb(28,38,32)]"}>
+            <option value="" disabled>Pick one</option>
+            <option value="shop">Shop</option>
+            <option value="drive">Drive</option>
+            {options.map((j) => <option key={j.id} value={`job:${j.id}`}>{j.name}</option>)}
+          </select>
+        </label>
+        {([["In", inDay, setInDay, inTime, setInTime, true], ["Out", outDay, setOutDay, outTime, setOutTime, !e || Boolean(e.out_at)]] as const).map(([label, day, setDay, time, setTime, needed]) => (
+          <div key={label} className="grid grid-cols-2 gap-2">
+            <label className="grid min-w-0 gap-1 text-[13px] font-extrabold">{label} day<input required type="date" value={day} onChange={(ev) => setDay(ev.target.value)} className={FIELD} style={PICKER} /></label>
+            <label className="grid min-w-0 gap-1 text-[13px] font-extrabold">{label} time<input required={needed} type="time" value={time} onChange={(ev) => setTime(ev.target.value)} className={FIELD} style={PICKER} /></label>
+          </div>
+        ))}
+        {e && !e.out_at ? <div className="text-[12px] text-[rgba(255,255,255,.85)]">Leave the out time blank to keep him on the clock.</div> : null}
+        <label className="grid gap-1 text-[13px] font-extrabold">Why<Input required maxLength={300} value={reason} onChange={(ev) => setReason(ev.target.value)} placeholder="Forgot to clock out" /></label>
+        {error ? <div role="alert" className="text-sm font-extrabold text-[rgb(255,170,170)]">{error}</div> : null}
+        <div className="grid grid-cols-2 gap-2">
+          <SecondaryButton type="button" className="min-h-11" disabled={busy} onClick={onClose}>Cancel</SecondaryButton>
+          <PrimaryButton type="submit" className="min-h-11" disabled={busy || !place || !reason.trim()}>{busy ? "Saving…" : "Save"}</PrimaryButton>
+        </div>
+        {e ? <button type="button" disabled={busy || !reason.trim()} onClick={() => window.confirm("Delete this time?") && void run(() => deleteTime(e.id, reason))} className="min-h-11 text-[13px] font-extrabold text-[rgb(255,170,170)] underline underline-offset-2 disabled:opacity-50">Delete it instead</button> : null}
+      </form>
+    </Panel>
+  );
+}
+
+function PayRow({ person, pay, onSaved }: { person: StaffRow; pay?: Pay; onSaved: () => void }) {
+  const [file, setFile] = React.useState(pay?.adp_file_number ?? "");
+  const [cost, setCost] = React.useState(pay?.hourly_cost == null ? "" : String(pay.hourly_cost));
+  const [state, setState] = React.useState("");
+  const amount = cost.trim() ? Number(cost) : null;
+  const isValid = amount === null || (Number.isFinite(amount) && amount >= 0);
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setState("Saving…");
+    try {
+      await savePay(person.user_id, file, amount);
+      setState("Saved");
+      onSaved();
+    } catch (err) {
+      setState(timeError(err));
+    }
+  };
+  return (
+    <form onSubmit={(e) => void save(e)} className="grid gap-2 border-t border-[rgba(255,255,255,.2)] pt-3">
+      <div className="font-extrabold">{person.name}</div>
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
+        <label className="grid min-w-0 gap-1 text-[12px]">ADP file number<Input value={file} onChange={(e) => setFile(e.target.value)} autoComplete="off" /></label>
+        <label className="grid min-w-0 gap-1 text-[12px]">Cost per hour<Input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="$" autoComplete="off" /></label>
+        <PrimaryButton type="submit" className="min-h-10" disabled={!isValid}>Save</PrimaryButton>
+      </div>
+      {state ? <div role="status" className="text-[12px]">{state}</div> : null}
+    </form>
+  );
+}
+
+export default function TimePage() {
+  const [settings, setSettings] = React.useState<TimeSettings>(DEFAULT_SETTINGS);
+  const [back, setBack] = React.useState(0);
+  const [now, setNow] = React.useState(0);
+  const [entries, setEntries] = React.useState<TimeEntry[] | "off" | null>(null);
+  const [open, setOpen] = React.useState<TimeEntry[]>([]);
+  const [edits, setEdits] = React.useState<TimeEdit[]>([]);
+  const [staff, setStaff] = React.useState<StaffRow[]>([]);
+  const [pay, setPay] = React.useState<Pay[] | null>(null);
+  const [jobs, setJobs] = React.useState<JobOption[]>([]);
+  const [far, setFar] = React.useState<Record<string, string>>({});
+  const [failed, setFailed] = React.useState(false);
+  const [editing, setEditing] = React.useState<Editing | null>(null);
+  const [message, setMessage] = React.useState("");
+  const [busy, setBusy] = React.useState("");
+
+  const load = React.useCallback(async () => {
+    const rules = await fetchTimeSettings();
+    const first = shiftDay(weekOf(dayOf(Date.now()), rules.week_start), -7 * back);
+    try {
+      // A day either side, since the days are Ohio's and the filter is UTC.
+      const [list, opened, people, paid, options] = await Promise.all([fetchTime(shiftDay(first, -1), shiftDay(first, 9)), fetchOpenEntries(TIME_COLUMNS), fetchStaff(), fetchPay(), fetchJobOptions()]);
+      setNow(Date.now());
+      setSettings(rules);
+      setFailed(!list);
+      if (!list) return;
+      setEntries(list);
+      setOpen(opened);
+      setStaff(people);
+      setPay(paid);
+      setJobs(options);
+      if (list !== "off") setEdits(await fetchEdits(list.map((e) => e.id)));
+    } catch {
+      setFailed(true);
+    }
+  }, [back]);
+  React.useEffect(() => {
+    const again = () => document.visibilityState === "visible" && void load();
+    const first = window.setTimeout(again, 0);
+    const poll = window.setInterval(again, 30_000);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [load]);
+
+  const firstDay = shiftDay(weekOf(dayOf(now || 0), settings.week_start), -7 * back);
+  const days = [...Array(7).keys()].map((i) => shiftDay(firstDay, i));
+  const all = React.useMemo(() => (Array.isArray(entries) ? entries : []), [entries]);
+
+  // Only a flag. A phone's location can be off, so it never blocks anyone.
+  React.useEffect(() => {
+    let stopped = false;
+    void (async () => {
+      for (const e of [...all, ...open]) {
+        const address = jobs.find((j) => j.id === e.job_id)?.address;
+        if (e.kind !== "job" || !address || (e.in_lat == null && e.out_lat == null)) continue;
+        const spot = await jobSpot(address);
+        if (stopped) return;
+        if (!spot) continue;
+        const notes = ([["In", e.in_lat, e.in_lng, e.in_accuracy], ["Out", e.out_lat, e.out_lng, e.out_accuracy]] as const).flatMap(([label, lat, lng, accuracy]) => {
+          if (lat == null || lng == null) return [];
+          const miles = milesBetween(spot, { lat, lng }) - (accuracy ?? 0) / 1609;
+          return miles > FAR_MILES ? [`${label} ${miles.toFixed(1)} mi from the job`] : [];
+        });
+        setFar((prev) => (prev[e.id] === notes.join(" · ") ? prev : { ...prev, [e.id]: notes.join(" · ") }));
+      }
+    })();
+    return () => {
+      stopped = true;
+    };
+  }, [all, jobs, open]);
+
+  const crew = staff.filter((s) => s.role === "crew");
+  const people = [
+    ...crew.filter((s) => s.active || all.some((e) => e.user_id === s.user_id)),
+    ...[...new Map(all.filter((e) => !crew.some((s) => s.user_id === e.user_id)).map((e) => [e.user_id, e])).values()].map((e): StaffRow => ({ user_id: e.user_id, name: e.name, email: "", role: "crew", active: false }))
+  ];
+  const approve = async (list: TimeEntry[], yes: boolean, name: string) => {
+    setBusy(list[0]?.user_id ?? "");
+    setMessage("");
+    try {
+      const n = await approveTime(list, yes);
+      if (n < list.length) setMessage(`Some of ${name}'s time changed just now, so it wasn't ${yes ? "approved" : "changed"}. Look it over and try again.`);
+    } catch (err) {
+      setMessage(timeError(err));
+    }
+    await load();
+    setBusy("");
+  };
+  const flags = (e: TimeEntry) =>
+    [
+      !e.out_at && now - Date.parse(e.in_at) > LONG_MS ? "May have forgotten to clock out" : "",
+      far[e.id],
+      e.in_late || e.out_late ? "Sent late, no signal" : "",
+      e.kind === "job" && e.in_lat == null && !edits.some((x) => x.entry_id === e.id) ? "No location" : ""
+    ].filter(Boolean);
+
+  return (
+    <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+40px)]">
+      <PullToRefresh onRefresh={load} />
+      <div className="flex items-center justify-between gap-3">
+        <div className="text-xl font-black tracking-tight">Time</div>
+        <Link href="/team"><SecondaryButton>Back to crew</SecondaryButton></Link>
+      </div>
+      {entries === "off" ? <GlassCard className="p-4 text-sm">The time clock isn&apos;t set up in Supabase yet.</GlassCard> : null}
+      {failed ? <div role="alert" className="text-sm font-extrabold">Couldn&apos;t load the hours. Check your signal and try again.</div> : null}
+      {message ? <div role="alert" className="text-sm font-extrabold">{message}</div> : null}
+
+      {Array.isArray(entries) ? (
+        <>
+          <GlassCard className="p-4">
+            <div className="text-base font-black">On the clock now</div>
+            {open.map((e) => (
+              <div key={e.id} className="mt-2 flex items-start justify-between gap-3 text-sm">
+                <div className="min-w-0">
+                  <div className="break-words font-extrabold">{e.name}: {placeName(e)}</div>
+                  <div className="text-[13px]">Since {dayOf(e.in_at) === dayOf(now) ? "" : `${dayName(dayOf(e.in_at))}, `}{clockTime(e.in_at)}</div>
+                  {flags(e).length ? <div className="text-[12px] font-extrabold text-[rgb(255,214,10)]">{flags(e).join(" · ")}</div> : null}
+                </div>
+                <div className="shrink-0 text-right">
+                  <div className="font-black tabular-nums">{duration(msOf(e, now))}</div>
+                  <button type="button" className="min-h-9 text-[12px] font-extrabold underline underline-offset-2" onClick={() => setEditing({ entry: e, userId: e.user_id, name: e.name, day: dayOf(now) })}>Fix</button>
+                </div>
+              </div>
+            ))}
+            {open.length ? null : <div className="mt-1 text-sm">No one.</div>}
+          </GlassCard>
+
+          <div className="flex items-center justify-between gap-2">
+            <SecondaryButton aria-label="Week before" className="min-h-11" onClick={() => setBack((n) => n + 1)}>‹</SecondaryButton>
+            <div className="text-base font-black">{back ? `${dayName(days[0])} – ${dayName(days[6])}` : "This week"}</div>
+            <SecondaryButton aria-label="Week after" className="min-h-11" disabled={!back} onClick={() => setBack((n) => n - 1)}>›</SecondaryButton>
+          </div>
+
+          {people.map((p) => {
+            const his = all.filter((e) => e.user_id === p.user_id);
+            const shown = his.filter((e) => days.includes(dayOf(e.in_at)));
+            const worked = byDay(his, now);
+            const total = days.reduce((n, d) => n + (worked.get(d) ?? 0), 0);
+            const over = Math.max(0, total - settings.overtime_after * 3_600_000);
+            const waiting = shown.filter((e) => e.out_at && !e.approved_at);
+            const approved = shown.filter((e) => e.approved_at);
+            return (
+              <GlassCard key={p.user_id} className="p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 break-words text-lg font-black">{p.name}</div>
+                  <div className="shrink-0 text-right">
+                    <div className="text-lg font-black tabular-nums">{duration(total)}</div>
+                    {over ? <div className="text-[13px] font-extrabold text-[rgb(255,214,10)]">{duration(over)} overtime</div> : null}
+                  </div>
+                </div>
+                {shown.map((e, i) => (
+                  <div key={e.id} className={"mt-2 " + (i && dayOf(shown[i - 1].in_at) === dayOf(e.in_at) ? "" : "border-t border-[rgba(255,255,255,.2)] pt-2")}>
+                    {i && dayOf(shown[i - 1].in_at) === dayOf(e.in_at) ? null : (
+                      <div className="flex justify-between gap-3 text-[13px] font-extrabold"><span>{dayName(dayOf(e.in_at))}</span><span className="tabular-nums">{duration(worked.get(dayOf(e.in_at)) ?? 0)}</span></div>
+                    )}
+                    <button type="button" onClick={() => setEditing({ entry: e, userId: e.user_id, name: p.name, day: dayOf(e.in_at) })} className="flex min-h-11 w-full items-center justify-between gap-3 text-left text-sm">
+                      <span className="min-w-0">
+                        <span className="block break-words font-extrabold underline underline-offset-2">{placeName(e)}</span>
+                        <span className="block text-[13px]">{clockTime(e.in_at)} – {e.out_at ? clockTime(e.out_at) : "now"}</span>
+                        {flags(e).length ? <span className="block text-[12px] font-extrabold text-[rgb(255,214,10)]">{flags(e).join(" · ")}</span> : null}
+                        {edits.filter((x) => x.entry_id === e.id).map((x) => <span key={x.id} className="block text-[12px] text-[rgba(255,255,255,.85)]">{x.edited_by_name} fixed it: {x.reason}</span>)}
+                      </span>
+                      <span className="shrink-0 text-right tabular-nums">{duration(msOf(e, now))}{e.approved_at ? <span className="block text-[12px] text-[rgb(150,240,190)]">✓ Approved</span> : null}</span>
+                    </button>
+                  </div>
+                ))}
+                {shown.length ? null : <div className="mt-1 text-sm">No hours this week.</div>}
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <SecondaryButton className="min-h-11" disabled={!p.active} onClick={() => setEditing({ entry: null, userId: p.user_id, name: p.name, day: days.includes(dayOf(now)) ? dayOf(now) : days[0] })}>Add time</SecondaryButton>
+                  {waiting.length ? (
+                    <PrimaryButton className="min-h-11" disabled={Boolean(busy)} onClick={() => void approve(waiting, true, p.name)}>{busy === p.user_id ? "Saving…" : `Approve ${duration(waiting.reduce((n, e) => n + msOf(e, now), 0))}`}</PrimaryButton>
+                  ) : approved.length ? (
+                    <SecondaryButton className="min-h-11" disabled={Boolean(busy)} onClick={() => window.confirm(`Take back approval of ${p.name}'s week?`) && void approve(approved, false, p.name)}>✓ Approved</SecondaryButton>
+                  ) : null}
+                </div>
+              </GlassCard>
+            );
+          })}
+          {people.length ? null : <div className="text-sm">No one on your crew list yet.</div>}
+
+          <GlassCard className="p-4">
+            <details>
+              <summary className="cursor-pointer text-base font-black">Payroll setup</summary>
+              <div className="mt-3 grid gap-3 text-sm">
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="grid min-w-0 gap-1 text-[12px]">You pay
+                    <select value={settings.pay_frequency} onChange={(e) => void saveTimeSettings({ ...settings, pay_frequency: e.target.value as TimeSettings["pay_frequency"] }).then(load, (err) => setMessage(timeError(err)))} className={FIELD + " bg-[rgb(28,38,32)]"}>
+                      {Object.entries(FREQUENCIES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                    </select>
+                  </label>
+                  <label className="grid min-w-0 gap-1 text-[12px]">Workweek starts
+                    <select value={settings.week_start} onChange={(e) => void saveTimeSettings({ ...settings, week_start: Number(e.target.value) }).then(load, (err) => setMessage(timeError(err)))} className={FIELD + " bg-[rgb(28,38,32)]"}>
+                      {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <div className="text-[12px]">Overtime is anything over {settings.overtime_after} hours in a workweek. Cost per hour is his wage plus payroll taxes and insurance. It&apos;s only for job costs, and your crew never sees it.</div>
+                {pay ? crew.filter((s) => s.active).map((s) => <PayRow key={s.user_id} person={s} pay={pay.find((x) => x.user_id === s.user_id)} onSaved={() => void load()} />) : null}
+              </div>
+            </details>
+          </GlassCard>
+        </>
+      ) : null}
+
+      {editing ? (
+        <EditForm
+          key={editing.entry?.id ?? "new"}
+          editing={editing}
+          jobs={jobs}
+          onClose={() => setEditing(null)}
+          onDone={() => {
+            setEditing(null);
+            void load();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

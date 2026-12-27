@@ -113,12 +113,12 @@ async function sendAll(userId: string) {
   return refused;
 }
 
-const COLUMNS = "id,user_id,name,kind,job_id,job_name,in_at,out_at,in_lat,in_lng,in_accuracy,out_lat,out_lng,out_accuracy,in_late,out_late,approved_at,approved_by_name";
+export const TIME_COLUMNS = "id,user_id,name,kind,job_id,job_name,in_at,out_at,in_lat,in_lng,in_accuracy,out_lat,out_lng,out_accuracy,in_late,out_late,approved_at,approved_by_name";
 
 // The database only gives an employee their own. "off": the clock isn't set up.
-export async function fetchTime(sinceDay: string): Promise<TimeEntry[] | "off" | null> {
+export async function fetchTime(sinceDay: string, beforeDay = "9999-01-01"): Promise<TimeEntry[] | "off" | null> {
   try {
-    const { data, error } = await supabase.from("vf_time_entries").select(COLUMNS).gte("in_at", `${sinceDay}T00:00:00Z`).order("in_at").limit(1000);
+    const { data, error } = await supabase.from("vf_time_entries").select(TIME_COLUMNS).gte("in_at", `${sinceDay}T00:00:00Z`).lt("in_at", `${beforeDay}T00:00:00Z`).order("in_at").limit(1000);
     if (error) return isNotSetUp(error) ? "off" : null;
     return (data as TimeEntry[]).sort((a, b) => a.in_at.localeCompare(b.in_at));
   } catch {

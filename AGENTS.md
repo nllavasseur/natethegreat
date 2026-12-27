@@ -24,6 +24,14 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
   `supabase_crew.sql`, then `supabase_crew_check.sql`; only then does an employee get a login.
 - Still to do: make the `draft-photos` bucket private (signed links when showing photos, both phones updated, then switch).
 
+## Time clock
+- Crew clock in from `/crew`; the office fixes and approves on `/time`. `scripts/supabase_time.sql` holds the rules and
+  turns it on: the crew's clock stays hidden until it has been run. `scripts/supabase_clock_timer.sql` is the 7 PM reminder.
+- Taps are saved on the phone first and sent with their own time. Crew never see pay, prices or labor cost.
+- Days and weeks are Ohio's, through `lib/timeMath.ts`. Location is only saved at clock in and out, and is only a flag.
+- Next: a file for ADP RUN's Time Sheet Import. It needs the headings from Nate's own RUN template. RUN has no API for
+  private apps. QuickBooks comes after, with its own plan.
+
 ## Pending: turn on the photo dimension reader
 Nate asked to be walked through this later. The code shipped in `c52365b`
 (`app/api/photo-dimensions/route.ts`); it only needs a key. Remove this section once it works.

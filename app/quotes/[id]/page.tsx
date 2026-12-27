@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import React from "react";
 import { createPortal } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
+import JobHours from "@/components/JobHours";
 import { LeadInfo } from "@/components/Leads";
 import SwipeBar from "@/components/SwipeBar";
 import ContractThumbnail from "@/components/ContractThumbnail";
@@ -600,6 +601,7 @@ export default function QuoteDetailPage() {
         ) : null}
       </GlassCard>
 
+      <JobHours jobId={id} laborPrice={Number(laborBaseTotalForView) || 0} />
       <SectionTitle title="Totals" />
       <GlassCard className="p-4">
         <div className="grid gap-2 text-sm">

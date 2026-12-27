@@ -44,3 +44,34 @@ export function duration(ms: number) {
 }
 export const clockTime = (at: string | number) => new Date(at).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
 export const dayName = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+
+const CLOCK = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+export function timeOf(at: string | number) {
+  const p = Object.fromEntries(CLOCK.formatToParts(new Date(at)).map((x) => [x.type, x.value]));
+  return `${p.hour}:${p.minute}`;
+}
+// The moment a company day and time happened, through daylight saving.
+export function momentOf(day: string, time: string) {
+  const want = Date.parse(`${day}T${time}:00Z`);
+  let at = want;
+  for (let i = 0; i < 2; i++) {
+    const p = Object.fromEntries(CLOCK.formatToParts(new Date(at)).map((x) => [x.type, x.value]));
+    at += want - Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}Z`);
+  }
+  return at;
+}
+
+// Hours by day, so a shift past midnight lands on both.
+export function byDay(entries: Array<{ in_at: string; out_at: string | null }>, now: number) {
+  const days = new Map<string, number>();
+  for (const e of entries) {
+    const end = e.out_at ? Date.parse(e.out_at) : now;
+    for (let at = Date.parse(e.in_at); at < end; ) {
+      const day = dayOf(at);
+      const next = Math.min(end, momentOf(shiftDay(day, 1), "00:00"));
+      days.set(day, (days.get(day) ?? 0) + next - at);
+      at = next;
+    }
+  }
+  return days;
+}

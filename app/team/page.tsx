@@ -59,6 +59,11 @@ export default function TeamPage() {
         <Link href="/crew" className="mt-3 inline-block"><PrimaryButton>See what they see</PrimaryButton></Link>
       </GlassCard>
 
+      <GlassCard className="flex items-center justify-between gap-3 p-4">
+        <div className="text-sm">Hours, approvals and who&apos;s on the clock</div>
+        <Link href="/time" className="shrink-0"><PrimaryButton>Time</PrimaryButton></Link>
+      </GlassCard>
+
       {message ? <div role="status" className="px-1 text-sm font-extrabold">{message}</div> : null}
 
       <SectionTitle title="Employees" />

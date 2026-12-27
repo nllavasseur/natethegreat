@@ -1,0 +1,98 @@
+import { supabase } from "@/lib/supabaseClient";
+import type { TimeEntry, TimeKind, TimeSettings } from "@/lib/timeMath";
+
+// For the office. The database refuses all of these to anyone else.
+export type TimeEdit = { id: string; entry_id: string; reason: string; edited_by_name: string; created_at: string };
+export type Pay = { user_id: string; adp_file_number: string; hourly_cost: number | null };
+export type JobOption = { id: string; name: string; address: string };
+
+export async function fetchOpenEntries(columns: string): Promise<TimeEntry[]> {
+  const { data } = await supabase.from("vf_time_entries").select(columns).is("out_at", null);
+  return ((data ?? []) as unknown as TimeEntry[]).filter((e) => !e.out_at);
+}
+
+export async function fetchEdits(ids: string[]): Promise<TimeEdit[]> {
+  if (!ids.length) return [];
+  const { data } = await supabase.from("vf_time_edits").select("id,entry_id,reason,edited_by_name,created_at").in("entry_id", ids.slice(0, 200)).order("created_at");
+  return (data ?? []) as TimeEdit[];
+}
+
+export async function fetchPay(): Promise<Pay[]> {
+  const { data } = await supabase.from("vf_pay_settings").select("user_id,adp_file_number,hourly_cost");
+  return ((data ?? []) as Pay[]).map((p) => ({ ...p, hourly_cost: p.hourly_cost == null ? null : Number(p.hourly_cost) }));
+}
+
+export async function fetchJobOptions(): Promise<JobOption[]> {
+  const { data } = await supabase.from("vf_quotes").select("id,customer_name,title,project_address,status").in("status", ["sold", "complete"]).order("updated_at", { ascending: false }).limit(300);
+  return (data ?? []).map((q: any) => ({ id: String(q.id), name: String(q.customer_name || q.title || q.project_address || "Job"), address: String(q.project_address || "") }));
+}
+
+async function call(name: string, args: Record<string, unknown>) {
+  const { data, error } = await supabase.rpc(name, args);
+  if (error) throw error;
+  return data;
+}
+export const saveTime = (e: { id: string | null; userId: string; kind: TimeKind; jobId: string | null; in: string; out: string | null; reason: string }) =>
+  call("vf_edit_time", { p_id: e.id, p_user: e.userId, p_kind: e.kind, p_job: e.jobId, p_in: e.in, p_out: e.out, p_reason: e.reason });
+export const deleteTime = (id: string, reason: string) => call("vf_delete_time", { p_id: id, p_reason: reason });
+// How many were approved: any that changed since they were shown are left alone.
+export const approveTime = async (list: TimeEntry[], approve: boolean) =>
+  Number(await call("vf_approve_time", { p_entries: list.map((e) => ({ id: e.id, in_at: e.in_at, out_at: e.out_at })), p_approve: approve }));
+export const savePay = (userId: string, fileNumber: string, hourlyCost: number | null) => call("vf_set_pay", { p_user: userId, p_file_number: fileNumber, p_hourly_cost: hourlyCost });
+export const saveTimeSettings = (s: TimeSettings) => call("vf_set_time_settings", { p_pay_frequency: s.pay_frequency, p_week_start: s.week_start, p_overtime_after: s.overtime_after });
+
+export type JobHours = { user_id: string; name: string; hours: number; cost: number | null; on_now: boolean };
+export async function fetchJobHours(jobId: string): Promise<JobHours[] | null> {
+  try {
+    const { data, error } = await supabase.rpc("vf_job_hours", { p_job: jobId });
+    return error ? null : ((data ?? []) as any[]).map((r) => ({ ...r, hours: Number(r.hours), cost: r.cost == null ? null : Number(r.cost) }));
+  } catch {
+    return null;
+  }
+}
+
+export function timeError(e: any) {
+  const raw = String(e?.message || "");
+  return raw.includes("overlaps")
+    ? "He already has time during those hours. Fix or delete that one first."
+    : raw.includes("bad_times")
+      ? "Check the times. The end has to be after the start, not in the future, and within 24 hours."
+      : raw.includes("reason_needed")
+        ? "Add a short reason."
+        : raw.includes("entry_gone")
+          ? "That one was already deleted."
+          : raw.includes("job_gone")
+            ? "That job isn't in your quotes anymore. Pick another."
+            : "That didn't save. Check your signal and try again.";
+}
+
+const SPOTS_KEY = "vf_job_spots_v1";
+type Spot = { lat: number; lng: number } | null;
+// Where a job is, looked up once per address.
+export async function jobSpot(address: string): Promise<Spot> {
+  if (!address.trim()) return null;
+  let saved: Record<string, Spot> = {};
+  try {
+    saved = JSON.parse(window.localStorage.getItem(SPOTS_KEY) || "{}") || {};
+  } catch {
+    // look it up again
+  }
+  if (address in saved) return saved[address];
+  try {
+    const res = await fetch(`/api/geocode?q=${encodeURIComponent(address)}`);
+    const json = await res.json();
+    if (!json.ok) return null;
+    const hit = json.results?.[0];
+    const spot = hit ? { lat: Number(hit.lat), lng: Number(hit.lon) } : null;
+    window.localStorage.setItem(SPOTS_KEY, JSON.stringify({ ...saved, [address]: spot }));
+    return spot;
+  } catch {
+    return null;
+  }
+}
+
+export function milesBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const rad = Math.PI / 180;
+  const h = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+  return 7918 * Math.asin(Math.sqrt(h));
+}
