@@ -22,7 +22,7 @@ export const todayInOhio = () => new Intl.DateTimeFormat("en-CA", { timeZone: "A
 
 // Returns who was reached. onGone: the app was deleted from that phone, or
 // notifications were turned off.
-export async function sendToPhones(phones: Phone[], messageFor: (role: string) => PushMessage, onGone?: (endpoint: string) => PromiseLike<unknown>) {
+export async function sendToPhones(phones: Phone[], messageFor: (role: string) => PushMessage, onGone?: (endpoint: string) => PromiseLike<unknown>, ttlSeconds = 24 * 3600) {
   const vapidDetails = { subject: "mailto:nathan@vasseurfencing.com", publicKey: PUSH_PUBLIC_KEY, privateKey: privateKey() };
   const reached = new Set<string>();
   await Promise.all(
@@ -30,7 +30,7 @@ export async function sendToPhones(phones: Phone[], messageFor: (role: string) =
       .filter((p) => p.endpoint.startsWith("https://") && PUSH_HOSTS.test(new URL(p.endpoint).hostname))
       .map(async (p) => {
         try {
-          await sendNotification({ endpoint: p.endpoint, keys: { p256dh: p.p256dh, auth: p.auth } }, JSON.stringify(messageFor(p.role)), { vapidDetails, TTL: 24 * 3600, urgency: "high", timeout: 10_000 });
+          await sendNotification({ endpoint: p.endpoint, keys: { p256dh: p.p256dh, auth: p.auth } }, JSON.stringify(messageFor(p.role)), { vapidDetails, TTL: ttlSeconds, urgency: "high", timeout: 10_000 });
           reached.add(p.user_id);
         } catch (e: any) {
           if (e?.statusCode === 404 || e?.statusCode === 410) await onGone?.(p.endpoint);
