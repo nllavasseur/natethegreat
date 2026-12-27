@@ -4,7 +4,7 @@ import React from "react";
 import { OfficeNote, Panel } from "@/components/CrewNotes";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
 import { noteTime, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
-import { tasksFor, whenText, type JobTask } from "@/lib/jobReminders";
+import { nextJobs, tasksFor, whenText, type JobTask } from "@/lib/jobReminders";
 import type { useJobTasks } from "@/lib/useJobTasks";
 
 type Tasks = ReturnType<typeof useJobTasks>;
@@ -20,8 +20,6 @@ const ACTIONS: Partial<Record<string, { hint: string; needs?: "address" | "phone
 export type ToDoAction = (job: ToDoJob, key: string) => void;
 
 const COLOR = { late: "text-[rgb(255,140,140)]", due: "text-[rgb(255,214,10)]", later: "text-[var(--muted)]" };
-// Only the next jobs to start are worth a reminder.
-const REMIND_JOBS = 3;
 
 function TaskLine({ task, job, onAct, onCheck, onRemove }: { task: JobTask; job: ToDoJob; onAct: ToDoAction; onCheck: () => void; onRemove?: () => void }) {
   const action = task.custom ? undefined : ACTIONS[task.key];
@@ -91,10 +89,7 @@ export function JobTasksPanel({ job, tasks, todayKey, quiet, onAct, onClose }: {
 // What's waiting on the office: notes no one has checked off, and the next jobs
 // to start with whatever is due for each.
 export function toDoSummary({ jobs, tasks, notes, todayKey }: { jobs: ToDoJob[]; tasks: Tasks; notes: CrewNote[]; todayKey: string }) {
-  const upcoming = jobs
-    .filter((job) => job.startIso >= todayKey)
-    .sort((a, b) => a.startIso.localeCompare(b.startIso))
-    .slice(0, REMIND_JOBS)
+  const upcoming = nextJobs(jobs, todayKey)
     .map((job) => {
       const all = tasksFor(tasks.rows.get(job.id), job.startIso, todayKey);
       return { job, due: all.filter((t) => !t.done && t.level !== "later"), left: all.filter((t) => !t.done).length };

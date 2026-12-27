@@ -1,11 +1,31 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { canSendPush, morningToken, pushNote, type Phone } from "@/lib/sendPush";
+import { canSendPush, morningToken, pushNote, sendToPhones, todayInOhio, type Phone } from "@/lib/sendPush";
+import { urgentMessage, urgentTasks, type AlertInputs } from "@/lib/taskAlerts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 type Due = Phone & { note_id: string; body: string; posted_by_name: string; job_name: string | null };
+
+async function sendTaskAlerts(db: SupabaseClient) {
+  try {
+    const { data, error } = await db.rpc("vf_take_task_alerts", { p_token: morningToken() });
+    if (error) throw error;
+    const today = todayInOhio();
+    const sent = await Promise.all(
+      ((data ?? []) as Array<AlertInputs & { phones: Phone[] }>).map(async (office) => {
+        const urgent = urgentTasks(office, today);
+        return urgent.length ? (await sendToPhones(office.phones, () => urgentMessage(urgent, today))).size : 0;
+      })
+    );
+    return sent.reduce((n, x) => n + x, 0);
+  } catch (e: any) {
+    // Never in the way of the notes.
+    console.error("task-alerts", e?.code, e?.message);
+    return null;
+  }
+}
 
 // Run at 7 AM by scripts/supabase_morning_timer.sql, with vercel.json as a backup.
 // Both try at 11:00 and 12:00 UTC, since 7 AM here moves with daylight saving. The
@@ -16,7 +36,7 @@ export async function GET() {
   if (!url || !anon || !canSendPush()) return NextResponse.json({ ok: false, reason: "not_configured" }, { status: 503 });
   try {
     const db = createClient(url, anon, { auth: { persistSession: false } });
-    const { data, error } = await db.rpc("vf_take_morning_notes", { p_token: morningToken() });
+    const [{ data, error }, tasks] = await Promise.all([db.rpc("vf_take_morning_notes", { p_token: morningToken() }), sendTaskAlerts(db)]);
     if (error) {
       console.error("morning-notes", error.code, error.message);
       return NextResponse.json({ ok: false, reason: "database" }, { status: 502 });
@@ -26,7 +46,7 @@ export async function GET() {
     const sent = await Promise.all(
       [...byNote].map(([id, rows]) => pushNote({ id, daily: true, body: rows[0].body, posted_by_name: rows[0].posted_by_name, job_name: rows[0].job_name }, rows))
     );
-    return NextResponse.json({ ok: true, sent: sent.reduce((n, who) => n + who.size, 0) });
+    return NextResponse.json({ ok: true, sent: sent.reduce((n, who) => n + who.size, 0), tasks });
   } catch (e: any) {
     console.error("morning-notes", e?.message);
     return NextResponse.json({ ok: false, reason: "error" }, { status: 500 });

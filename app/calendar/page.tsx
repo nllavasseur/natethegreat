@@ -5256,7 +5256,7 @@ export default function CalendarPage() {
         </>
       ) : null}
 
-      <PushCard scope="/" about="Get a notification when your crew or the other office login sends a note." />
+      <PushCard scope="/" about="Get a notification for notes, new leads, day-off requests and urgent tasks." />
 
       <GlassCard className="p-4">
         <div className="flex items-center justify-between gap-3">

@@ -43,6 +43,22 @@ export function tasksFor(row: JobTaskRow | undefined, installIso: string, todayK
   ];
 }
 
+// before: what the job itself had, from when tasks were kept there.
+export const toTaskRow = (r: any, before?: any): JobTaskRow => ({
+  tasks: r?.job_tasks ?? before ?? {},
+  labels: r?.job_task_labels ?? {},
+  hidden: r?.job_task_hidden ?? {},
+  custom: Array.isArray(r?.job_custom_tasks) ? r.job_custom_tasks : []
+});
+
+// Only the next jobs to start are worth a reminder.
+const REMIND_JOBS = 3;
+export const nextJobs = <T extends { startIso: string }>(jobs: T[], todayKey: string) =>
+  jobs
+    .filter((job) => job.startIso >= todayKey)
+    .sort((a, b) => a.startIso.localeCompare(b.startIso))
+    .slice(0, REMIND_JOBS);
+
 export function whenText(installIso: string, todayKey: string) {
   const away = daysBetween(todayKey, installIso);
   const date = new Date(`${installIso}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });

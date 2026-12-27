@@ -1,18 +1,10 @@
 import React from "react";
 import { fetchJobTasks, upsertJobTasks } from "@/lib/jobTasksStore";
-import type { JobTaskRow } from "@/lib/jobReminders";
+import { toTaskRow, type JobTaskRow } from "@/lib/jobReminders";
 import { readSavedMe } from "@/lib/staff";
 
 const CHECK_MS = 20_000;
 const empty: JobTaskRow = { tasks: {}, labels: {}, hidden: {}, custom: [] };
-
-// before: what the job itself had, from when tasks were kept there.
-const toRow = (r: any, before?: any): JobTaskRow => ({
-  tasks: r?.job_tasks ?? before ?? {},
-  labels: r?.job_task_labels ?? {},
-  hidden: r?.job_task_hidden ?? {},
-  custom: Array.isArray(r?.job_custom_tasks) ? r.job_custom_tasks : []
-});
 
 // The checklist for each job on the calendar, shared by everyone in the office.
 export function useJobTasks(jobs: Array<{ id: string; jobTasks?: any }>) {
@@ -31,7 +23,7 @@ export function useJobTasks(jobs: Array<{ id: string; jobTasks?: any }>) {
     const res = await fetchJobTasks({ draftIds: list.map((j) => String(j.id)) });
     if (!res.ok || savingRef.current) return;
     const byId = new Map(res.rows.map((r) => [r.draft_id, r]));
-    setRows(new Map(list.map((j) => [String(j.id), toRow(byId.get(String(j.id)), j.jobTasks)])));
+    setRows(new Map(list.map((j) => [String(j.id), toTaskRow(byId.get(String(j.id)), j.jobTasks)])));
     setReady(true);
   }, []);
 
@@ -58,7 +50,7 @@ export function useJobTasks(jobs: Array<{ id: string; jobTasks?: any }>) {
       try {
         const res = await fetchJobTasks({ draftIds: [jobId] });
         if (res.ok) {
-          const next = edit(toRow(res.rows[0], jobsRef.current.find((j) => String(j.id) === jobId)?.jobTasks));
+          const next = edit(toTaskRow(res.rows[0], jobsRef.current.find((j) => String(j.id) === jobId)?.jobTasks));
           const saved = await upsertJobTasks({
             draftId: jobId,
             jobTasks: next.tasks,

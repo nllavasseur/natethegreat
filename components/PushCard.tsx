@@ -36,7 +36,7 @@ export default function PushCard({ scope, about }: { scope: "/" | "/crew"; about
   if (!state || state === "unsupported" || (state === "on" && !failed)) return null;
   return (
     <GlassCard className="p-4">
-      <div className="text-base font-extrabold">Get notes on your phone</div>
+      <div className="text-base font-extrabold">Get notifications on your phone</div>
       <div className="mt-1 text-sm text-[rgba(255,255,255,.85)]">
         {state === "install"
           ? "Notifications only work from the home screen app. Tap Share, then Add to Home Screen, and open it from there."

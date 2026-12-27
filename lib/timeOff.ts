@@ -27,8 +27,20 @@ export async function fetchTimeOff(): Promise<TimeOff[] | null> {
 }
 
 export async function askForTimeOff(startIso: string, endIso: string, reason: string) {
-  const { error } = await supabase.from("vf_time_off").insert({ start_date: startIso, end_date: endIso, reason: reason.trim() });
+  const { data, error } = await supabase.from("vf_time_off").insert({ start_date: startIso, end_date: endIso, reason: reason.trim() }).select("id").single();
   if (error) throw error;
+  // The request is saved and on the office's calendar either way.
+  void notifyOffice(String(data.id)).catch(() => null);
+}
+
+async function notifyOffice(id: string) {
+  const { data } = await supabase.auth.getSession();
+  await fetch("/api/time-off-notify", {
+    method: "POST",
+    keepalive: true,
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token}` },
+    body: JSON.stringify({ id })
+  });
 }
 
 export async function cancelTimeOff(id: string) {
