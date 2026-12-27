@@ -13,7 +13,7 @@ const WHO = [["nate", "Nate"], ["cam", "Cam"]] as const;
 export default function SiteVisitForm({ name, day, visit, onSave, onClose }: { name: string; day: string; visit?: SiteVisit; onSave: (at: string, who: SiteVisit["who"]) => Promise<void>; onClose: () => void }) {
   const was = visit ? new Date(visit.at) : null;
   const [date, setDate] = React.useState(was ? toKey(was) : day);
-  const [time, setTime] = React.useState(was ? `${String(was.getHours()).padStart(2, "0")}:${String(was.getMinutes()).padStart(2, "0")}` : "09:00");
+  const [time, setTime] = React.useState(was ? `${String(was.getHours()).padStart(2, "0")}:${String(was.getMinutes()).padStart(2, "0")}` : "18:00");
   const [who, setWho] = React.useState<SiteVisit["who"]>(visit?.who ?? null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
