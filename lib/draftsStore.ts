@@ -171,12 +171,18 @@ export async function fetchJobStatuses(ids: string[]) {
   }
 }
 
+// The newest change to each job that wasn't an estimate save, like Sold or a move.
+const lastChange = new Map<string, { n: number; data: any; statusChange?: boolean }>();
+let changes = 0;
+
 export async function upsertDraft(params: { id: string; data: any; workspaceId?: string; statusChange?: boolean; fromEstimate?: boolean; retry?: boolean }) {
   if (!supabaseConfigured) return { ok: false as const, reason: "supabase_not_configured" as const };
   // An estimate saved here that hasn't gone out yet goes along with whatever is sent next.
   let fromEstimate = Boolean(params.fromEstimate) || isUnsent(params.id);
   // Until this lands, so closing the app partway through doesn't lose track of it.
   if (params.fromEstimate) markUnsent(params.id);
+  else lastChange.set(params.id, { n: ++changes, data: params.data, statusChange: params.statusChange });
+  const startedAt = changes;
   const workspaceId = resolveWorkspaceId(params.workspaceId);
 
   try {
@@ -264,9 +270,12 @@ export async function upsertDraft(params: { id: string; data: any; workspaceId?:
                 for (const f of kept) if (all ? f in (remoteDraft as any) : !isBlankField((remoteDraft as any)[f])) merged[f] = (remoteDraft as any)[f];
                 if ("projectPhotoUrl" in (remoteDraft as any)) for (const f of PHOTO_FIELDS) merged[f] = (remoteDraft as any)[f];
               }
-              if (params.retry) {
+              // Saving an estimate never takes a job back from sold. Another phone, or
+              // this one a moment ago, may have sold it since it was opened.
+              const isPastEstimate = ["sold", "complete", "void"].includes((remoteDraft as any).status);
+              if (params.retry || (params.fromEstimate && isPastEstimate && !["sold", "complete", "void"].includes(merged.status))) {
                 for (const f of SCHEDULE_FIELDS) merged[f] = (remoteDraft as any)[f];
-                if (["sold", "complete", "void"].includes((remoteDraft as any).status)) merged.status = (remoteDraft as any).status;
+                if (isPastEstimate) merged.status = (remoteDraft as any).status;
               }
               // Even a full save only knows about the photos that device had.
               if (hasPreInstall(remoteDraft)) Object.assign(merged, combinePreInstall(incomingClean, remoteDraft));
@@ -302,6 +311,10 @@ export async function upsertDraft(params: { id: string; data: any; workspaceId?:
       ({ error } = await write({ ...payload, draft: { ...nextDraft, _allowDestructiveUpdate: true } }));
     if (error) throw error;
     if (fromEstimate) clearUnsent(params.id);
+    // A slow save can land on top of a change made while it was on its way, like
+    // tapping Sold right after. Put that change back.
+    const newer = params.fromEstimate ? lastChange.get(params.id) : undefined;
+    if (newer && newer.n > startedAt) await upsertDraft({ id: params.id, data: { ...newer.data, updatedAt: Date.now() }, statusChange: newer.statusChange });
     return { ok: true as const };
   } catch (e) {
     return { ok: false as const, reason: "error" as const, error: e };
