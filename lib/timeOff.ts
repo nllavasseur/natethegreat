@@ -1,3 +1,5 @@
+import React from "react";
+import { readLast, recall, saveLast } from "@/lib/lastSeen";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 import { toKey } from "@/lib/schedule";
 
@@ -51,6 +53,39 @@ export async function cancelTimeOff(id: string) {
 export async function decideTimeOff(id: string, approve: boolean) {
   const { error } = await supabase.rpc("vf_decide_time_off", { p_id: id, p_approve: approve });
   if (error) throw error;
+}
+
+const CHANGED = "vf-time-off-changed";
+export const timeOffChanged = () => window.dispatchEvent(new Event(CHANGED));
+
+// For the office: everyone's, starting from what this phone last saw.
+export function useTimeOff(isOn = true) {
+  const [list, setList] = React.useState<TimeOff[] | null>(() => recall<TimeOff[]>("vf_last_time_off_v1") ?? null);
+  const load = React.useCallback(async () => {
+    const next = await fetchTimeOff();
+    if (!next) return;
+    setList(next);
+    saveLast("vf_last_time_off_v1", next);
+  }, []);
+  React.useEffect(() => {
+    if (!isOn) return;
+    const again = () => document.visibilityState === "visible" && void load();
+    const first = window.setTimeout(() => {
+      const last = readLast<TimeOff[]>("vf_last_time_off_v1");
+      if (last) setList(last);
+      again();
+    }, 0);
+    const poll = window.setInterval(again, 30_000);
+    window.addEventListener(CHANGED, again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(poll);
+      window.removeEventListener(CHANGED, again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [isOn, load]);
+  return { list, load };
 }
 
 export const isOffOn = (t: TimeOff, dayKey: string) => t.status === "approved" && t.start_date <= dayKey && t.end_date >= dayKey;

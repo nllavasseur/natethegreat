@@ -4,7 +4,8 @@ export const PAGE_TABS = [
   { href: "/portfolio", label: "Price Sheet" },
   { href: "/estimates", label: "Estimates" },
   { href: "/quotes", label: "Quotes" },
-  { href: "/calendar", label: "Calendar" }
+  { href: "/calendar", label: "Calendar" },
+  { href: "/team", label: "Crew" }
 ] as const;
 
 export type PageTabHref = (typeof PAGE_TABS)[number]["href"];

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import React from "react";
-import { IconCalendar, IconDoc, IconPortfolio, IconQuote } from "./icons";
+import { IconCalendar, IconCrew, IconDoc, IconPortfolio, IconQuote } from "./icons";
 import { LeadBadge } from "./Leads";
 import OfficeNotePopup from "./OfficeNotePopup";
 import TabBadge from "./TabBadge";
@@ -14,6 +14,7 @@ import TopBar from "./TopBar";
 import { PAGE_TABS, swipeNav } from "@/lib/pageTabs";
 import { rememberPage } from "@/lib/afterSignIn";
 import { startRestartLog } from "@/lib/restartLog";
+import { useTimeOff } from "@/lib/timeOff";
 import { fetchMe, readSavedMe } from "@/lib/staff";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
@@ -21,9 +22,16 @@ const TAB_ICONS = {
   "/portfolio": IconPortfolio,
   "/estimates": IconDoc,
   "/quotes": IconQuote,
-  "/calendar": IconCalendar
+  "/calendar": IconCalendar,
+  "/team": IconCrew
 };
 const tabs = PAGE_TABS.map((t) => ({ ...t, icon: TAB_ICONS[t.href] }));
+
+// Day-off requests no one has answered.
+function DaysOffBadge() {
+  const { list } = useTimeOff();
+  return <TabBadge count={(list ?? []).filter((t) => t.status === "pending").length} label="day-off request" />;
+}
 
 // The crew app has its own header, tabs and sign-in.
 export default function TabShell({ children }: { children: React.ReactNode }) {
@@ -34,7 +42,7 @@ export default function TabShell({ children }: { children: React.ReactNode }) {
 function OfficeShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const active = tabs.find(t => pathname?.startsWith(t.href))?.href ?? (pathname?.startsWith("/team") || pathname?.startsWith("/notes") || pathname?.startsWith("/time") ? "/calendar" : pathname?.startsWith("/leads") ? "/quotes" : "/estimates");
+  const active = tabs.find(t => pathname?.startsWith(t.href))?.href ?? (pathname?.startsWith("/notes") ? "/calendar" : pathname?.startsWith("/time") || pathname?.startsWith("/restarts") ? "/team" : pathname?.startsWith("/leads") ? "/quotes" : "/estimates");
 
   const hideChrome = pathname?.startsWith("/estimates/contract") || pathname?.startsWith("/auth");
 
@@ -441,13 +449,13 @@ function OfficeShell({ children }: { children: React.ReactNode }) {
                         }
                       }}
                       className={clsx(
-                        "flex flex-col items-center justify-center gap-1 px-3 py-2 rounded-xl transition touch-manipulation",
+                        "flex flex-col items-center justify-center gap-1 px-2 sm:px-3 py-2 rounded-xl transition touch-manipulation",
                         isActive ? "bg-[rgba(255,255,255,.10)]" : "opacity-80 hover:opacity-100"
                       )}
                     >
                       <span className="relative">
                         <Icon className={clsx("h-5 w-5", isActive ? "text-white" : "text-[rgba(255,255,255,.8)]")} />
-                        {t.href === "/quotes" ? <LeadBadge /> : t.href === "/calendar" ? <TabBadge count={unreadNotes} label="unread note" /> : null}
+                        {t.href === "/quotes" ? <LeadBadge /> : t.href === "/calendar" ? <TabBadge count={unreadNotes} label="unread note" /> : t.href === "/team" ? <DaysOffBadge /> : null}
                       </span>
                       <span
                         className={clsx(

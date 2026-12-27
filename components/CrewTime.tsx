@@ -1,16 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import React from "react";
 import { Panel } from "@/components/CrewNotes";
 import PullToRefresh from "@/components/PullToRefresh";
-import { buildInstalls, type Install } from "@/components/crew/CrewShell";
+import type { Install } from "@/components/crew/CrewShell";
 import TimeClock from "@/components/crew/TimeClock";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { adpFile, DEFAULT_ADP, entriesIn, exportProblems, payLines, type AdpSettings, type PayLine } from "@/lib/adpExport";
-import { fetchCrewCalendar } from "@/lib/crewStore";
+import { readLast, recall, saveLast } from "@/lib/lastSeen";
 import { approveTime, deleteTime, fetchAdp, fetchEdits, fetchJobOptions, fetchOpenEntries, fetchPay, jobSpot, milesBetween, recordExport, saveAdp, savePay, saveTime, saveTimeSettings, timeError, type JobOption, type Pay, type TimeEdit, type TimeExport } from "@/lib/officeTime";
-import { startOfDay } from "@/lib/schedule";
 import { fetchStaff, readSavedMe, type StaffRow } from "@/lib/staff";
 import { fetchTime, fetchTimeSettings, TIME_COLUMNS } from "@/lib/timeClock";
 import { byDay, clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, momentOf, msOf, placeName, shiftDay, timeOf, unpaidDrives, weekOf, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
@@ -219,7 +217,12 @@ function PayRow({ person, pay, onSaved }: { person: StaffRow; pay?: Pay; onSaved
   );
 }
 
-export default function TimePage() {
+// This week as the phone last saw it. No wages: those stay in the database.
+type Last = { first: string; entries: TimeEntry[]; open: TimeEntry[]; edits: TimeEdit[]; staff: StaffRow[]; settings: TimeSettings; jobs: JobOption[]; hasAdp: boolean };
+const LAST_KEY = "vf_last_crew_time_v1";
+const isThisWeek = (l: Last | undefined): l is Last => Boolean(l && l.first === weekOf(dayOf(Date.now()), l.settings.week_start));
+
+export default function CrewTime({ installs, today }: { installs: Install[]; today: Date }) {
   const [settings, setSettings] = React.useState<TimeSettings>(DEFAULT_SETTINGS);
   const [back, setBack] = React.useState(0);
   const [now, setNow] = React.useState(0);
@@ -236,18 +239,22 @@ export default function TimePage() {
   const [busy, setBusy] = React.useState("");
   const [adp, setAdp] = React.useState<{ adp: AdpSettings; made: TimeExport | null } | "off" | null>(null);
   const [adpOpen, setAdpOpen] = React.useState(false);
-  const [installs, setInstalls] = React.useState<Install[]>([]);
-  const [today] = React.useState(() => startOfDay(new Date()));
+  // Whether what's shown came from the database, not from what this phone remembered.
+  const [isCurrent, setIsCurrent] = React.useState(false);
   const meId = readSavedMe()?.id ?? "";
 
-  // For picking a job to clock in to.
-  React.useEffect(() => {
-    let stopped = false;
-    void fetchCrewCalendar().then((res) => !stopped && res.ok && setInstalls(buildInstalls(res.data, today).installs));
-    return () => {
-      stopped = true;
-    };
-  }, [today]);
+  const showLast = React.useCallback((last: Last | undefined) => {
+    if (!isThisWeek(last)) return;
+    setNow(Date.now());
+    setSettings(last.settings);
+    setEntries(last.entries);
+    setOpen(last.open);
+    setEdits(last.edits);
+    setStaff(last.staff);
+    setJobs(last.jobs);
+    setAdp((prev) => prev ?? (last.hasAdp ? { adp: DEFAULT_ADP, made: null } : null));
+  }, []);
+  React.useLayoutEffect(() => showLast(recall<Last>(LAST_KEY)), [showLast]);
 
   const load = React.useCallback(async () => {
     const rules = await fetchTimeSettings();
@@ -265,14 +272,22 @@ export default function TimePage() {
       setPay(paid);
       setJobs(options);
       if (payroll) setAdp(payroll);
-      if (list !== "off") setEdits(await fetchEdits(list.map((e) => e.id)));
+      setIsCurrent(true);
+      if (list === "off") return;
+      const fixes = await fetchEdits(list.map((e) => e.id));
+      setEdits(fixes);
+      if (!back) saveLast(LAST_KEY, { first, entries: list, open: opened, edits: fixes, staff: people, settings: rules, jobs: options, hasAdp: Boolean(payroll && payroll !== "off") } satisfies Last);
     } catch {
       setFailed(true);
     }
   }, [back]);
   React.useEffect(() => {
     const again = () => document.visibilityState === "visible" && void load();
-    const first = window.setTimeout(again, 0);
+    const first = window.setTimeout(() => {
+      setIsCurrent(false);
+      if (!back) showLast(readLast<Last>(LAST_KEY));
+      again();
+    }, 0);
     const poll = window.setInterval(again, 30_000);
     document.addEventListener("visibilitychange", again);
     return () => {
@@ -280,7 +295,7 @@ export default function TimePage() {
       window.clearInterval(poll);
       document.removeEventListener("visibilitychange", again);
     };
-  }, [load]);
+  }, [back, load, showLast]);
 
   const firstDay = shiftDay(weekOf(dayOf(now || 0), settings.week_start), -7 * back);
   const days = [...Array(7).keys()].map((i) => shiftDay(firstDay, i));
@@ -345,13 +360,10 @@ export default function TimePage() {
     ].filter(Boolean);
 
   return (
-    <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+40px)]">
+    <>
       <PullToRefresh onRefresh={load} />
-      <div className="flex items-center justify-between gap-3">
-        <div className="text-xl font-black tracking-tight">Time</div>
-        <Link href="/team"><SecondaryButton>Back to crew</SecondaryButton></Link>
-      </div>
       {entries === "off" ? <GlassCard className="p-4 text-sm">The time clock isn&apos;t set up in Supabase yet.</GlassCard> : null}
+      {entries === null && !failed ? <div className="text-sm">Loading…</div> : null}
       {failed ? <div role="alert" className="text-sm font-extrabold">Couldn&apos;t load the hours. Check your signal and try again.</div> : null}
       {message ? <div role="alert" className="text-sm font-extrabold">{message}</div> : null}
 
@@ -421,9 +433,9 @@ export default function TimePage() {
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <SecondaryButton className="min-h-11" disabled={!p.active} onClick={() => setEditing({ entry: null, userId: p.user_id, name: p.name, day: days.includes(dayOf(now)) ? dayOf(now) : days[0] })}>Add time</SecondaryButton>
                   {waiting.length ? (
-                    <PrimaryButton className="min-h-11" disabled={Boolean(busy)} onClick={() => void approve(waiting, true, p.name)}>{busy === p.user_id ? "Saving…" : `Approve ${duration(waiting.reduce((n, e) => n + (unpaid.has(e.id) ? 0 : msOf(e, now)), 0))}`}</PrimaryButton>
+                    <PrimaryButton className="min-h-11" disabled={Boolean(busy) || !isCurrent} onClick={() => void approve(waiting, true, p.name)}>{busy === p.user_id ? "Saving…" : `Approve ${duration(waiting.reduce((n, e) => n + (unpaid.has(e.id) ? 0 : msOf(e, now)), 0))}`}</PrimaryButton>
                   ) : approved.length ? (
-                    <SecondaryButton className="min-h-11" disabled={Boolean(busy)} onClick={() => window.confirm(`Take back approval of ${p.name}'s week?`) && void approve(approved, false, p.name)}>✓ Approved</SecondaryButton>
+                    <SecondaryButton className="min-h-11" disabled={Boolean(busy) || !isCurrent} onClick={() => window.confirm(`Take back approval of ${p.name}'s week?`) && void approve(approved, false, p.name)}>✓ Approved</SecondaryButton>
                   ) : null}
                 </div>
               </GlassCard>
@@ -434,13 +446,13 @@ export default function TimePage() {
           <GlassCard className="p-4">
             <div className="text-base font-black">Hours for payroll, {back ? `${dayName(days[0])} – ${dayName(days[6])}` : "this week"}</div>
             {lines.length ? <div className="mt-2"><HoursTable lines={lines} /></div> : <div className="mt-1 text-sm">No paid hours{back ? "" : " yet"}.</div>}
-            {problems.hours.length && lines.length ? (
+            {!isCurrent ? <div className="mt-3 text-[13px]">Checking for changes…</div> : problems.hours.length && lines.length ? (
               <div className="mt-3 text-[13px] font-extrabold text-[rgb(255,214,10)]">Don&apos;t pay from this yet. {problems.hours.join(" ")}</div>
             ) : lines.length ? (
               <div className="mt-3 text-[13px] font-extrabold text-[rgb(150,240,190)]">✓ Approved and ready to type into RUN.</div>
             ) : null}
             {/* Until ADP turns the import on, there's no code and nothing to make. */}
-            {adpSettings.company_code && lines.length && !problems.hours.length ? (
+            {isCurrent && adpSettings.company_code && lines.length && !problems.hours.length ? (
               problems.file.length ? (
                 <ul className="mt-3 grid list-disc gap-1 pl-5 text-[13px]">{problems.file.map((t) => <li key={t}>{t}</li>)}</ul>
               ) : (
@@ -498,6 +510,6 @@ export default function TimePage() {
           }}
         />
       ) : null}
-    </div>
+    </>
   );
 }

@@ -33,6 +33,15 @@ export function IconCalendar(props: P) {
   );
 }
 
+export function IconCrew(props: P) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" {...props}>
+      <path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M16 4.4a3.4 3.4 0 0 1 0 6.4M18.2 14.6c2 .8 3.3 2.8 3.3 5.4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function IconClock(props: P) {
   return (
     <svg viewBox="0 0 24 24" fill="none" {...props}>

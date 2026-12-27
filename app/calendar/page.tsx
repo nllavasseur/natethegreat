@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import React from "react";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
@@ -17,7 +16,7 @@ import {
 import { startChangePolling } from "@/lib/changePolling";
 import { customerFirstName } from "@/lib/contractEmail";
 import { assignJobColors, readLocalJobColors, syncJobColors } from "@/lib/jobColors";
-import { decideTimeOff, fetchTimeOff, isOffOn, isUpcoming, timeOffDates, type TimeOff } from "@/lib/timeOff";
+import { decideTimeOff, fetchTimeOff, isOffOn, timeOffChanged, timeOffDates, type TimeOff } from "@/lib/timeOff";
 import { clearCalendarPlace, readCalendarReturn, saveCalendarPlace } from "@/lib/calendarPlace";
 import { openAuditorMap, openInGoogleMaps, openInMaps } from "@/lib/maps";
 import { DAY_GAP_PX, useDaySwipe } from "@/lib/useDaySwipe";
@@ -2120,7 +2119,6 @@ export default function CalendarPage() {
     };
   }, []);
   const waitingTimeOff = timeOff.filter((t) => t.status === "pending");
-  const comingTimeOff = timeOff.filter((t) => t.status === "approved" && isUpcoming(t));
   const decide = async (t: TimeOff, approve: boolean) => {
     setDeciding(t.id);
     setTimeOffError("");
@@ -2129,6 +2127,7 @@ export default function CalendarPage() {
     } catch (e: any) {
       setTimeOffError(String(e?.message).includes("request_gone") ? `${t.name} canceled that request.` : "That didn't save. Check your signal and try again.");
     }
+    timeOffChanged();
     await loadTimeOff();
     setDeciding("");
   };
@@ -3008,8 +3007,7 @@ export default function CalendarPage() {
             actions={[
               { label: "To do", note: "Tasks, notes and upcoming jobs", onSelect: () => setToDoOpen(true) },
               { label: "New note", note: "To one person, the crew or everyone", onSelect: () => setNoteForm({ day: null }) },
-              { label: "All notes", note: "Look back and see who's read them", onSelect: () => router.push("/notes") },
-              { label: "Time", note: "Clock in, crew hours and payroll", onSelect: () => router.push("/time") }
+              { label: "All notes", note: "Look back and see who's read them", onSelect: () => router.push("/notes") }
             ]}
           />
         </div>
@@ -5404,29 +5402,6 @@ export default function CalendarPage() {
       ) : null}
 
       <PushCard scope="/" about="Get a notification for notes, new leads, day-off requests and tasks that are due." />
-
-      <GlassCard className="p-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="text-sm font-black">Crew</div>
-          <Link href="/team" className="text-[12px] font-extrabold underline underline-offset-2">Manage crew</Link>
-        </div>
-        <div className="mt-2 grid gap-2">
-          {comingTimeOff.map((t) => (
-            <div key={t.id} className="flex items-center justify-between gap-3 text-[12px]">
-              <span className="min-w-0"><b>{t.name}</b> off {timeOffDates(t)}{t.decided_by_name ? `, approved by ${t.decided_by_name}` : ""}</span>
-              <button
-                type="button"
-                disabled={Boolean(deciding)}
-                className="shrink-0 py-1 font-extrabold underline underline-offset-2"
-                onClick={() => window.confirm(`Take back ${t.name}'s day off?`) && void decide(t, false)}
-              >
-                Take back
-              </button>
-            </div>
-          ))}
-          {comingTimeOff.length ? null : <div className="text-[12px] text-[var(--muted)]">No days off coming up.</div>}
-        </div>
-      </GlassCard>
     </div>
   );
 }

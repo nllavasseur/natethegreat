@@ -1,121 +1,75 @@
 "use client";
 
-import Link from "next/link";
 import React from "react";
-import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
-import { addCrew, fetchStaff, isNotSetUp, setCrewActive, type StaffRow } from "@/lib/staff";
+import { createPortal } from "react-dom";
+import CrewDaysOff from "@/components/CrewDaysOff";
+import CrewPeople from "@/components/CrewPeople";
+import CrewTime from "@/components/CrewTime";
+import SwipeBar from "@/components/SwipeBar";
+import { buildInstalls, type Install } from "@/components/crew/CrewShell";
+import { fetchCrewCalendar } from "@/lib/crewStore";
+import { startOfDay } from "@/lib/schedule";
+import { useTimeOff } from "@/lib/timeOff";
 
-export default function TeamPage() {
-  const [staff, setStaff] = React.useState<StaffRow[] | null>(null);
-  const [loadError, setLoadError] = React.useState("");
-  const [name, setName] = React.useState("");
-  const [email, setEmail] = React.useState("");
-  const [busy, setBusy] = React.useState("");
-  const [message, setMessage] = React.useState("");
+const SECTIONS = [
+  { key: "hours", label: "Hours" },
+  { key: "off", label: "Days off" },
+  { key: "people", label: "Employees" }
+] as const;
 
-  const load = React.useCallback(async () => {
-    try {
-      setStaff(await fetchStaff());
-      setLoadError("");
-    } catch (e) {
-      setLoadError(isNotSetUp(e) ? "Crew logins aren't set up in Supabase yet." : "Couldn't load your crew. Check your signal and try again.");
-    }
-  }, []);
+export default function CrewPage() {
+  const [section, setSection] = React.useState<(typeof SECTIONS)[number]["key"]>("hours");
+  const [portalReady, setPortalReady] = React.useState(false);
+  const [today] = React.useState(() => startOfDay(new Date()));
+  const [installs, setInstalls] = React.useState<Install[]>([]);
+  const { list, load } = useTimeOff();
+  const waiting = (list ?? []).filter((t) => t.status === "pending").length;
+
   React.useEffect(() => {
-    const t = window.setTimeout(() => void load(), 0);
-    return () => window.clearTimeout(t);
-  }, [load]);
+    let stopped = false;
+    const t = window.setTimeout(() => setPortalReady(true), 0);
+    void fetchCrewCalendar().then((res) => !stopped && res.ok && setInstalls(buildInstalls(res.data, today).installs));
+    return () => {
+      stopped = true;
+      window.clearTimeout(t);
+    };
+  }, [today]);
 
-  const run = async (what: string, work: () => Promise<void>, done: string) => {
-    setBusy(what);
-    setMessage("");
-    try {
-      await work();
-      setMessage(done);
-    } catch (e: any) {
-      const raw = String(e?.message || "");
-      setMessage(
-        raw.includes("no_login")
-          ? "There's no login with that email yet. Create it in Supabase first, under Authentication > Users."
-          : raw.includes("is_office")
-            ? "That's an office login."
-            : "That didn't save. Check your signal and try again."
-      );
-    }
-    await load();
-    setBusy("");
-  };
-
-  const crew = (staff ?? []).filter((s) => s.role === "crew");
   return (
-    <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+40px)]">
-      <div className="flex items-center justify-between gap-3">
-        <div className="text-xl font-black tracking-tight">Crew</div>
-        <Link href="/calendar"><SecondaryButton>Back to calendar</SecondaryButton></Link>
-      </div>
-
-      <GlassCard className="p-4">
-        <div className="text-sm">Your crew sees installs, customer info, materials without prices, photos and contract notes.</div>
-        <Link href="/crew" className="mt-3 inline-block"><PrimaryButton>See what they see</PrimaryButton></Link>
-      </GlassCard>
-
-      <GlassCard className="flex items-center justify-between gap-3 p-4">
-        <div className="text-sm">Hours, approvals and who&apos;s on the clock</div>
-        <Link href="/time" className="shrink-0"><PrimaryButton>Time</PrimaryButton></Link>
-      </GlassCard>
-
-      {message ? <div role="status" className="px-1 text-sm font-extrabold">{message}</div> : null}
-
-      <SectionTitle title="Employees" />
-      <GlassCard className="p-4">
-        {loadError ? <div role="alert" className="text-sm">{loadError}</div> : null}
-        {staff && !crew.length ? <div className="text-sm text-[var(--muted)]">No employees yet.</div> : null}
-        <div className="grid gap-3">
-          {crew.map((s) => (
-            <div key={s.user_id} className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="truncate text-sm font-extrabold">{s.name}{s.active ? "" : " (shut off)"}</div>
-                <div className="truncate text-[12px] text-[var(--muted)]">{s.email}</div>
+    <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+136px)]">
+      <h1 className="!text-xl font-black !normal-case !tracking-tight">{SECTIONS.find((s) => s.key === section)?.label}</h1>
+      {section === "hours" ? <CrewTime installs={installs} today={today} /> : section === "off" ? <CrewDaysOff list={list} installs={installs} onRefresh={load} /> : <CrewPeople />}
+      {portalReady
+        ? createPortal(
+            <div className="vf-sharp fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate" aria-label="Crew sections">
+              <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
+                <SwipeBar page="/team">
+                  <div className="mx-auto grid w-full max-w-[560px] grid-cols-3 gap-2">
+                    {SECTIONS.map((s) => (
+                      <button
+                        key={s.key}
+                        type="button"
+                        aria-pressed={section === s.key}
+                        aria-label={s.key === "off" && waiting ? `Days off, ${waiting} to approve` : undefined}
+                        onClick={() => {
+                          setSection(s.key);
+                          window.scrollTo(0, 0);
+                        }}
+                        className={"min-h-12 rounded-2xl border px-1 text-[15px] font-black " + (section === s.key ? "border-[rgb(31,200,120)] bg-[rgb(31,77,58)]" : "border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.10)]")}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          {s.label}
+                          {s.key === "off" && waiting ? <span className="rounded-full bg-[rgb(230,50,50)] px-1.5 py-[3px] text-[11px] font-black leading-none text-white">{waiting}</span> : null}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </SwipeBar>
               </div>
-              <SecondaryButton
-                className="shrink-0"
-                disabled={Boolean(busy)}
-                onClick={() => {
-                  if (s.active && !window.confirm(`Shut off ${s.name}? They lose access right away.`)) return;
-                  void run(s.user_id, () => setCrewActive(s.user_id, !s.active), s.active ? `${s.name} is shut off.` : `${s.name} can sign in again.`);
-                }}
-              >
-                {s.active ? "Shut off" : "Turn on"}
-              </SecondaryButton>
-            </div>
-          ))}
-        </div>
-      </GlassCard>
-
-      <SectionTitle title="Add an employee" />
-      <GlassCard className="p-4">
-        <form
-          className="grid gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run("add", async () => {
-              await addCrew(email, name);
-              setEmail("");
-              setName("");
-            }, `${name.trim()} can sign in to the crew app.`);
-          }}
-        >
-          <label className="grid gap-1">
-            <span className="text-[12px] text-[var(--muted)]">Name</span>
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <label className="grid gap-1">
-            <span className="text-[12px] text-[var(--muted)]">Email of the login you made in Supabase</span>
-            <Input type="email" autoCapitalize="none" autoCorrect="off" value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          <PrimaryButton type="submit" disabled={Boolean(busy) || !name.trim() || !email.trim()}>{busy === "add" ? "Adding…" : "Add employee"}</PrimaryButton>
-        </form>
-      </GlassCard>
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   );
 }

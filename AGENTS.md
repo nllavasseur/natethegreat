@@ -36,7 +36,7 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
   turns it on: the crew's clock stays hidden until it has been run. `scripts/supabase_clock_timer.sql` is the 6 PM reminder.
 - Taps are saved on the phone first and sent with their own time. Crew never see pay, prices or labor cost.
 - Days and weeks are Ohio's, through `lib/timeMath.ts`. Location is only saved at clock in and out, and is only a flag.
-- ADP: RUN has no API for private apps, so `/time` makes its Time Sheet Import file (`lib/adpExport.ts`, layout from ADP's
+- ADP: RUN has no API for private apps, so the Crew page (`/team`, Hours) makes its Time Sheet Import file (`lib/adpExport.ts`, layout from ADP's
   guide GTSG V0418A). Weekly pay, overtime past 40 in a workweek, crew logins only. Nate and Cam's time is for job costs.
 - Nate's rules: they clock out for lunch; driving to the first stop and home from the last isn't paid (`unpaidDrives`).
 - QuickBooks comes next, with its own plan.
