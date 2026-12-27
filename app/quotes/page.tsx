@@ -2252,7 +2252,9 @@ export default function QuotesPage() {
                             e.stopPropagation();
                             bumpSuppressNav();
                             setOpenStatusId(null);
-                            if (s === "void" && q.status !== "void" && !window.confirm(`Move ${q.customerName || q.title || "this quote"} to Trash?`)) return;
+                            const name = q.customerName || q.title || "this quote";
+                            const question = s === "void" ? `Move ${name} to Trash?` : s === "complete" ? `Mark ${name} complete? It comes off the calendar.` : "";
+                            if (question && q.status !== s && !window.confirm(question)) return;
                             setDraftStatus(q.id, s);
                           }}
                           onMouseUp={(e) => {
