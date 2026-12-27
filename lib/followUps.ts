@@ -10,12 +10,16 @@ import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 export const QUIET_DAYS = 7;
 // Older than this, they've likely gone with someone else.
 export const GIVE_UP_DAYS = 90;
+// Straight to the stars on Vasseur Fencing's Google listing.
+export const REVIEW_URL = "https://search.google.com/local/writereview?placeid=ChIJFRbHFbnLHq0R1LnFCWXij4E";
 const DAY_MS = 86_400_000;
 const CHECK_MS = 120_000;
 
 export type FollowUp = { quote_id: string; until: string | null; by_name: string; at: string };
 // answer: sent a quote. book: needs an appointment. quote: been there, no quote yet.
-export type Waiting = Quote & { why: "answer" | "book" | "quote"; days: number };
+// review: the job's done. key: what it's hidden by, since passing on a quote that later
+// sells shouldn't skip its review.
+export type Waiting = Quote & { why: "answer" | "book" | "quote" | "review"; days: number; key: string };
 
 // Longest wait first.
 export function waitingOn(quotes: Quote[], leadIds: Set<string>, now: number): Waiting[] {
@@ -23,11 +27,12 @@ export function waitingOn(quotes: Quote[], leadIds: Set<string>, now: number): W
     .flatMap((q): Waiting[] => {
       const days = Math.floor((now - (q.updatedAt || q.createdAt)) / DAY_MS);
       if (days > GIVE_UP_DAYS || !(q.customerName || q.phoneNumber)) return [];
-      if (q.status === "pending") return days >= QUIET_DAYS ? [{ ...q, why: "answer", days }] : [];
+      if (q.status === "complete") return days >= QUIET_DAYS ? [{ ...q, why: "review", days, key: `${q.id}:review` }] : [];
+      if (q.status === "pending") return days >= QUIET_DAYS ? [{ ...q, why: "answer", days, key: q.id }] : [];
       // New leads have their own spot at the top of the page.
       if (q.status !== "estimate" || leadIds.has(q.id)) return [];
-      if (isPastEstimateAppointment(q)) return [{ ...q, why: "quote", days }];
-      return q.scheduledAt ? [] : [{ ...q, why: "book", days }];
+      if (isPastEstimateAppointment(q)) return [{ ...q, why: "quote", days, key: q.id }];
+      return q.scheduledAt ? [] : [{ ...q, why: "book", days, key: q.id }];
     })
     .sort((a, b) => b.days - a.days);
 }
@@ -37,7 +42,8 @@ export function followUpText(q: Waiting, sender: string) {
   const ask = {
     answer: "I'm checking in on your fence quote. Do you have any questions I can answer?",
     book: "I'd like to set up a time to come out and look at your fence project. What day and time work best for you?",
-    quote: "I'm following up on your fence estimate. Is there anything else you'd like me to include?"
+    quote: "I'm following up on your fence estimate. Is there anything else you'd like me to include?",
+    review: `I just want to say thank you for trusting us with your fence. We put a lot of care into every job, and it means so much that you chose us. I hope you're loving it!\n\nIf you have a minute, a Google review would mean the world to us. It helps other families find us:\n${REVIEW_URL}\n\nAnd if anything isn't just right, please let me know and we'll take care of it.`
   }[q.why];
   return `Hi${first ? ` ${first}` : ""}, this is ${sender ? `${sender} with ` : ""}Vasseur Fencing. ${ask}`;
 }
@@ -89,7 +95,7 @@ export function useFollowUps(known: any[], leadIds: Set<string>) {
 
   const all = React.useMemo(() => (state === "ok" ? waitingOn(newestQuotes([known, loaded]).map(toQuote), leadIds, now) : []), [known, leadIds, loaded, now, state]);
   const isDone = (q: Waiting) => {
-    const mark = done.get(q.id);
+    const mark = done.get(q.key);
     return Boolean(mark && (!mark.until || Date.parse(mark.until) > now));
   };
   // Shows right away, and goes back if it couldn't be saved.

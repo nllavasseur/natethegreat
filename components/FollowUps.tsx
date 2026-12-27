@@ -11,7 +11,8 @@ import { readSavedMe } from "@/lib/staff";
 
 const GROUPS = [
   { title: "Waiting on an answer", note: `Pending, with no changes in ${QUIET_DAYS} days`, has: (q: Waiting) => q.why === "answer" },
-  { title: "Estimates to schedule or finish", note: "No appointment coming up", has: (q: Waiting) => q.why !== "answer" }
+  { title: "Estimates to schedule or finish", note: "No appointment coming up", has: (q: Waiting) => q.why === "book" || q.why === "quote" },
+  { title: "Thank them and ask for a review", note: `Jobs finished ${QUIET_DAYS} days ago or more`, has: (q: Waiting) => q.why === "review" }
 ];
 const BUTTON = "grid min-h-11 place-items-center rounded-xl border text-sm font-extrabold ";
 const LINK = "min-h-11 underline underline-offset-2 disabled:opacity-50";
@@ -42,13 +43,13 @@ export default function FollowUps({ list, onClose }: { list: ReturnType<typeof u
     const name = q.customerName || q.phoneNumber;
     const body = (
       <div key={q.id} data-follow-up={q.id} className="rounded-xl border border-[rgba(255,255,255,.18)] bg-[rgba(255,255,255,.06)] p-3">
-        <Link href={q.why === "answer" ? `/estimates/contract?draft=${encodeURIComponent(q.id)}` : `/estimates?draft=${encodeURIComponent(q.id)}`} className="block">
+        <Link href={q.why === "answer" || q.why === "review" ? `/estimates/contract?draft=${encodeURIComponent(q.id)}` : `/estimates?draft=${encodeURIComponent(q.id)}`} className="block">
           <span className="flex items-baseline justify-between gap-3">
             <span className="min-w-0 break-words text-[15px] font-extrabold underline underline-offset-2">{name}</span>
             <span className="shrink-0 text-sm font-extrabold">{q.total ? money(q.total) : ""}</span>
           </span>
           <span className="mt-0.5 block break-words text-[13px]">
-            {q.why === "quote" ? `Appointment was ${day(q.scheduledAt)}, still an estimate` : q.why === "book" ? `Not scheduled. Last changed ${ago(q.days)}` : `Last changed ${ago(q.days)}`}
+            {q.why === "review" ? `Finished about ${ago(q.days)}` : q.why === "quote" ? `Appointment was ${day(q.scheduledAt)}, still an estimate` : q.why === "book" ? `Not scheduled. Last changed ${ago(q.days)}` : `Last changed ${ago(q.days)}`}
           </span>
           {q.projectAddress ? <span className="block break-words text-[12px] text-[var(--muted)]">{q.projectAddress}</span> : null}
         </Link>
@@ -60,13 +61,13 @@ export default function FollowUps({ list, onClose }: { list: ReturnType<typeof u
         ) : <div className="mt-2 text-[13px] font-extrabold text-[rgb(255,214,10)]">No phone number</div>}
         {canSave ? (
           <div className={"mt-2 flex items-center justify-between gap-3 text-[13px] font-extrabold " + (reached === q.id ? "rounded-xl bg-[rgba(255,214,10,.16)] px-3" : "")}>
-            <button type="button" disabled={busy === q.id} onClick={() => void mark(q.id, QUIET_DAYS)} className={LINK}>{busy === q.id ? "Saving…" : reached === q.id ? `Reached out? Hide ${QUIET_DAYS} days` : `Hide for ${QUIET_DAYS} days`}</button>
-            <button type="button" disabled={busy === q.id} onClick={() => void mark(q.id, null)} className={LINK}>Stop reminding</button>
+            <button type="button" disabled={busy === q.key} onClick={() => void mark(q.key, QUIET_DAYS)} className={LINK}>{busy === q.key ? "Saving…" : reached === q.id && q.why !== "review" ? `Reached out? Hide ${QUIET_DAYS} days` : `Hide for ${QUIET_DAYS} days`}</button>
+            <button type="button" disabled={busy === q.key} onClick={() => void mark(q.key, null)} className={LINK}>{q.why === "review" ? (reached === q.id ? "Sent it? Done" : "Done") : "Stop reminding"}</button>
           </div>
         ) : null}
       </div>
     );
-    return canSave ? <SwipeAway key={q.id} onAway={() => void mark(q.id, null)}>{body}</SwipeAway> : body;
+    return canSave ? <SwipeAway key={q.id} onAway={() => void mark(q.key, null)}>{body}</SwipeAway> : body;
   };
 
   return (
@@ -92,14 +93,14 @@ export default function FollowUps({ list, onClose }: { list: ReturnType<typeof u
           <button type="button" aria-expanded={showHidden} onClick={() => setShowHidden((v) => !v)} className="min-h-11 text-left text-[13px] font-extrabold underline underline-offset-2">{showHidden ? "Close" : "See"} hidden ({hidden.length})</button>
         ) : null}
         {showHidden ? hidden.map((q) => {
-          const m = done.get(q.id);
+          const m = done.get(q.key);
           return (
             <div key={q.id} className="flex items-center justify-between gap-3 rounded-xl border border-[rgba(255,255,255,.14)] px-3 py-2">
               <div className="min-w-0">
                 <div className="break-words text-sm font-extrabold">{q.customerName || q.phoneNumber}</div>
-                <div className="text-[12px] text-[var(--muted)]">{m?.until ? `Back ${day(m.until)}` : "Stopped"}, by {m?.by_name}</div>
+                <div className="text-[12px] text-[var(--muted)]">{m?.until ? `Back ${day(m.until)}` : q.why === "review" ? "Review done" : "Stopped"}, by {m?.by_name}</div>
               </div>
-              <SecondaryButton className="min-h-11 shrink-0" disabled={busy === q.id} onClick={() => void mark(q.id, 0)}>Put back</SecondaryButton>
+              <SecondaryButton className="min-h-11 shrink-0" disabled={busy === q.key} onClick={() => void mark(q.key, 0)}>Put back</SecondaryButton>
             </div>
           );
         }) : null}

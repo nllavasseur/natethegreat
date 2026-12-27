@@ -1903,6 +1903,15 @@ export default function QuotesPage() {
   const leadIds = useMemo(() => new Set(newLeads.map((l) => l.draft_id)), [newLeads]);
   const followUps = useFollowUps(drafts, leadIds);
   const [followUpOpen, setFollowUpOpen] = useState(false);
+  // From the review notification.
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has("followup")) return;
+    const t = window.setTimeout(() => {
+      window.history.replaceState(window.history.state, "", "/quotes");
+      setFollowUpOpen(true);
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, []);
   const searchRef = useRef<HTMLInputElement | null>(null);
   // All in the tap itself, or an iPhone won't bring up the keyboard.
   const goToSearch = () => {
