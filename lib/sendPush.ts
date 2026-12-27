@@ -46,7 +46,8 @@ export const pushNote = (note: Note, phones: Phone[], onGone?: (endpoint: string
     phones,
     (role) => ({
       id: note.id,
-      title: `${note.daily ? "Today's note" : "New note"} from ${note.posted_by_name}`,
+      // Not "from": iPhones put "from" and the app's name right after this.
+      title: note.daily ? `${note.posted_by_name}'s note for today` : `${note.posted_by_name} sent a note`,
       body: `${note.job_name ? `${note.job_name}: ` : ""}${note.body || "Sent a picture"}`.slice(0, 300),
       url: role === "crew" ? "/crew" : "/calendar"
     }),
