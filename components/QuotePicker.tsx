@@ -245,22 +245,28 @@ export default function QuotePicker({
                 {QUOTES_RANGES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
               </select>
             </div>
-            {tabs.map((t, i) => (
+            {tabs.map((t, i) => {
+              const count = found.filter(t.has).length;
+              // Matches the New leads bar on the Quotes page.
+              const isLeads = t.key === "leads" && count > 0;
+              const isOn = i === shownTab;
+              return (
               <button
                 key={t.key}
                 type="button"
-                aria-pressed={i === shownTab}
+                aria-pressed={isOn}
                 onClick={() => {
                   swipe.reset();
                   setHeading(0);
                   setRows(FIRST_ROWS);
                   setAt(i);
                 }}
-                className={"shrink-0 whitespace-nowrap rounded-full border px-3 py-2 text-[12px] font-extrabold " + (i === shownTab ? "border-white bg-[rgba(255,255,255,.24)]" : "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.06)] text-[rgba(255,255,255,.8)]")}
+                className={"inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-2 text-[12px] font-extrabold " + (isLeads ? (isOn ? "border-white bg-[rgb(110,112,40)]" : "border-[rgb(255,214,10)] bg-[rgb(62,64,30)]") : isOn ? "border-white bg-[rgba(255,255,255,.24)]" : "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.06)] text-[rgba(255,255,255,.8)]")}
               >
-                {t.label} · {found.filter(t.has).length}
+                {isLeads ? <><span className="-my-1 grid h-5 min-w-5 place-items-center rounded-full bg-[rgb(230,50,50)] px-1 text-[11px] font-black leading-none">{count}</span>{t.label}</> : `${t.label} · ${count}`}
               </button>
-            ))}
+              );
+            })}
           </div>
           {query.trim() && active !== "all" ? (
             <button
