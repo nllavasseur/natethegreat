@@ -38,7 +38,7 @@ export default function CrewPage() {
   return (
     <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+136px)]">
       <h1 className="!text-xl font-black !normal-case !tracking-tight">{SECTIONS.find((s) => s.key === section)?.label}</h1>
-      {section === "hours" ? <CrewTime installs={installs} today={today} /> : section === "off" ? <CrewDaysOff list={list} installs={installs} onRefresh={load} /> : <CrewPeople />}
+      {section === "hours" ? <CrewTime installs={installs} today={today} timeOff={list ?? []} /> : section === "off" ? <CrewDaysOff list={list} installs={installs} onRefresh={load} /> : <CrewPeople />}
       {portalReady
         ? createPortal(
             <div className="vf-sharp fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate" aria-label="Crew sections">

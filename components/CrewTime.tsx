@@ -12,8 +12,13 @@ import { approveTime, deleteTime, fetchAdp, fetchEdits, fetchJobOptions, fetchOp
 import { fetchStaff, readSavedMe, type StaffRow } from "@/lib/staff";
 import { fetchTime, fetchTimeSettings, TIME_COLUMNS } from "@/lib/timeClock";
 import { byDay, clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, momentOf, msOf, placeName, shiftDay, timeOf, unpaidDrives, weekOf, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
+import { isOffOn, type TimeOff } from "@/lib/timeOff";
+import { useSwipe } from "@/lib/useSwipe";
 
 const FAR_MILES = 0.5;
+const GAP_PX = 20;
+// "7:00am", to fit a day on one line.
+const shortTime = (at: string) => clockTime(at).replace(/\s?([AP])M/i, (_, x) => `${x.toLowerCase()}m`);
 const LONG_MS = 14 * 3_600_000;
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const FREQUENCIES = { weekly: "Every week", biweekly: "Every 2 weeks", semimonthly: "Twice a month", monthly: "Once a month" };
@@ -222,7 +227,12 @@ type Last = { first: string; entries: TimeEntry[]; open: TimeEntry[]; edits: Tim
 const LAST_KEY = "vf_last_crew_time_v1";
 const isThisWeek = (l: Last | undefined): l is Last => Boolean(l && l.first === weekOf(dayOf(Date.now()), l.settings.week_start));
 
-export default function CrewTime({ installs, today }: { installs: Install[]; today: Date }) {
+export default function CrewTime({ installs, today, timeOff }: { installs: Install[]; today: Date; timeOff: TimeOff[] }) {
+  const [picked, setPicked] = React.useState("");
+  // Which way the employees are sliding, so the name changes as the finger lifts.
+  const [heading, setHeading] = React.useState<-1 | 0 | 1>(0);
+  // Stays open from one person to the next, to compare the same day.
+  const [openDay, setOpenDay] = React.useState("");
   const [settings, setSettings] = React.useState<TimeSettings>(DEFAULT_SETTINGS);
   const [back, setBack] = React.useState(0);
   const [now, setNow] = React.useState(0);
@@ -359,6 +369,99 @@ export default function CrewTime({ installs, today }: { installs: Install[]; tod
       e.kind === "job" && e.in_lat == null && !edits.some((x) => x.entry_id === e.id) ? "No location" : ""
     ].filter(Boolean);
 
+  const at = Math.max(0, people.findIndex((p) => p.user_id === picked));
+  const trackRef = React.useRef<HTMLDivElement | null>(null);
+  const tabsRef = React.useRef<HTMLDivElement | null>(null);
+  const swipe = useSwipe({
+    el: () => trackRef.current,
+    width: () => (trackRef.current?.offsetWidth ?? window.innerWidth) + GAP_PX,
+    has: (side) => Boolean(people[at + side]),
+    firmEnds: true,
+    onRelease: setHeading,
+    commit: (side) => {
+      setHeading(0);
+      setPicked(people[at + side].user_id);
+    }
+  });
+  const area = React.useCallback((el: HTMLDivElement | null) => swipe.area(el), [swipe]);
+  React.useEffect(() => {
+    const row = tabsRef.current;
+    const tab = row?.querySelector<HTMLElement>("[aria-pressed='true']");
+    if (row && tab) row.scrollTo({ left: tab.offsetLeft - row.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2, behavior: "smooth" });
+  }, [at, heading]);
+
+  // One person's week: a line for each day, which opens to what they worked on.
+  const renderPerson = (p: StaffRow) => {
+    const his = all.filter((e) => e.user_id === p.user_id);
+    const shown = his.filter((e) => days.includes(dayOf(e.in_at)));
+    const worked = byDay(his.filter((e) => !unpaid.has(e.id)), now);
+    const isJobCost = isOffice(p.user_id);
+    const total = days.reduce((n, d) => n + (worked.get(d) ?? 0), 0);
+    const over = isJobCost ? 0 : Math.max(0, total - settings.overtime_after * 3_600_000);
+    const waiting = isJobCost ? [] : shown.filter((e) => e.out_at && !e.approved_at);
+    const approved = shown.filter((e) => e.approved_at);
+    const onNow = open.find((e) => e.user_id === p.user_id);
+    return (
+      <GlassCard className="p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="break-words text-lg font-black">{p.name}</div>
+            {onNow ? <div className="break-words text-[13px] font-extrabold text-[rgb(150,240,190)]">On the clock: {placeName(onNow)}, since {dayOf(onNow.in_at) === dayOf(now) ? "" : `${dayName(dayOf(onNow.in_at))}, `}{clockTime(onNow.in_at)}</div> : null}
+          </div>
+          <div className="shrink-0 text-right">
+            <div className="text-lg font-black tabular-nums">{duration(total)}</div>
+            {over ? <div className="text-[13px] font-extrabold text-[rgb(255,214,10)]">{duration(over)} overtime</div> : null}
+          </div>
+        </div>
+        <div className="mt-2">
+          {days.map((d) => {
+            // One that ran past midnight belongs to both days.
+            const list = his.filter((e) => dayOf(e.in_at) <= d && dayOf(e.out_at ?? now) >= d);
+            const isOpen = openDay === d;
+            const last = list.at(-1);
+            const isOff = timeOff.some((t) => t.name === p.name && isOffOn(t, d));
+            const needsLook = list.some((e) => flags(e).some((f) => !f.startsWith("Not paid")));
+            return (
+              <div key={d} className="border-t border-[rgba(255,255,255,.2)]">
+                <button type="button" aria-expanded={isOpen} onClick={() => setOpenDay(isOpen ? "" : d)} className="flex min-h-12 w-full items-center gap-2 text-left text-sm">
+                  <span className={"w-[88px] shrink-0 whitespace-nowrap font-extrabold" + (d === dayOf(now) ? " text-[rgb(150,240,190)]" : "")}>{dayName(d)}</span>
+                  <span className="min-w-0 flex-1 whitespace-nowrap text-[13px]">
+                    {last ? `${shortTime(list[0].in_at)} – ${last.out_at ? shortTime(last.out_at) : "now"}` : isOff ? <span className="font-extrabold text-[rgb(255,214,10)]">Off</span> : "–"}
+                  </span>
+                  {needsLook ? <span role="img" aria-label="Something to check" className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[rgb(255,214,10)] text-[12px] font-black text-black">!</span> : null}
+                  <span className="shrink-0 font-extrabold tabular-nums">{list.length ? duration(worked.get(d) ?? 0) : ""}</span>
+                  <span aria-hidden="true" className={"shrink-0 text-xs" + (isOpen ? " rotate-180" : "")}>▾</span>
+                </button>
+                {isOpen ? (
+                  <div className="mb-3 grid gap-2">
+                    {list.map((e) => (
+                      <button key={e.id} type="button" onClick={() => setEditing({ entry: e, userId: e.user_id, name: p.name, day: dayOf(e.in_at) })} className="flex min-h-12 w-full items-start justify-between gap-3 rounded-xl border border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.2)] px-3 py-2 text-left text-sm">
+                        <span className="min-w-0">
+                          <span className="block break-words font-extrabold">{placeName(e)}</span>
+                          <span className="block text-[13px]">{clockTime(e.in_at)} – {e.out_at ? clockTime(e.out_at) : "now"}</span>
+                          {flags(e).length ? <span className="block text-[12px] font-extrabold text-[rgb(255,214,10)]">{flags(e).join(" · ")}</span> : null}
+                          {edits.filter((x) => x.entry_id === e.id).map((x) => <span key={x.id} className="block text-[12px] text-[rgba(255,255,255,.85)]">{x.edited_by_name} fixed it: {x.reason}</span>)}
+                        </span>
+                        <span className="shrink-0 text-right tabular-nums">{duration(msOf(e, now))}{e.approved_at ? <span className="block text-[12px] text-[rgb(150,240,190)]">✓ Approved</span> : null}<span className="block text-[12px] font-extrabold underline underline-offset-2">Fix</span></span>
+                      </button>
+                    ))}
+                    <button type="button" disabled={!p.active || d > dayOf(now)} onClick={() => setEditing({ entry: null, userId: p.user_id, name: p.name, day: d })} className="min-h-11 justify-self-start text-[13px] font-extrabold underline underline-offset-2 disabled:opacity-50">Add time</button>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+        {isJobCost ? <div className="border-t border-[rgba(255,255,255,.2)] pt-2 text-[12px]">For job costs only. Never in the ADP file.</div> : null}
+        {waiting.length ? (
+          <PrimaryButton className="mt-2 min-h-11 w-full" disabled={Boolean(busy) || !isCurrent} onClick={() => void approve(waiting, true, p.name)}>{busy === p.user_id ? "Saving…" : `Approve ${duration(waiting.reduce((n, e) => n + (unpaid.has(e.id) ? 0 : msOf(e, now)), 0))}`}</PrimaryButton>
+        ) : approved.length ? (
+          <SecondaryButton className="mt-2 min-h-11 w-full" disabled={Boolean(busy) || !isCurrent} onClick={() => window.confirm(`Take back approval of ${p.name}'s week?`) && void approve(approved, false, p.name)}>✓ Approved</SecondaryButton>
+        ) : null}
+      </GlassCard>
+    );
+  };
+
   return (
     <>
       <PullToRefresh onRefresh={load} />
@@ -369,79 +472,64 @@ export default function CrewTime({ installs, today }: { installs: Install[]; tod
 
       {Array.isArray(entries) ? (
         <>
-          {meId && adp && adp !== "off" ? <TimeClock me={{ id: meId }} installs={installs} today={today} /> : null}
-          <GlassCard className="p-4">
-            <div className="text-base font-black">On the clock now</div>
-            {open.map((e) => (
-              <div key={e.id} className="mt-2 flex items-start justify-between gap-3 text-sm">
-                <div className="min-w-0">
-                  <div className="break-words font-extrabold">{e.name}: {placeName(e)}</div>
-                  <div className="text-[13px]">Since {dayOf(e.in_at) === dayOf(now) ? "" : `${dayName(dayOf(e.in_at))}, `}{clockTime(e.in_at)}</div>
-                  {flags(e).length ? <div className="text-[12px] font-extrabold text-[rgb(255,214,10)]">{flags(e).join(" · ")}</div> : null}
-                </div>
-                <div className="shrink-0 text-right">
-                  <div className="font-black tabular-nums">{duration(msOf(e, now))}</div>
-                  <button type="button" className="min-h-9 text-[12px] font-extrabold underline underline-offset-2" onClick={() => setEditing({ entry: e, userId: e.user_id, name: e.name, day: dayOf(now) })}>Fix</button>
-                </div>
-              </div>
-            ))}
-            {open.length ? null : <div className="mt-1 text-sm">No one.</div>}
-          </GlassCard>
-
           <div className="flex items-center justify-between gap-2">
             <SecondaryButton aria-label="Week before" className="min-h-11" onClick={() => setBack((n) => n + 1)}>‹</SecondaryButton>
             <div className="text-base font-black">{back ? `${dayName(days[0])} – ${dayName(days[6])}` : "This week"}</div>
             <SecondaryButton aria-label="Week after" className="min-h-11" disabled={!back} onClick={() => setBack((n) => n - 1)}>›</SecondaryButton>
           </div>
 
-          {people.map((p) => {
-            const his = all.filter((e) => e.user_id === p.user_id);
-            const shown = his.filter((e) => days.includes(dayOf(e.in_at)));
-            const worked = byDay(his.filter((e) => !unpaid.has(e.id)), now);
-            const isJobCost = isOffice(p.user_id);
-            const total = days.reduce((n, d) => n + (worked.get(d) ?? 0), 0);
-            const over = isJobCost ? 0 : Math.max(0, total - settings.overtime_after * 3_600_000);
-            const waiting = isJobCost ? [] : shown.filter((e) => e.out_at && !e.approved_at);
-            const approved = shown.filter((e) => e.approved_at);
-            return (
-              <GlassCard key={p.user_id} className="p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 break-words text-lg font-black">{p.name}</div>
-                  <div className="shrink-0 text-right">
-                    <div className="text-lg font-black tabular-nums">{duration(total)}</div>
-                    {over ? <div className="text-[13px] font-extrabold text-[rgb(255,214,10)]">{duration(over)} overtime</div> : null}
-                  </div>
-                </div>
-                {shown.map((e, i) => (
-                  <div key={e.id} className={"mt-2 " + (i && dayOf(shown[i - 1].in_at) === dayOf(e.in_at) ? "" : "border-t border-[rgba(255,255,255,.2)] pt-2")}>
-                    {i && dayOf(shown[i - 1].in_at) === dayOf(e.in_at) ? null : (
-                      <div className="flex justify-between gap-3 text-[13px] font-extrabold"><span>{dayName(dayOf(e.in_at))}</span><span className="tabular-nums">{duration(worked.get(dayOf(e.in_at)) ?? 0)}</span></div>
-                    )}
-                    <button type="button" onClick={() => setEditing({ entry: e, userId: e.user_id, name: p.name, day: dayOf(e.in_at) })} className="flex min-h-11 w-full items-center justify-between gap-3 text-left text-sm">
-                      <span className="min-w-0">
-                        <span className="block break-words font-extrabold underline underline-offset-2">{placeName(e)}</span>
-                        <span className="block text-[13px]">{clockTime(e.in_at)} – {e.out_at ? clockTime(e.out_at) : "now"}</span>
-                        {flags(e).length ? <span className="block text-[12px] font-extrabold text-[rgb(255,214,10)]">{flags(e).join(" · ")}</span> : null}
-                        {edits.filter((x) => x.entry_id === e.id).map((x) => <span key={x.id} className="block text-[12px] text-[rgba(255,255,255,.85)]">{x.edited_by_name} fixed it: {x.reason}</span>)}
-                      </span>
-                      <span className="shrink-0 text-right tabular-nums">{duration(msOf(e, now))}{e.approved_at ? <span className="block text-[12px] text-[rgb(150,240,190)]">✓ Approved</span> : null}</span>
+          {people.length ? (
+            <div>
+              {people.length > 1 ? (
+                <div ref={tabsRef} className="mb-2 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Employee">
+                  {people.map((p, i) => (
+                    <button
+                      key={p.user_id}
+                      type="button"
+                      aria-pressed={i === at + heading}
+                      onClick={() => {
+                        swipe.reset();
+                        setHeading(0);
+                        setPicked(p.user_id);
+                      }}
+                      className={"inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-4 text-[14px] font-extrabold " + (i === at + heading ? "border-[rgba(185,135,255,.80)] bg-[rgba(150,80,255,.42)]" : "border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.22)]")}
+                    >
+                      {p.name}
+                      {open.some((e) => e.user_id === p.user_id) ? <span role="img" aria-label="On the clock" className="h-2.5 w-2.5 rounded-full bg-[rgb(60,225,140)]" /> : null}
                     </button>
-                  </div>
-                ))}
-                {shown.length ? null : <div className="mt-1 text-sm">No hours this week.</div>}
-                {isJobCost ? <div className="mt-2 text-[12px]">For job costs only. Never in the ADP file.</div> : null}
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <SecondaryButton className="min-h-11" disabled={!p.active} onClick={() => setEditing({ entry: null, userId: p.user_id, name: p.name, day: days.includes(dayOf(now)) ? dayOf(now) : days[0] })}>Add time</SecondaryButton>
-                  {waiting.length ? (
-                    <PrimaryButton className="min-h-11" disabled={Boolean(busy) || !isCurrent} onClick={() => void approve(waiting, true, p.name)}>{busy === p.user_id ? "Saving…" : `Approve ${duration(waiting.reduce((n, e) => n + (unpaid.has(e.id) ? 0 : msOf(e, now)), 0))}`}</PrimaryButton>
-                  ) : approved.length ? (
-                    <SecondaryButton className="min-h-11" disabled={Boolean(busy) || !isCurrent} onClick={() => window.confirm(`Take back approval of ${p.name}'s week?`) && void approve(approved, false, p.name)}>✓ Approved</SecondaryButton>
-                  ) : null}
+                  ))}
                 </div>
-              </GlassCard>
-            );
-          })}
+              ) : null}
+              <div
+                ref={area}
+                className="-mx-4 px-4"
+                style={{ touchAction: "pan-y", overflowX: "clip" }}
+                onPointerDown={(e) => swipe.down(e)}
+                onPointerMove={(e) => swipe.move(e)}
+                onPointerUp={(e) => swipe.end(e)}
+                onPointerCancel={(e) => swipe.end(e, true)}
+                onClickCapture={(e) => {
+                  if (!swipe.justSwiped()) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+              >
+                <div ref={trackRef} className="vf-swipe-track relative">
+                  {([-1, 0, 1] as const).map((side) => {
+                    const p = people[at + side];
+                    return p ? (
+                      <div key={p.user_id} data-side={side} inert={side !== 0} className={side ? "absolute top-0 w-full" : undefined} style={side ? { [side === 1 ? "left" : "right"]: `calc(100% + ${GAP_PX}px)` } : undefined}>
+                        {renderPerson(p)}
+                      </div>
+                    ) : null;
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : null}
           {people.length ? null : <div className="text-sm">No one on your crew list yet.</div>}
+
+          {meId && adp && adp !== "off" ? <TimeClock me={{ id: meId }} installs={installs} today={today} /> : null}
 
           <GlassCard className="p-4">
             <div className="text-base font-black">Hours for payroll, {back ? `${dayName(days[0])} – ${dayName(days[6])}` : "this week"}</div>
