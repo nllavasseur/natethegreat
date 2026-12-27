@@ -1515,7 +1515,7 @@ export default function QuotesPage() {
       return "border-[rgba(31,200,120,.40)] bg-[linear-gradient(180deg,rgba(31,200,120,.22),rgba(31,200,120,.10))]";
     }
     if (s === "complete") {
-      return "border-[rgba(255,255,255,.18)] bg-[linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.04))]";
+      return "border-[rgba(70,220,220,.45)] bg-[linear-gradient(180deg,rgba(20,184,184,.26),rgba(20,184,184,.12))]";
     }
     if (s === "void") {
       return "border-[rgba(255,80,80,.40)] bg-[linear-gradient(180deg,rgba(255,80,80,.22),rgba(255,80,80,.10))]";
@@ -1526,7 +1526,7 @@ export default function QuotesPage() {
   function statusPillClass(s: DraftEntry["status"]) {
     if (s === "pending") return "bg-[rgba(255,214,10,.22)] border-[rgba(255,214,10,.40)]";
     if (s === "sold") return "bg-[rgba(31,200,120,.22)] border-[rgba(31,200,120,.40)]";
-    if (s === "complete") return "bg-[rgba(255,255,255,.10)] border-[rgba(255,255,255,.18)]";
+    if (s === "complete") return "bg-[rgba(20,184,184,.32)] border-[rgba(70,220,220,.65)]";
     if (s === "void") return "bg-[rgba(255,80,80,.22)] border-[rgba(255,80,80,.40)]";
     return "bg-[rgba(64,156,255,.30)] border-[rgba(64,156,255,.55)]";
   }
@@ -1538,7 +1538,6 @@ export default function QuotesPage() {
 
   function filterPillClass(s: DraftEntry["status"] | "all") {
     if (s === "all") return "bg-[rgba(150,80,255,.42)] border-[rgba(185,135,255,.80)]";
-    if (s === "complete") return "bg-[rgba(20,184,184,.32)] border-[rgba(70,220,220,.65)]";
     return statusPillClass(s);
   }
 

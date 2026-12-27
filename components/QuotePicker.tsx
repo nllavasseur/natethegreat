@@ -42,7 +42,7 @@ const STATUS: Record<string, { label: string; card: string }> = {
   estimate: { label: "Estimate", card: "border-[rgba(64,156,255,.55)] bg-[rgba(64,156,255,.18)]" },
   pending: { label: "Pending", card: "border-[rgba(255,214,10,.45)] bg-[rgba(255,214,10,.15)]" },
   sold: { label: "Sold", card: "border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.15)]" },
-  complete: { label: "Complete", card: "border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.08)]" }
+  complete: { label: "Complete", card: "border-[rgba(70,220,220,.5)] bg-[rgba(20,184,184,.18)]" }
 };
 const PAGE_GAP_PX = 16;
 const FIRST_ROWS = 40;
