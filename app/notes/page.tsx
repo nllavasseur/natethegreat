@@ -30,9 +30,14 @@ const PAGES = [
 type Page = (typeof PAGES)[number]["key"];
 
 const longDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
-const monthName = (month: string) => new Date(`${month}-01T12:00:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+// Daily notes from today on are one list, however many months ahead they go. Sorts
+// after every month, so swiping back from it goes back in time.
+const UPCOMING = "upcoming";
+const monthName = (month: string) => month === UPCOMING ? "Today and upcoming" : new Date(`${month}-01T12:00:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 // Filed under the day it was for, or the day it was sent.
 const dateOf = (n: CrewNote) => n.day ?? toKey(new Date(n.created_at));
+const listOf = (n: CrewNote) => (n.day && n.day >= toKey(new Date()) ? UPCOMING : dateOf(n).slice(0, 7));
+const dayTitle = (iso: string) => (iso === toKey(new Date()) ? "Today, " : iso === toKey(addDays(new Date(), 1)) ? "Tomorrow, " : "") + longDay(iso);
 
 // Lit up when it's hiding something.
 function Filter({ label, value, options, onChange }: { label: string; value: string; options: ReadonlyArray<{ key: string; label: string }>; onChange: (key: string) => void }) {
@@ -98,11 +103,11 @@ export default function NotesPage() {
     .filter((n) => !person || n.posted_by === person.id || isFor(n, person))
     .filter((n) => kind === "all" || (canFinish(n, people) && Boolean(n.done_at) === (kind === "done")))
     .filter((n) => searchRank(query, [n.body, n.job_name, n.posted_by_name, noteTo(n), longDay(dateOf(n)), monthName(dateOf(n).slice(0, 7))]) !== null)
-    .sort((a, b) => dateOf(b).localeCompare(dateOf(a)) || b.created_at.localeCompare(a.created_at));
+    // Soonest first for what's coming up, newest first for looking back.
+    .sort((a, b) => (listOf(a) === UPCOMING && listOf(b) === UPCOMING ? dateOf(a).localeCompare(dateOf(b)) : dateOf(b).localeCompare(dateOf(a))) || b.created_at.localeCompare(a.created_at));
   // Only months with something in them, oldest first, so swiping back goes back.
-  const months = [...new Set(found.map((n) => dateOf(n).slice(0, 7)))].sort();
-  const thisMonth = toKey(new Date()).slice(0, 7);
-  const month = months.includes(monthPicked) ? monthPicked : (months.filter((m) => m <= thisMonth).at(-1) ?? months[0] ?? "");
+  const months = [...new Set(found.map(listOf))].sort();
+  const month = months.includes(monthPicked) ? monthPicked : (months.at(-1) ?? "");
   const at = months.indexOf(month);
 
   const trackRef = React.useRef<HTMLDivElement | null>(null);
@@ -163,10 +168,10 @@ export default function NotesPage() {
   };
 
   const renderMonth = (m: string, limit?: number) => {
-    const list = found.filter((n) => dateOf(n).startsWith(m)).slice(0, limit);
+    const list = found.filter((n) => listOf(n) === m).slice(0, limit);
     return list.map((n, i) => (
       <React.Fragment key={n.id}>
-        {i && dateOf(list[i - 1]) === dateOf(n) ? null : <div className={"text-[13px] font-extrabold text-[rgba(255,255,255,.9)]" + (i ? " pt-2" : "")}>{longDay(dateOf(n))}</div>}
+        {i && dateOf(list[i - 1]) === dateOf(n) ? null : <div className={"text-[13px] font-extrabold text-[rgba(255,255,255,.9)]" + (i ? " pt-2" : "")}>{page === "daily" ? dayTitle(dateOf(n)) : longDay(dateOf(n))}</div>}
         <GlassCard className="p-3">
           <OfficeNote note={n} reads={data!.reads} people={people} onError={setMessage} />
           <button type="button" onClick={() => void remove(n)} className="mt-1 min-h-9 text-[12px] font-extrabold text-[var(--muted)] underline underline-offset-2">Delete</button>
@@ -220,7 +225,7 @@ export default function NotesPage() {
               </select>
             </div>
             <div className="shrink-0 text-[13px] font-extrabold text-[rgba(255,255,255,.9)]">
-              {found.filter((n) => dateOf(n).startsWith(titleMonth)).length} note{found.filter((n) => dateOf(n).startsWith(titleMonth)).length === 1 ? "" : "s"}
+              {found.filter((n) => listOf(n) === titleMonth).length} note{found.filter((n) => listOf(n) === titleMonth).length === 1 ? "" : "s"}
             </div>
           </div>
           <div
