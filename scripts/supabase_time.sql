@@ -1,0 +1,395 @@
+-- Time clock for the crew. Run once, after scripts/supabase_crew_notes.sql. Safe to
+-- run again.
+
+begin;
+
+create table if not exists public.vf_time_entries (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null,
+  user_id uuid not null,
+  name text not null,
+  kind text not null check (kind in ('job', 'shop', 'drive')),
+  job_id text null,
+  job_name text null,
+  in_at timestamptz not null,
+  out_at timestamptz null,
+  in_lat double precision null,
+  in_lng double precision null,
+  in_accuracy double precision null,
+  out_lat double precision null,
+  out_lng double precision null,
+  out_accuracy double precision null,
+  -- Sent after the fact with the phone's own time, because there was no signal.
+  in_late boolean not null default false,
+  out_late boolean not null default false,
+  approved_at timestamptz null,
+  approved_by_name text null,
+  reminded_at timestamptz null,
+  created_at timestamptz not null default now(),
+  check ((kind = 'job') = (job_id is not null)),
+  check (out_at is null or out_at >= in_at),
+  check (approved_at is null or out_at is not null)
+);
+create unique index if not exists vf_time_one_open on public.vf_time_entries (user_id) where out_at is null;
+create index if not exists vf_time_week_idx on public.vf_time_entries (workspace_id, in_at);
+create index if not exists vf_time_job_idx on public.vf_time_entries (workspace_id, job_id) where job_id is not null;
+
+-- Every tap that has been handled, so one sent twice only counts once.
+create table if not exists public.vf_time_punches (
+  id uuid primary key,
+  user_id uuid not null,
+  created_at timestamptz not null default now()
+);
+
+-- What the office changed. Kept even if the entry is deleted.
+create table if not exists public.vf_time_edits (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null,
+  entry_id uuid not null,
+  before jsonb null,
+  after jsonb null,
+  reason text not null check (length(trim(reason)) between 1 and 500),
+  edited_by_name text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists vf_time_edits_idx on public.vf_time_edits (entry_id, created_at);
+
+create table if not exists public.vf_pay_settings (
+  user_id uuid primary key references public.vf_staff (user_id) on delete cascade,
+  workspace_id uuid not null,
+  adp_file_number text not null default '',
+  -- With payroll taxes and insurance, for job costs. Not what they're paid.
+  hourly_cost numeric(8, 2) null check (hourly_cost >= 0)
+);
+
+create table if not exists public.vf_time_settings (
+  workspace_id uuid primary key,
+  pay_frequency text not null default 'weekly' check (pay_frequency in ('weekly', 'biweekly', 'semimonthly', 'monthly')),
+  -- 0 is Sunday.
+  week_start int not null default 0 check (week_start between 0 and 6),
+  overtime_after numeric(5, 2) not null default 40 check (overtime_after > 0)
+);
+
+create table if not exists public.vf_time_exports (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null,
+  first_day date not null,
+  last_day date not null check (last_day >= first_day),
+  exported_by_name text not null,
+  created_at timestamptz not null default now(),
+  -- Something in it was changed after the file was made.
+  changed_at timestamptz null
+);
+
+do $$
+declare t text;
+begin
+  foreach t in array array['vf_time_entries', 'vf_time_punches', 'vf_time_edits', 'vf_pay_settings', 'vf_time_settings', 'vf_time_exports'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
+  end loop;
+end $$;
+
+create or replace function public.vf_my_workspace()
+returns uuid language sql stable security definer set search_path = '' as $$
+  select s.workspace_id from public.vf_staff s where s.user_id = auth.uid() and s.active;
+$$;
+
+-- Read only. Every change goes through the functions below.
+grant select on public.vf_time_entries, public.vf_time_edits, public.vf_pay_settings, public.vf_time_settings, public.vf_time_exports to authenticated;
+drop policy if exists "See" on public.vf_time_entries;
+create policy "See" on public.vf_time_entries for select to authenticated
+  using (workspace_id = (select public.vf_my_workspace()) and ((select public.vf_is_office()) or user_id = auth.uid()));
+do $$
+declare t text;
+begin
+  foreach t in array array['vf_time_edits', 'vf_pay_settings', 'vf_time_settings', 'vf_time_exports'] loop
+    execute format('drop policy if exists "Office" on public.%I', t);
+    execute format('create policy "Office" on public.%I for select to authenticated
+      using ((select public.vf_is_office()) and workspace_id = (select public.vf_my_workspace()))', t);
+  end loop;
+end $$;
+-- The crew needs to know which day their week starts.
+drop policy if exists "Office" on public.vf_time_settings;
+drop policy if exists "See" on public.vf_time_settings;
+create policy "See" on public.vf_time_settings for select to authenticated using (workspace_id = (select public.vf_my_workspace()));
+
+-- A change inside a pay period that was already sent to payroll.
+create or replace function public.vf_mark_export_changed()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  e record;
+begin
+  if tg_op = 'UPDATE' and (old.in_at, old.out_at, old.user_id) is not distinct from (new.in_at, new.out_at, new.user_id) then
+    return null;
+  end if;
+  for e in select v.workspace_id, v.in_at, v.out_at from (values (old.workspace_id, old.in_at, old.out_at), (new.workspace_id, new.in_at, new.out_at)) v (workspace_id, in_at, out_at) where v.in_at is not null loop
+    update public.vf_time_exports x set changed_at = now()
+    where x.workspace_id = e.workspace_id and x.changed_at is null
+      and (e.in_at at time zone 'America/New_York')::date <= x.last_day
+      and (coalesce(e.out_at, e.in_at) at time zone 'America/New_York')::date >= x.first_day;
+  end loop;
+  return null;
+end $$;
+drop trigger if exists vf_mark_export_changed on public.vf_time_entries;
+create trigger vf_mark_export_changed after insert or update or delete on public.vf_time_entries
+  for each row execute function public.vf_mark_export_changed();
+
+-- Clocks the person signed in in or out. p_action: 'in' (also switches jobs) or
+-- 'out'. p_at is the phone's time, used only when the tap was sent late.
+create or replace function public.vf_punch(p_id uuid, p_action text, p_kind text, p_job text, p_at timestamptz, p_lat double precision, p_lng double precision, p_accuracy double precision)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  me public.vf_staff;
+  cur public.vf_time_entries;
+  late boolean := p_at < now() - interval '2 minutes';
+  at timestamptz;
+  latest timestamptz;
+  jname text;
+begin
+  select * into me from public.vf_staff s where s.user_id = auth.uid() and s.active and s.role = 'crew';
+  if me.user_id is null then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  if p_id is null or p_at is null or p_action not in ('in', 'out') then
+    raise exception 'bad_punch';
+  end if;
+  -- One at a time per person, so two taps at once can't both go through.
+  perform pg_advisory_xact_lock(hashtextextended('vf_punch' || me.user_id::text, 0));
+  insert into public.vf_time_punches (id, user_id) values (p_id, me.user_id) on conflict do nothing;
+  if not found then
+    return;
+  end if;
+
+  -- To the millisecond, which is as fine as the app can send back.
+  at := date_trunc('milliseconds', case when late then greatest(p_at, now() - interval '7 days') else now() end);
+  select * into cur from public.vf_time_entries e where e.user_id = me.user_id and e.out_at is null;
+
+  if p_action = 'in' then
+    if p_kind not in ('job', 'shop', 'drive') or (p_kind = 'job') <> (p_job is not null) then
+      raise exception 'bad_punch';
+    end if;
+    if p_kind = 'job' then
+      -- One started with no signal may have been finished by the time it's sent.
+      select coalesce(nullif(trim(q.customer_name), ''), nullif(trim(q.title), ''), q.project_address, 'Job') into jname
+      from public.vf_quotes q
+      where q.workspace_id = me.workspace_id and q.id = p_job
+        and (public.vf_can_see_install_job(q.id) or (late and q.status in ('sold', 'complete')));
+      if jname is null then
+        raise exception 'job_gone';
+      end if;
+    end if;
+    if cur.id is not null and cur.kind = p_kind and cur.job_id is not distinct from p_job then
+      return;
+    end if;
+  elsif cur.id is null then
+    return;
+  end if;
+
+  -- Never before what's already recorded.
+  select max(greatest(e.in_at, coalesce(e.out_at, e.in_at))) into latest from public.vf_time_entries e where e.user_id = me.user_id;
+  at := greatest(at, coalesce(latest, at));
+
+  if cur.id is not null then
+    update public.vf_time_entries e set out_at = at, out_late = late, out_lat = p_lat, out_lng = p_lng, out_accuracy = p_accuracy where e.id = cur.id;
+  end if;
+  if p_action = 'in' then
+    insert into public.vf_time_entries (workspace_id, user_id, name, kind, job_id, job_name, in_at, in_late, in_lat, in_lng, in_accuracy)
+    values (me.workspace_id, me.user_id, me.name, p_kind, p_job, jname, at, late, p_lat, p_lng, p_accuracy);
+  end if;
+end $$;
+
+-- Adds a missed shift (p_id null) or corrects one. Takes back any approval.
+create or replace function public.vf_edit_time(p_id uuid, p_user uuid, p_kind text, p_job text, p_in timestamptz, p_out timestamptz, p_reason text)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  me public.vf_staff;
+  who public.vf_staff;
+  old_row public.vf_time_entries;
+  new_row public.vf_time_entries;
+  jname text;
+begin
+  select * into me from public.vf_staff s where s.user_id = auth.uid() and s.active and s.role = 'office';
+  if me.user_id is null then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  if trim(coalesce(p_reason, '')) = '' then
+    raise exception 'reason_needed';
+  end if;
+  if p_id is not null then
+    select * into old_row from public.vf_time_entries e where e.id = p_id and e.workspace_id = me.workspace_id;
+    if old_row.id is null then
+      raise exception 'entry_gone';
+    end if;
+    p_user := old_row.user_id;
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('vf_punch' || p_user::text, 0));
+  if p_id is not null then
+    -- Again, now that no one else can be changing it.
+    select * into old_row from public.vf_time_entries e where e.id = p_id;
+  end if;
+  select * into who from public.vf_staff s where s.user_id = p_user and s.workspace_id = me.workspace_id;
+  if who.user_id is null and old_row.id is null then
+    raise exception 'no_such_person';
+  end if;
+  if p_in is null or p_in > now() or p_out > now() or p_out <= p_in or p_out - p_in > interval '24 hours' or (p_out is null and p_id is null) then
+    raise exception 'bad_times';
+  end if;
+  if p_kind = 'job' then
+    select coalesce(nullif(trim(q.customer_name), ''), nullif(trim(q.title), ''), q.project_address, 'Job') into jname
+    from public.vf_quotes q where q.workspace_id = me.workspace_id and q.id = p_job;
+    -- Its quote may have been deleted since.
+    jname := coalesce(jname, case when old_row.job_id = p_job then old_row.job_name end);
+    if jname is null then
+      raise exception 'job_gone';
+    end if;
+  end if;
+  if exists (
+    select 1 from public.vf_time_entries e
+    where e.user_id = p_user and e.id is distinct from p_id
+      and e.in_at < coalesce(p_out, 'infinity') and coalesce(e.out_at, 'infinity') > p_in
+  ) then
+    raise exception 'overlaps';
+  end if;
+
+  if p_id is null then
+    insert into public.vf_time_entries (workspace_id, user_id, name, kind, job_id, job_name, in_at, out_at)
+    values (me.workspace_id, p_user, who.name, p_kind, case when p_kind = 'job' then p_job end, jname, p_in, p_out)
+    returning * into new_row;
+  else
+    update public.vf_time_entries e set kind = p_kind, job_id = case when p_kind = 'job' then p_job end, job_name = jname, in_at = p_in, out_at = p_out,
+      approved_at = null, approved_by_name = null
+    where e.id = p_id returning * into new_row;
+  end if;
+  insert into public.vf_time_edits (workspace_id, entry_id, before, after, reason, edited_by_name)
+  values (me.workspace_id, new_row.id, case when old_row.id is not null then to_jsonb(old_row) end, to_jsonb(new_row), trim(p_reason), me.name);
+  return new_row.id;
+end $$;
+
+create or replace function public.vf_delete_time(p_id uuid, p_reason text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  me public.vf_staff;
+  old_row public.vf_time_entries;
+begin
+  select * into me from public.vf_staff s where s.user_id = auth.uid() and s.active and s.role = 'office';
+  if me.user_id is null then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  if trim(coalesce(p_reason, '')) = '' then
+    raise exception 'reason_needed';
+  end if;
+  delete from public.vf_time_entries e where e.id = p_id and e.workspace_id = me.workspace_id returning * into old_row;
+  if old_row.id is null then
+    raise exception 'entry_gone';
+  end if;
+  insert into public.vf_time_edits (workspace_id, entry_id, before, reason, edited_by_name) values (me.workspace_id, p_id, to_jsonb(old_row), trim(p_reason), me.name);
+end $$;
+
+-- By entry, with the hours that were on screen: one that changed since isn't approved.
+create or replace function public.vf_approve_time(p_entries jsonb, p_approve boolean)
+returns int language plpgsql security definer set search_path = '' as $$
+declare
+  me public.vf_staff;
+  n int;
+begin
+  select * into me from public.vf_staff s where s.user_id = auth.uid() and s.active and s.role = 'office';
+  if me.user_id is null then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  update public.vf_time_entries e set
+    approved_at = case when p_approve then now() end,
+    approved_by_name = case when p_approve then me.name end
+  from jsonb_to_recordset(p_entries) as x (id uuid, in_at timestamptz, out_at timestamptz)
+  where e.id = x.id and e.workspace_id = me.workspace_id and e.out_at is not null and e.in_at = x.in_at and e.out_at = x.out_at;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
+create or replace function public.vf_set_pay(p_user uuid, p_file_number text, p_hourly_cost numeric)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.vf_is_office() then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  insert into public.vf_pay_settings (user_id, workspace_id, adp_file_number, hourly_cost)
+  select s.user_id, s.workspace_id, trim(coalesce(p_file_number, '')), p_hourly_cost
+  from public.vf_staff s where s.user_id = p_user and s.workspace_id = public.vf_my_workspace()
+  on conflict (user_id) do update set adp_file_number = excluded.adp_file_number, hourly_cost = excluded.hourly_cost;
+  if not found then
+    raise exception 'no_such_person';
+  end if;
+end $$;
+
+create or replace function public.vf_set_time_settings(p_pay_frequency text, p_week_start int, p_overtime_after numeric)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.vf_is_office() then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  insert into public.vf_time_settings (workspace_id, pay_frequency, week_start, overtime_after)
+  values (public.vf_my_workspace(), p_pay_frequency, p_week_start, p_overtime_after)
+  on conflict (workspace_id) do update set pay_frequency = excluded.pay_frequency, week_start = excluded.week_start, overtime_after = excluded.overtime_after;
+end $$;
+
+-- Hours so far on one job. cost is null for anyone whose hourly cost isn't set.
+create or replace function public.vf_job_hours(p_job text)
+returns table (user_id uuid, name text, hours numeric, cost numeric, on_now boolean)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.vf_is_office() then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  return query
+    select e.user_id, max(e.name), round(sum(h.hrs), 2), round(sum(h.hrs) * max(p.hourly_cost), 2), bool_or(e.out_at is null)
+    from public.vf_time_entries e
+    cross join lateral (select (extract(epoch from coalesce(e.out_at, now()) - e.in_at) / 3600)::numeric as hrs) h
+    left join public.vf_pay_settings p on p.user_id = e.user_id
+    where e.workspace_id = public.vf_my_workspace() and e.job_id = p_job
+    group by e.user_id
+    order by 2;
+end $$;
+
+-- Phones of anyone still on the clock at 7 PM. Same proof as the morning notes, and
+-- each shift is only handed over once.
+create or replace function public.vf_take_clock_reminders(p_token text)
+returns table (entry_id uuid, job_name text, in_at timestamptz, endpoint text, user_id uuid, role text, p256dh text, auth text)
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.vf_morning_sender m where m.token_hash = encode(sha256(convert_to(coalesce(p_token, ''), 'UTF8')), 'hex')) then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  if extract(hour from now() at time zone 'America/New_York') < 19 then
+    return;
+  end if;
+  return query
+    with due as (
+      update public.vf_time_entries e set reminded_at = now()
+      where e.out_at is null and e.reminded_at is null and e.in_at < now() - interval '1 hour'
+      returning e.*
+    )
+    select d.id, coalesce(d.job_name, initcap(d.kind)), d.in_at, p.endpoint, p.user_id, s.role, p.p256dh, p.auth
+    from due d
+    join public.vf_staff s on s.user_id = d.user_id and s.active
+    join public.vf_push_subscriptions p on p.user_id = d.user_id;
+end $$;
+
+do $$
+declare f record;
+begin
+  for f in
+    select p.oid::regprocedure as sig, p.proname as name from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.proname in (
+      'vf_my_workspace', 'vf_mark_export_changed', 'vf_punch', 'vf_edit_time', 'vf_delete_time', 'vf_approve_time', 'vf_set_pay',
+      'vf_set_time_settings', 'vf_job_hours', 'vf_take_clock_reminders')
+  loop
+    execute format('revoke all on function %s from public, anon, authenticated', f.sig);
+    if f.name = 'vf_take_clock_reminders' then
+      execute format('grant execute on function %s to anon', f.sig);
+    elsif f.name <> 'vf_mark_export_changed' then
+      execute format('grant execute on function %s to authenticated', f.sig);
+    end if;
+  end loop;
+end $$;
+
+commit;
