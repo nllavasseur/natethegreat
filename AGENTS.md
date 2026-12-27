@@ -28,6 +28,9 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - A script in Nate's Gmail sends Hibu's form emails to `/api/hibu-lead`. `/leads` shows if it's still connected and makes
   a new script. Nothing links to it, at Nate's request.
 
+## App restarts
+- `/restarts` lists when and why the app reloaded on that device. Nothing links to it, at Nate's request.
+
 ## Time clock
 - Crew clock in from `/crew`; the office fixes and approves on `/time`. `scripts/supabase_time.sql` holds the rules and
   turns it on: the crew's clock stays hidden until it has been run. `scripts/supabase_clock_timer.sql` is the 6 PM reminder.

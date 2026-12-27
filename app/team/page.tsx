@@ -116,7 +116,6 @@ export default function TeamPage() {
           <PrimaryButton type="submit" disabled={Boolean(busy) || !name.trim() || !email.trim()}>{busy === "add" ? "Adding…" : "Add employee"}</PrimaryButton>
         </form>
       </GlassCard>
-      <Link href="/restarts" className="inline-block py-2 text-[13px] font-extrabold underline underline-offset-2">App restarts on this device</Link>
     </div>
   );
 }
