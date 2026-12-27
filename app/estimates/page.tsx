@@ -13569,8 +13569,8 @@ function EstimatesPageInner() {
                       data-no-swipe="true"
                       aria-label="Take pre-install photos"
                       onClick={openCamera}
-                      style={{ touchAction: "manipulation" }}
-                      className="grid w-full place-items-center px-0"
+                      style={{ touchAction: "manipulation", paddingInline: 0 }}
+                      className="grid w-full place-items-center"
                     >
                       <IconCamera className="h-5 w-5" />
                     </SecondaryButton>
