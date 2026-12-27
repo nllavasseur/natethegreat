@@ -12,6 +12,7 @@ import PhotoHost from "./PhotoHost";
 import TopBar from "./TopBar";
 import { PAGE_TABS, swipeNav } from "@/lib/pageTabs";
 import { rememberPage } from "@/lib/afterSignIn";
+import { startRestartLog } from "@/lib/restartLog";
 import { fetchMe, readSavedMe } from "@/lib/staff";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
@@ -195,6 +196,8 @@ function OfficeShell({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
   }, [hasLocalAuthToken, router, sessionChecked]);
+
+  React.useEffect(() => startRestartLog(), []);
 
   const headerRef = React.useRef<HTMLDivElement | null>(null);
   const mainRef = React.useRef<HTMLElement | null>(null);

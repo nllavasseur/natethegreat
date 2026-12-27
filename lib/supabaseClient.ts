@@ -1,5 +1,7 @@
 "use client";
 
+import { markUpdateReload } from "@/lib/restartLog";
+
 import { createClient } from "@supabase/supabase-js";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
@@ -72,5 +74,6 @@ export async function reloadSafely() {
   } catch {
     // reload anyway
   }
+  markUpdateReload();
   window.location.reload();
 }

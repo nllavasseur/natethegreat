@@ -30,6 +30,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
+      {/* The same as --bg2, here so a page that's still loading is never white. */}
+      <head>
+        <style>{"html{background-color:#9C621F}"}</style>
+      </head>
       <body>
         <TabShell>{children}</TabShell>
       </body>

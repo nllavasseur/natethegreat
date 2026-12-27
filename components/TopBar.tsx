@@ -7,11 +7,31 @@ import { reloadSafely, SIGN_IN_NOT_SAVED_EVENT } from "@/lib/supabaseClient";
 
 const STALE_RELOAD_KEY = "vf_stale_reload_v1";
 
+// The page has only just opened, so nothing has been started on it yet.
+const JUST_OPENED_MS = 2500;
+const isBusy = () => Boolean(document.querySelector("[role=dialog],[role=alertdialog]") || document.activeElement?.matches("input, textarea, select"));
+
 // Going back to a page can bring up the browser's saved copy from before the
 // last deploy. Reload once per version to get the current one. Estimates is
-// never cached, and reloading it could interrupt an edit.
+// never cached, and reloading it could interrupt an edit. On a weak signal the
+// answer can take a minute, so past the first moments this waits until the app is
+// out of sight.
 function reloadIfStale(liveSha: string) {
   if (!isOutdated(liveSha)) return;
+  if (window.location.pathname.startsWith("/estimates")) return;
+  if (performance.now() > JUST_OPENED_MS || isBusy()) {
+    const onHide = () => {
+      if (document.visibilityState !== "hidden" || isBusy()) return;
+      document.removeEventListener("visibilitychange", onHide);
+      reloadNow(liveSha);
+    };
+    document.addEventListener("visibilitychange", onHide);
+    return;
+  }
+  reloadNow(liveSha);
+}
+
+function reloadNow(liveSha: string) {
   if (window.location.pathname.startsWith("/estimates")) return;
   try {
     if (window.sessionStorage.getItem(STALE_RELOAD_KEY) === liveSha) return;
