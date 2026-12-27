@@ -35,6 +35,17 @@ export async function fetchNewLeads(): Promise<Lead[] | null> {
   }
 }
 
+// Every lead's estimate, called or not.
+export async function fetchLeadDraftIds(): Promise<Set<string> | null> {
+  if (!supabaseConfigured) return null;
+  try {
+    const { data, error } = await supabase.from("vf_leads").select("draft_id").order("received_at", { ascending: false }).limit(1000);
+    return error ? null : new Set((data as Array<{ draft_id: string }>).map((l) => l.draft_id));
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchLeadFor(draftId: string): Promise<Lead | null> {
   if (!supabaseConfigured) return null;
   try {

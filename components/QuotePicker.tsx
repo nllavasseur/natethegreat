@@ -3,6 +3,7 @@
 import React from "react";
 import { fetchCanonicalQuoteSummaries } from "@/lib/canonicalStore";
 import { fetchQuotesEntries } from "@/lib/draftsStore";
+import { fetchLeadDraftIds } from "@/lib/leads";
 import { money } from "@/lib/money";
 import { quoteSearchFields } from "@/lib/quoteSearch";
 import { isInQuotesRange, QUOTES_RANGES, rangeCutoffMs, readQuotesRange, writeQuotesRange, type QuotesRangeKey } from "@/lib/quotesRange";
@@ -32,6 +33,7 @@ const TABS: Record<PickerKind, Tab[]> = {
   ],
   estimate: [
     { key: "all", label: "All", has: (q) => q.status === "estimate" },
+    { key: "leads", label: "Hibu leads", has: (q) => q.isLead && q.status === "estimate" && !isScheduled(q) },
     { key: "open", label: "Not scheduled", has: (q) => q.status === "estimate" && !isScheduled(q) },
     { key: "scheduled", label: "Scheduled", has: (q) => q.status === "estimate" && isScheduled(q) }
   ]
@@ -109,6 +111,15 @@ export default function QuotePicker({
   const [loaded, setLoaded] = React.useState<any[]>([]);
   const [state, setState] = React.useState<"loading" | "ok" | "failed">("loading");
   const [rows, setRows] = React.useState(FIRST_ROWS);
+  const [leadIds, setLeadIds] = React.useState<Set<string>>(new Set());
+  React.useEffect(() => {
+    if (kind !== "estimate") return;
+    let stopped = false;
+    void fetchLeadDraftIds().then((ids) => !stopped && ids && setLeadIds(ids));
+    return () => {
+      stopped = true;
+    };
+  }, [kind]);
   const trackRef = React.useRef<HTMLDivElement | null>(null);
   const tabRowRef = React.useRef<HTMLDivElement | null>(null);
   const active: QuotesRangeKey = allDates ? "all" : range;
@@ -128,10 +139,10 @@ export default function QuotePicker({
 
   const found = React.useMemo(() => {
     const cutoff = rangeCutoffMs(active);
-    const quotes = newestQuotes([known, loaded]).filter((d) => isInQuotesRange(d, cutoff)).map(toQuote).sort((a, b) => tsOf(b) - tsOf(a));
+    const quotes = newestQuotes([known, loaded]).filter((d) => isInQuotesRange(d, cutoff)).map((d): Quote => ({ ...toQuote(d), isLead: leadIds.has(String(d.id)) })).sort((a, b) => tsOf(b) - tsOf(a));
     const q = query.trim();
     return searchItems(quotes, q, quoteSearchFields(q));
-  }, [active, known, loaded, query]);
+  }, [active, known, leadIds, loaded, query]);
 
   const swipe = useSwipe({
     el: () => trackRef.current,
@@ -192,7 +203,7 @@ export default function QuotePicker({
                 {[q.customerName ? q.estimateTitle : "", q.style].filter(Boolean).join(" · ")}
               </span>
               <span className="block break-words text-[12px] text-[var(--muted)]">{q.projectAddress}</span>
-              <span className="mt-1 block text-[12px] font-extrabold">{[STATUS[q.status]?.label, when].filter(Boolean).join(" · ")}</span>
+              <span className="mt-1 block text-[12px] font-extrabold">{[q.isLead ? "Hibu lead" : STATUS[q.status]?.label, when].filter(Boolean).join(" · ")}</span>
             </button>
           );
         })}
