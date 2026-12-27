@@ -37,6 +37,7 @@ import {
 import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
 import { NoteForm, NoteMessage, canFinish, OfficeNote, officeTargets } from "@/components/CrewNotes";
 import NotePhotos from "@/components/NotePhotos";
+import CopyAddress from "@/components/CopyAddress";
 import PushCard from "@/components/PushCard";
 import { JobTasksPanel, ToDoPanel, toDoSummary, type ToDoJob } from "@/components/ToDo";
 import { tasksFor } from "@/lib/jobReminders";
@@ -3629,9 +3630,13 @@ export default function CalendarPage() {
                             <div className="text-[11px] text-[var(--muted)] mt-1 truncate">
                               {j.title && j.customerName ? j.title : ""}
                             </div>
-                            <div className="text-[11px] text-[var(--muted)] mt-1 truncate">
-                              {j.projectAddress || ""}
-                            </div>
+                            {isEstimate && address.trim() ? (
+                              <CopyAddress address={address.trim()} />
+                            ) : (
+                              <div className="text-[11px] text-[var(--muted)] mt-1 truncate">
+                                {j.projectAddress || ""}
+                              </div>
+                            )}
                           </div>
                           <div className="flex shrink-0 items-center justify-end gap-2.5">
                             {pos >= 0 ? <div className="text-[14px] font-black text-white">#{pos + 1}</div> : null}
