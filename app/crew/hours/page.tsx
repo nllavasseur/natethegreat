@@ -7,14 +7,14 @@ import { useCrew } from "@/components/crew/CrewShell";
 import TimeClock from "@/components/crew/TimeClock";
 import { GlassCard, SecondaryButton } from "@/components/ui";
 import { CLOCK_CHANGED, fetchTime, fetchTimeSettings } from "@/lib/timeClock";
-import { clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, msOf, placeName, shiftDay, weekOf, type TimeEntry } from "@/lib/timeMath";
+import { clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, msOf, placeName, shiftDay, unpaidDrives, weekOf, type TimeEntry } from "@/lib/timeMath";
 
 const WEEKS_BACK = 8;
 
 export default function CrewHoursPage() {
-  const { me } = useCrew();
+  const { me, installs, today } = useCrew();
   const [entries, setEntries] = React.useState<TimeEntry[] | "off" | null>(null);
-  const [weekStart, setWeekStart] = React.useState(DEFAULT_SETTINGS.week_start);
+  const [settings, setSettings] = React.useState(DEFAULT_SETTINGS);
   const [back, setBack] = React.useState(0);
   const [now, setNow] = React.useState(0);
   const [failed, setFailed] = React.useState(false);
@@ -23,9 +23,9 @@ export default function CrewHoursPage() {
   const clearMessage = React.useCallback(() => setMessage(""), []);
 
   const load = React.useCallback(async () => {
-    const [list, settings] = await Promise.all([fetchTime(shiftDay(dayOf(Date.now()), -7 * (WEEKS_BACK + 1))), fetchTimeSettings()]);
+    const [list, rules] = await Promise.all([fetchTime(shiftDay(dayOf(Date.now()), -7 * (WEEKS_BACK + 1))), fetchTimeSettings()]);
     setNow(Date.now());
-    setWeekStart(settings.week_start);
+    setSettings(rules);
     setFailed(!list);
     // An office login previewing this can read everyone's.
     if (list) setEntries(list === "off" ? list : list.filter((e) => e.user_id === me.id));
@@ -42,15 +42,16 @@ export default function CrewHoursPage() {
     };
   }, [load]);
 
-  const first = shiftDay(weekOf(dayOf(now || 0), weekStart), -7 * back);
+  const first = shiftDay(weekOf(dayOf(now || 0), settings.week_start), -7 * back);
   const days = [...Array(7).keys()].map((i) => shiftDay(first, i));
   const list = Array.isArray(entries) ? entries : [];
   const week = list.filter((e) => days.includes(dayOf(e.in_at)));
-  const total = (es: TimeEntry[]) => duration(es.reduce((sum, e) => sum + msOf(e, now), 0));
+  const unpaid = unpaidDrives(list, settings.drive_paid);
+  const total = (es: TimeEntry[]) => duration(es.reduce((sum, e) => sum + (unpaid.has(e.id) ? 0 : msOf(e, now)), 0));
   return (
     <div className="space-y-3">
       <PullToRefresh onRefresh={load} />
-      {me.role === "crew" ? <TimeClock /> : null}
+      {me.role === "crew" ? <TimeClock me={me} installs={installs} today={today} /> : null}
       <div className="flex items-center justify-between gap-2">
         <SecondaryButton aria-label="Week before" className="min-h-11" disabled={back >= WEEKS_BACK} onClick={() => setBack((n) => n + 1)}>‹</SecondaryButton>
         <div className="min-w-0 text-center">
@@ -72,12 +73,13 @@ export default function CrewHoursPage() {
                   <span className="block break-words font-extrabold">{placeName(e)}</span>
                   <span className="text-[13px] text-[rgba(255,255,255,.85)]">{clockTime(e.in_at)} – {e.out_at ? clockTime(e.out_at) : "now"}</span>
                 </span>
-                <span className="shrink-0 text-right tabular-nums">{duration(msOf(e, now))}{e.approved_at ? <span className="block text-[12px] text-[rgb(150,240,190)]">✓ Approved</span> : null}</span>
+                <span className="shrink-0 text-right tabular-nums">{duration(msOf(e, now))}{e.approved_at ? <span className="block text-[12px] text-[rgb(150,240,190)]">✓ Approved</span> : null}{unpaid.has(e.id) ? <span className="block text-[12px]">Not counted</span> : null}</span>
               </div>
             ))}
           </GlassCard>
         ) : null;
       })}
+      {settings.drive_paid === "between" && week.some((e) => unpaid.has(e.id)) ? <div className="text-[12px]">Driving to your first stop and home from your last isn&apos;t counted.</div> : null}
       {Array.isArray(entries) && !week.length ? <div className="text-sm">No hours this week.</div> : null}
       {me.role === "crew" && Array.isArray(entries) ? <SecondaryButton className="min-h-11 w-full" onClick={() => setWriting(true)}>Something&apos;s wrong with my hours</SecondaryButton> : null}
       {writing ? (

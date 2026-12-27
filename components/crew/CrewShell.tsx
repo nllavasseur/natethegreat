@@ -59,7 +59,7 @@ const TABS = [
   { href: "/crew/time-off", label: "Days off", icon: IconDoc }
 ];
 
-function buildInstalls(calendar: CrewCalendar, today: Date) {
+export function buildInstalls(calendar: CrewCalendar, today: Date) {
   const blocked = new Set<string>();
   for (const b of calendar.blocked)
     for (let d = new Date(b.startIso + "T12:00:00"), n = 0; toKey(d) <= b.endIso && n < 366; d = addDays(d, 1), n++) blocked.add(toKey(d));

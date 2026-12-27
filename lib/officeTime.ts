@@ -1,3 +1,5 @@
+import { DEFAULT_ADP, type AdpSettings } from "@/lib/adpExport";
+import { isNotSetUp } from "@/lib/staff";
 import { supabase } from "@/lib/supabaseClient";
 import type { TimeEntry, TimeKind, TimeSettings } from "@/lib/timeMath";
 
@@ -39,7 +41,21 @@ export const deleteTime = (id: string, reason: string) => call("vf_delete_time",
 export const approveTime = async (list: TimeEntry[], approve: boolean) =>
   Number(await call("vf_approve_time", { p_entries: list.map((e) => ({ id: e.id, in_at: e.in_at, out_at: e.out_at })), p_approve: approve }));
 export const savePay = (userId: string, fileNumber: string, hourlyCost: number | null) => call("vf_set_pay", { p_user: userId, p_file_number: fileNumber, p_hourly_cost: hourlyCost });
-export const saveTimeSettings = (s: TimeSettings) => call("vf_set_time_settings", { p_pay_frequency: s.pay_frequency, p_week_start: s.week_start, p_overtime_after: s.overtime_after });
+export const saveTimeSettings = (s: TimeSettings) => call("vf_set_time_settings", { p_pay_frequency: s.pay_frequency, p_week_start: s.week_start, p_overtime_after: s.overtime_after, p_drive_paid: s.drive_paid });
+
+export type TimeExport = { id: string; first_day: string; last_day: string; exported_by_name: string; created_at: string; changed_at: string | null };
+// "off" before the database has what the file needs.
+export async function fetchAdp(firstDay: string): Promise<{ adp: AdpSettings; made: TimeExport | null } | "off" | null> {
+  const [adp, made] = await Promise.all([
+    supabase.from("vf_adp_settings").select("company_code,regular_code,overtime_code").limit(1),
+    supabase.from("vf_time_exports").select("id,first_day,last_day,exported_by_name,created_at,changed_at").eq("first_day", firstDay).order("created_at", { ascending: false }).limit(1)
+  ]);
+  if (isNotSetUp(adp.error)) return "off";
+  if (adp.error || made.error) return null;
+  return { adp: (adp.data[0] as AdpSettings) ?? DEFAULT_ADP, made: (made.data[0] as TimeExport) ?? null };
+}
+export const saveAdp = (a: AdpSettings) => call("vf_set_adp", { p_company_code: a.company_code, p_regular_code: a.regular_code, p_overtime_code: a.overtime_code });
+export const recordExport = (first: string, last: string, entries: number) => call("vf_record_export", { p_first: first, p_last: last, p_entries: entries });
 
 export type JobHours = { user_id: string; name: string; hours: number; cost: number | null; on_now: boolean };
 export async function fetchJobHours(jobId: string): Promise<JobHours[] | null> {
@@ -53,7 +69,9 @@ export async function fetchJobHours(jobId: string): Promise<JobHours[] | null> {
 
 export function timeError(e: any) {
   const raw = String(e?.message || "");
-  return raw.includes("overlaps")
+  return raw.includes("hours_changed")
+    ? "Someone's hours changed just now. Look them over and try again."
+    : raw.includes("overlaps")
     ? "He already has time during those hours. Fix or delete that one first."
     : raw.includes("bad_times")
       ? "Check the times. The end has to be after the start, not in the future, and within 24 hours."

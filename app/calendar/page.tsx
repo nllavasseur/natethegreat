@@ -2984,7 +2984,8 @@ export default function CalendarPage() {
             actions={[
               { label: "To do", note: "Tasks, notes and upcoming jobs", onSelect: () => setToDoOpen(true) },
               { label: "New note", note: "To one person, the crew or everyone", onSelect: () => setNoteForm({ day: null }) },
-              { label: "All notes", note: "Look back and see who's read them", onSelect: () => router.push("/notes") }
+              { label: "All notes", note: "Look back and see who's read them", onSelect: () => router.push("/notes") },
+              { label: "Time", note: "Clock in, crew hours and payroll", onSelect: () => router.push("/time") }
             ]}
           />
         </div>

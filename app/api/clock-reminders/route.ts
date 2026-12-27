@@ -22,7 +22,7 @@ export async function GET() {
       return NextResponse.json({ ok: false, reason: "database" }, { status: 502 });
     }
     const sent = await Promise.all(
-      (data as Due[]).map((d) => sendToPhones([d], () => ({ id: `clock-${d.entry_id}`, title: "Still on the clock?", body: `${d.job_name}, since ${clockTime(d.in_at)}. Clock out if you're done.`, url: "/crew" })))
+      (data as Due[]).map((d) => sendToPhones([d], (role) => ({ id: `clock-${d.entry_id}`, title: "Still on the clock?", body: `${d.job_name}, since ${clockTime(d.in_at)}. Clock out if you're done.`, url: role === "crew" ? "/crew" : "/time" })))
     );
     return NextResponse.json({ ok: true, sent: sent.reduce((n, who) => n + who.size, 0) });
   } catch (e: any) {

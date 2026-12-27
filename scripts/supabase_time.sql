@@ -69,6 +69,16 @@ create table if not exists public.vf_time_settings (
   week_start int not null default 0 check (week_start between 0 and 6),
   overtime_after numeric(5, 2) not null default 40 check (overtime_after > 0)
 );
+-- between: driving to the first stop of the day and home from the last isn't paid.
+alter table public.vf_time_settings add column if not exists drive_paid text not null default 'between' check (drive_paid in ('all', 'between'));
+
+-- For ADP RUN's Time Sheet Import file.
+create table if not exists public.vf_adp_settings (
+  workspace_id uuid primary key,
+  company_code text not null default '',
+  regular_code text not null default 'REG',
+  overtime_code text not null default 'OVT'
+);
 
 create table if not exists public.vf_time_exports (
   id uuid primary key default gen_random_uuid(),
@@ -84,7 +94,7 @@ create table if not exists public.vf_time_exports (
 do $$
 declare t text;
 begin
-  foreach t in array array['vf_time_entries', 'vf_time_punches', 'vf_time_edits', 'vf_pay_settings', 'vf_time_settings', 'vf_time_exports'] loop
+  foreach t in array array['vf_time_entries', 'vf_time_punches', 'vf_time_edits', 'vf_pay_settings', 'vf_time_settings', 'vf_time_exports', 'vf_adp_settings'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
   end loop;
@@ -96,14 +106,14 @@ returns uuid language sql stable security definer set search_path = '' as $$
 $$;
 
 -- Read only. Every change goes through the functions below.
-grant select on public.vf_time_entries, public.vf_time_edits, public.vf_pay_settings, public.vf_time_settings, public.vf_time_exports to authenticated;
+grant select on public.vf_time_entries, public.vf_time_edits, public.vf_pay_settings, public.vf_time_settings, public.vf_time_exports, public.vf_adp_settings to authenticated;
 drop policy if exists "See" on public.vf_time_entries;
 create policy "See" on public.vf_time_entries for select to authenticated
   using (workspace_id = (select public.vf_my_workspace()) and ((select public.vf_is_office()) or user_id = auth.uid()));
 do $$
 declare t text;
 begin
-  foreach t in array array['vf_time_edits', 'vf_pay_settings', 'vf_time_settings', 'vf_time_exports'] loop
+  foreach t in array array['vf_time_edits', 'vf_pay_settings', 'vf_time_settings', 'vf_time_exports', 'vf_adp_settings'] loop
     execute format('drop policy if exists "Office" on public.%I', t);
     execute format('create policy "Office" on public.%I for select to authenticated
       using ((select public.vf_is_office()) and workspace_id = (select public.vf_my_workspace()))', t);
@@ -135,7 +145,7 @@ drop trigger if exists vf_mark_export_changed on public.vf_time_entries;
 create trigger vf_mark_export_changed after insert or update or delete on public.vf_time_entries
   for each row execute function public.vf_mark_export_changed();
 
--- Clocks the person signed in in or out. p_action: 'in' (also switches jobs) or
+-- Clocks the person signed in in or out. The office's own time is only for job costs. p_action: 'in' (also switches jobs) or
 -- 'out'. p_at is the phone's time, used only when the tap was sent late.
 create or replace function public.vf_punch(p_id uuid, p_action text, p_kind text, p_job text, p_at timestamptz, p_lat double precision, p_lng double precision, p_accuracy double precision)
 returns void language plpgsql security definer set search_path = '' as $$
@@ -147,7 +157,7 @@ declare
   latest timestamptz;
   jname text;
 begin
-  select * into me from public.vf_staff s where s.user_id = auth.uid() and s.active and s.role = 'crew';
+  select * into me from public.vf_staff s where s.user_id = auth.uid() and s.active;
   if me.user_id is null then
     raise exception 'not_allowed' using errcode = '42501';
   end if;
@@ -321,15 +331,55 @@ begin
   end if;
 end $$;
 
-create or replace function public.vf_set_time_settings(p_pay_frequency text, p_week_start int, p_overtime_after numeric)
+drop function if exists public.vf_set_time_settings(text, int, numeric);
+create or replace function public.vf_set_time_settings(p_pay_frequency text, p_week_start int, p_overtime_after numeric, p_drive_paid text default null)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   if not public.vf_is_office() then
     raise exception 'not_allowed' using errcode = '42501';
   end if;
-  insert into public.vf_time_settings (workspace_id, pay_frequency, week_start, overtime_after)
-  values (public.vf_my_workspace(), p_pay_frequency, p_week_start, p_overtime_after)
-  on conflict (workspace_id) do update set pay_frequency = excluded.pay_frequency, week_start = excluded.week_start, overtime_after = excluded.overtime_after;
+  insert into public.vf_time_settings as t (workspace_id, pay_frequency, week_start, overtime_after, drive_paid)
+  values (public.vf_my_workspace(), p_pay_frequency, p_week_start, p_overtime_after, coalesce(p_drive_paid, 'between'))
+  on conflict (workspace_id) do update set pay_frequency = excluded.pay_frequency, week_start = excluded.week_start, overtime_after = excluded.overtime_after,
+    drive_paid = coalesce(p_drive_paid, t.drive_paid);
+end $$;
+
+create or replace function public.vf_set_adp(p_company_code text, p_regular_code text, p_overtime_code text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.vf_is_office() then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  insert into public.vf_adp_settings (workspace_id, company_code, regular_code, overtime_code)
+  values (public.vf_my_workspace(), trim(p_company_code), trim(p_regular_code), trim(p_overtime_code))
+  on conflict (workspace_id) do update set company_code = excluded.company_code, regular_code = excluded.regular_code, overtime_code = excluded.overtime_code;
+end $$;
+
+-- Notes that a week's file was made. p_entries is how many shifts it was made from:
+-- one added, reopened or not approved since then stops it.
+create or replace function public.vf_record_export(p_first date, p_last date, p_entries int)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  me public.vf_staff;
+  total int;
+  ready int;
+begin
+  select * into me from public.vf_staff s where s.user_id = auth.uid() and s.active and s.role = 'office';
+  if me.user_id is null then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  -- So nothing can change between the check and the note.
+  lock table public.vf_time_entries in share mode;
+  select count(*), count(*) filter (where e.out_at is not null and e.approved_at is not null) into total, ready
+  from public.vf_time_entries e
+  join public.vf_staff s on s.user_id = e.user_id and s.role = 'crew'
+  where e.workspace_id = me.workspace_id
+    and (e.in_at at time zone 'America/New_York')::date <= p_last
+    and (coalesce(e.out_at, now()) at time zone 'America/New_York')::date >= p_first;
+  if total <> ready or total <> p_entries then
+    raise exception 'hours_changed';
+  end if;
+  insert into public.vf_time_exports (workspace_id, first_day, last_day, exported_by_name) values (me.workspace_id, p_first, p_last, me.name);
 end $$;
 
 -- Hours so far on one job. cost is null for anyone whose hourly cost isn't set.
@@ -381,7 +431,7 @@ begin
     select p.oid::regprocedure as sig, p.proname as name from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.proname in (
       'vf_my_workspace', 'vf_mark_export_changed', 'vf_punch', 'vf_edit_time', 'vf_delete_time', 'vf_approve_time', 'vf_set_pay',
-      'vf_set_time_settings', 'vf_job_hours', 'vf_take_clock_reminders')
+      'vf_set_time_settings', 'vf_set_adp', 'vf_record_export', 'vf_job_hours', 'vf_take_clock_reminders')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.name = 'vf_take_clock_reminders' then

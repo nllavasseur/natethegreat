@@ -19,8 +19,8 @@ export type TimeEntry = {
   approved_at: string | null;
   approved_by_name: string | null;
 };
-export type TimeSettings = { pay_frequency: "weekly" | "biweekly" | "semimonthly" | "monthly"; week_start: number; overtime_after: number };
-export const DEFAULT_SETTINGS: TimeSettings = { pay_frequency: "weekly", week_start: 0, overtime_after: 40 };
+export type TimeSettings = { pay_frequency: "weekly" | "biweekly" | "semimonthly" | "monthly"; week_start: number; overtime_after: number; drive_paid: "all" | "between" };
+export const DEFAULT_SETTINGS: TimeSettings = { pay_frequency: "weekly", week_start: 0, overtime_after: 40, drive_paid: "between" };
 
 // The company's days, whatever the phone is set to.
 const DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" });
@@ -59,6 +59,27 @@ export function momentOf(day: string, time: string) {
     at += want - Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}Z`);
   }
   return at;
+}
+
+// Drives to the first stop of a day and home from the last one. A day that was only
+// driving isn't a commute, so all of it counts.
+export function unpaidDrives(entries: TimeEntry[], rule: TimeSettings["drive_paid"]) {
+  const unpaid = new Set<string>();
+  if (rule === "all") return unpaid;
+  const days = new Map<string, TimeEntry[]>();
+  for (const e of entries) {
+    const key = `${e.user_id} ${dayOf(e.in_at)}`;
+    days.set(key, [...(days.get(key) ?? []), e]);
+  }
+  for (const list of days.values()) {
+    list.sort((a, b) => Date.parse(a.in_at) - Date.parse(b.in_at));
+    const isStop = (e: TimeEntry) => e.kind !== "drive";
+    const first = list.findIndex(isStop);
+    if (first < 0) continue;
+    const last = list.length - 1 - [...list].reverse().findIndex(isStop);
+    list.forEach((e, i) => (i < first || i > last) && unpaid.add(e.id));
+  }
+  return unpaid;
 }
 
 // Hours by day, so a shift past midnight lands on both.

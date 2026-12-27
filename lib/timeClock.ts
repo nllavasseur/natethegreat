@@ -128,7 +128,8 @@ export async function fetchTime(sinceDay: string, beforeDay = "9999-01-01"): Pro
 
 export async function fetchTimeSettings(): Promise<TimeSettings> {
   try {
-    const { data } = await supabase.from("vf_time_settings").select("pay_frequency,week_start,overtime_after").limit(1);
+    // Everything, so it still works before the database has the newest setting.
+    const { data } = await supabase.from("vf_time_settings").select("*").limit(1);
     const row = data?.[0];
     return row ? { ...DEFAULT_SETTINGS, ...row, overtime_after: Number(row.overtime_after) } : DEFAULT_SETTINGS;
   } catch {

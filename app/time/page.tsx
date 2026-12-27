@@ -4,11 +4,16 @@ import Link from "next/link";
 import React from "react";
 import { Panel } from "@/components/CrewNotes";
 import PullToRefresh from "@/components/PullToRefresh";
+import { buildInstalls, type Install } from "@/components/crew/CrewShell";
+import TimeClock from "@/components/crew/TimeClock";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
-import { approveTime, deleteTime, fetchEdits, fetchJobOptions, fetchOpenEntries, fetchPay, jobSpot, milesBetween, savePay, saveTime, saveTimeSettings, timeError, type JobOption, type Pay, type TimeEdit } from "@/lib/officeTime";
-import { fetchStaff, type StaffRow } from "@/lib/staff";
+import { adpFile, DEFAULT_ADP, entriesIn, exportProblems, payLines, type AdpSettings, type PayLine } from "@/lib/adpExport";
+import { fetchCrewCalendar } from "@/lib/crewStore";
+import { approveTime, deleteTime, fetchAdp, fetchEdits, fetchJobOptions, fetchOpenEntries, fetchPay, jobSpot, milesBetween, recordExport, saveAdp, savePay, saveTime, saveTimeSettings, timeError, type JobOption, type Pay, type TimeEdit, type TimeExport } from "@/lib/officeTime";
+import { startOfDay } from "@/lib/schedule";
+import { fetchStaff, readSavedMe, type StaffRow } from "@/lib/staff";
 import { fetchTime, fetchTimeSettings, TIME_COLUMNS } from "@/lib/timeClock";
-import { byDay, clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, momentOf, msOf, placeName, shiftDay, timeOf, weekOf, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
+import { byDay, clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, momentOf, msOf, placeName, shiftDay, timeOf, unpaidDrives, weekOf, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
 
 const FAR_MILES = 0.5;
 const LONG_MS = 14 * 3_600_000;
@@ -80,6 +85,103 @@ function EditForm({ editing, jobs, onDone, onClose }: { editing: Editing; jobs: 
   );
 }
 
+// Checked over on screen first: this is what people get paid from.
+function AdpPanel({ lines, first, last, adp, shifts, made, onClose, onMade }: { lines: PayLine[]; first: string; last: string; adp: AdpSettings; shifts: number; made: TimeExport | null; onClose: () => void; onMade: () => void }) {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const [saved, setSaved] = React.useState(false);
+  const total = (key: "regular" | "overtime") => lines.reduce((n, l) => n + l[key], 0).toFixed(2);
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await recordExport(first, last, shifts);
+      const { name, text } = adpFile(lines, first, last, adp);
+      const file = new File([text], name, { type: "text/csv" });
+      if (navigator.maxTouchPoints > 0 && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+      else {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(file);
+        link.download = name;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      }
+      setSaved(true);
+      onMade();
+    } catch (e: any) {
+      // Closed the share sheet without picking anywhere.
+      if (e?.name !== "AbortError") setError(timeError(e));
+      else onMade();
+    }
+    setBusy(false);
+  };
+  return (
+    <Panel label="ADP file" onClose={() => !busy && onClose()}>
+      <div className="text-lg font-black">ADP file, {dayName(first)} – {dayName(last)}</div>
+      <div className="mt-3 min-h-0 overflow-y-auto overscroll-contain">
+        <table className="w-full text-sm tabular-nums">
+          <thead>
+            <tr className="text-[12px] text-[rgba(255,255,255,.8)]">
+              <th scope="col" className="pb-1 text-left font-semibold">Name</th>
+              <th scope="col" className="px-2 pb-1 text-left font-semibold">ADP ID</th>
+              <th scope="col" className="px-2 pb-1 text-right font-semibold">Regular</th>
+              <th scope="col" className="pb-1 text-right font-semibold">Overtime</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l) => (
+              <tr key={l.id} className="border-t border-[rgba(255,255,255,.14)]">
+                <th scope="row" className="break-words py-2 text-left font-extrabold">{l.name}</th>
+                <td className="px-2 py-2">{l.adpId}</td>
+                <td className="px-2 py-2 text-right">{l.regular.toFixed(2)}</td>
+                <td className="py-2 text-right">{l.overtime ? l.overtime.toFixed(2) : "–"}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t-2 border-[rgba(255,255,255,.35)] font-extrabold">
+              <th scope="row" colSpan={2} className="pt-2 text-left">Total</th>
+              <td className="px-2 pt-2 text-right">{total("regular")}</td>
+              <td className="pt-2 text-right">{total("overtime")}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <div className="mt-3 text-[13px]">
+        {saved ? "Saved. In RUN, start the payroll for these dates and import the file. Check the hours there before you submit." : made ? "You already made a file for this week. If you imported it, delete that one in RUN first so no one is paid twice." : "Compare these with what you expect before you save it."}
+      </div>
+      {error ? <div role="alert" className="mt-2 text-sm font-extrabold text-[rgb(255,170,170)]">{error}</div> : null}
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <SecondaryButton className="min-h-11" disabled={busy} onClick={onClose}>{saved ? "Close" : "Cancel"}</SecondaryButton>
+        <PrimaryButton className="min-h-11" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : saved ? "Save again" : "Save file"}</PrimaryButton>
+      </div>
+    </Panel>
+  );
+}
+
+function AdpRow({ adp, onSaved }: { adp: AdpSettings; onSaved: () => void }) {
+  const [values, setValues] = React.useState(adp);
+  const [state, setState] = React.useState("");
+  const field = (key: keyof AdpSettings, label: string) => (
+    <label className="grid min-w-0 gap-1 text-[12px]">{label}<Input required pattern="[A-Za-z0-9_\-]+" title="Letters and numbers only" autoCapitalize="characters" autoComplete="off" value={values[key]} onChange={(e) => setValues((prev) => ({ ...prev, [key]: e.target.value.trim() }))} /></label>
+  );
+  return (
+    <form
+      className="grid gap-2 border-t border-[rgba(255,255,255,.2)] pt-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setState("Saving…");
+        saveAdp(values).then(() => { setState("Saved"); onSaved(); }, (err) => setState(timeError(err)));
+      }}
+    >
+      <div className="font-extrabold">ADP RUN</div>
+      <div className="grid grid-cols-3 gap-2">{field("company_code", "Company code")}{field("regular_code", "Regular code")}{field("overtime_code", "Overtime code")}</div>
+      <PrimaryButton type="submit" className="min-h-10">Save</PrimaryButton>
+      {state ? <div role="status" className="text-[12px]">{state}</div> : null}
+    </form>
+  );
+}
+
 function PayRow({ person, pay, onSaved }: { person: StaffRow; pay?: Pay; onSaved: () => void }) {
   const [file, setFile] = React.useState(pay?.adp_file_number ?? "");
   const [cost, setCost] = React.useState(pay?.hourly_cost == null ? "" : String(pay.hourly_cost));
@@ -101,7 +203,7 @@ function PayRow({ person, pay, onSaved }: { person: StaffRow; pay?: Pay; onSaved
     <form onSubmit={(e) => void save(e)} className="grid gap-2 border-t border-[rgba(255,255,255,.2)] pt-3">
       <div className="font-extrabold">{person.name}</div>
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
-        <label className="grid min-w-0 gap-1 text-[12px]">ADP file number<Input value={file} onChange={(e) => setFile(e.target.value)} autoComplete="off" /></label>
+        {person.role === "crew" ? <label className="grid min-w-0 gap-1 text-[12px]">ADP employee ID<Input value={file} onChange={(e) => setFile(e.target.value)} autoComplete="off" /></label> : <div className="self-center text-[12px]">Not in the ADP file</div>}
         <label className="grid min-w-0 gap-1 text-[12px]">Cost per hour<Input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="$" autoComplete="off" /></label>
         <PrimaryButton type="submit" className="min-h-10" disabled={!isValid}>Save</PrimaryButton>
       </div>
@@ -125,13 +227,27 @@ export default function TimePage() {
   const [editing, setEditing] = React.useState<Editing | null>(null);
   const [message, setMessage] = React.useState("");
   const [busy, setBusy] = React.useState("");
+  const [adp, setAdp] = React.useState<{ adp: AdpSettings; made: TimeExport | null } | "off" | null>(null);
+  const [adpOpen, setAdpOpen] = React.useState(false);
+  const [installs, setInstalls] = React.useState<Install[]>([]);
+  const [today] = React.useState(() => startOfDay(new Date()));
+  const meId = readSavedMe()?.id ?? "";
+
+  // For picking a job to clock in to.
+  React.useEffect(() => {
+    let stopped = false;
+    void fetchCrewCalendar().then((res) => !stopped && res.ok && setInstalls(buildInstalls(res.data, today).installs));
+    return () => {
+      stopped = true;
+    };
+  }, [today]);
 
   const load = React.useCallback(async () => {
     const rules = await fetchTimeSettings();
     const first = shiftDay(weekOf(dayOf(Date.now()), rules.week_start), -7 * back);
     try {
       // A day either side, since the days are Ohio's and the filter is UTC.
-      const [list, opened, people, paid, options] = await Promise.all([fetchTime(shiftDay(first, -1), shiftDay(first, 9)), fetchOpenEntries(TIME_COLUMNS), fetchStaff(), fetchPay(), fetchJobOptions()]);
+      const [list, opened, people, paid, options, payroll] = await Promise.all([fetchTime(shiftDay(first, -1), shiftDay(first, 9)), fetchOpenEntries(TIME_COLUMNS), fetchStaff(), fetchPay(), fetchJobOptions(), fetchAdp(first)]);
       setNow(Date.now());
       setSettings(rules);
       setFailed(!list);
@@ -141,6 +257,7 @@ export default function TimePage() {
       setStaff(people);
       setPay(paid);
       setJobs(options);
+      if (payroll) setAdp(payroll);
       if (list !== "off") setEdits(await fetchEdits(list.map((e) => e.id)));
     } catch {
       setFailed(true);
@@ -186,6 +303,15 @@ export default function TimePage() {
   }, [all, jobs, open]);
 
   const crew = staff.filter((s) => s.role === "crew");
+  // The office's own time only goes toward what a job cost.
+  const isOffice = (id: string) => staff.some((s) => s.user_id === id && s.role === "office");
+  const unpaid = unpaidDrives(all, settings.drive_paid);
+  const crewTime = all.filter((e) => crew.some((s) => s.user_id === e.user_id));
+  const adpSettings = adp && adp !== "off" ? adp.adp : DEFAULT_ADP;
+  const made = adp && adp !== "off" ? adp.made : null;
+  const weekEntries = entriesIn(crewTime, days[0], days[6]);
+  const lines = payLines(crewTime, crew.map((s) => ({ id: s.user_id, name: s.name, adpId: pay?.find((x) => x.user_id === s.user_id)?.adp_file_number ?? "" })), days[0], settings);
+  const problems = exportProblems({ entries: weekEntries, lines, last: days[6], today: dayOf(now || 0), settings, adp: adpSettings });
   const people = [
     ...crew.filter((s) => s.active || all.some((e) => e.user_id === s.user_id)),
     ...[...new Map(all.filter((e) => !crew.some((s) => s.user_id === e.user_id)).map((e) => [e.user_id, e])).values()].map((e): StaffRow => ({ user_id: e.user_id, name: e.name, email: "", role: "crew", active: false }))
@@ -205,6 +331,7 @@ export default function TimePage() {
   const flags = (e: TimeEntry) =>
     [
       !e.out_at && now - Date.parse(e.in_at) > LONG_MS ? "May have forgotten to clock out" : "",
+      unpaid.has(e.id) ? "Not paid: to the first stop or home" : "",
       far[e.id],
       e.in_late || e.out_late ? "Sent late, no signal" : "",
       e.kind === "job" && e.in_lat == null && !edits.some((x) => x.entry_id === e.id) ? "No location" : ""
@@ -223,6 +350,7 @@ export default function TimePage() {
 
       {Array.isArray(entries) ? (
         <>
+          {meId && adp && adp !== "off" ? <TimeClock me={{ id: meId }} installs={installs} today={today} /> : null}
           <GlassCard className="p-4">
             <div className="text-base font-black">On the clock now</div>
             {open.map((e) => (
@@ -250,10 +378,11 @@ export default function TimePage() {
           {people.map((p) => {
             const his = all.filter((e) => e.user_id === p.user_id);
             const shown = his.filter((e) => days.includes(dayOf(e.in_at)));
-            const worked = byDay(his, now);
+            const worked = byDay(his.filter((e) => !unpaid.has(e.id)), now);
+            const isJobCost = isOffice(p.user_id);
             const total = days.reduce((n, d) => n + (worked.get(d) ?? 0), 0);
-            const over = Math.max(0, total - settings.overtime_after * 3_600_000);
-            const waiting = shown.filter((e) => e.out_at && !e.approved_at);
+            const over = isJobCost ? 0 : Math.max(0, total - settings.overtime_after * 3_600_000);
+            const waiting = isJobCost ? [] : shown.filter((e) => e.out_at && !e.approved_at);
             const approved = shown.filter((e) => e.approved_at);
             return (
               <GlassCard key={p.user_id} className="p-4">
@@ -281,10 +410,11 @@ export default function TimePage() {
                   </div>
                 ))}
                 {shown.length ? null : <div className="mt-1 text-sm">No hours this week.</div>}
+                {isJobCost ? <div className="mt-2 text-[12px]">For job costs only. Never in the ADP file.</div> : null}
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <SecondaryButton className="min-h-11" disabled={!p.active} onClick={() => setEditing({ entry: null, userId: p.user_id, name: p.name, day: days.includes(dayOf(now)) ? dayOf(now) : days[0] })}>Add time</SecondaryButton>
                   {waiting.length ? (
-                    <PrimaryButton className="min-h-11" disabled={Boolean(busy)} onClick={() => void approve(waiting, true, p.name)}>{busy === p.user_id ? "Saving…" : `Approve ${duration(waiting.reduce((n, e) => n + msOf(e, now), 0))}`}</PrimaryButton>
+                    <PrimaryButton className="min-h-11" disabled={Boolean(busy)} onClick={() => void approve(waiting, true, p.name)}>{busy === p.user_id ? "Saving…" : `Approve ${duration(waiting.reduce((n, e) => n + (unpaid.has(e.id) ? 0 : msOf(e, now)), 0))}`}</PrimaryButton>
                   ) : approved.length ? (
                     <SecondaryButton className="min-h-11" disabled={Boolean(busy)} onClick={() => window.confirm(`Take back approval of ${p.name}'s week?`) && void approve(approved, false, p.name)}>✓ Approved</SecondaryButton>
                   ) : null}
@@ -293,6 +423,22 @@ export default function TimePage() {
             );
           })}
           {people.length ? null : <div className="text-sm">No one on your crew list yet.</div>}
+
+          {adp === "off" ? null : (
+            <GlassCard className="p-4">
+              <div className="text-base font-black">ADP file for {back ? `${dayName(days[0])} – ${dayName(days[6])}` : "this week"}</div>
+              {problems.length ? (
+                <ul className="mt-2 grid list-disc gap-1 pl-5 text-sm">{problems.map((t) => <li key={t}>{t}</li>)}</ul>
+              ) : (
+                <PrimaryButton className="mt-3 min-h-11 w-full" onClick={() => setAdpOpen(true)}>Make ADP file</PrimaryButton>
+              )}
+              {made ? (
+                <div className={"mt-2 text-[13px] " + (made.changed_at ? "font-extrabold text-[rgb(255,214,10)]" : "")}>
+                  {made.changed_at ? "Hours changed after this file was made. Delete it in RUN and make a new one." : `Made by ${made.exported_by_name}, ${dayName(dayOf(made.created_at))} at ${clockTime(made.created_at)}.`}
+                </div>
+              ) : null}
+            </GlassCard>
+          )}
 
           <GlassCard className="p-4">
             <details>
@@ -310,14 +456,22 @@ export default function TimePage() {
                     </select>
                   </label>
                 </div>
-                <div className="text-[12px]">Overtime is anything over {settings.overtime_after} hours in a workweek. Cost per hour is his wage plus payroll taxes and insurance. It&apos;s only for job costs, and your crew never sees it.</div>
-                {pay ? crew.filter((s) => s.active).map((s) => <PayRow key={s.user_id} person={s} pay={pay.find((x) => x.user_id === s.user_id)} onSaved={() => void load()} />) : null}
+                <label className="grid min-w-0 gap-1 text-[12px]">Drive time
+                  <select value={settings.drive_paid} onChange={(e) => void saveTimeSettings({ ...settings, drive_paid: e.target.value as TimeSettings["drive_paid"] }).then(load, (err) => setMessage(timeError(err)))} className={FIELD + " bg-[rgb(28,38,32)]"}>
+                    <option value="between">Paid between stops only</option>
+                    <option value="all">All paid</option>
+                  </select>
+                </label>
+                <div className="text-[12px]">Overtime is anything over {settings.overtime_after} hours in a workweek. Cost per hour is the wage, plus payroll taxes and insurance if you know them. It&apos;s only for job costs, and your crew never sees it.</div>
+                {adp && adp !== "off" ? <AdpRow key={JSON.stringify(adp.adp)} adp={adp.adp} onSaved={() => void load()} /> : null}
+                {pay ? staff.filter((s) => s.active).map((s) => <PayRow key={s.user_id} person={s} pay={pay.find((x) => x.user_id === s.user_id)} onSaved={() => void load()} />) : null}
               </div>
             </details>
           </GlassCard>
         </>
       ) : null}
 
+      {adpOpen ? <AdpPanel lines={lines} first={days[0]} last={days[6]} adp={adpSettings} shifts={weekEntries.length} made={made} onClose={() => setAdpOpen(false)} onMade={() => void load()} /> : null}
       {editing ? (
         <EditForm
           key={editing.entry?.id ?? "new"}

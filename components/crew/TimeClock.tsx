@@ -2,7 +2,7 @@
 
 import React from "react";
 import { createPortal } from "react-dom";
-import { installDates, useCrew } from "@/components/crew/CrewShell";
+import { installDates, type Install } from "@/components/crew/CrewShell";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
 import { toKey } from "@/lib/schedule";
 import { CLOCK_CHANGED, currentClock, fetchTime, knowsClock, punch, saveClock, sendPunches, waitingPunches, type Clock, type Place } from "@/lib/timeClock";
@@ -10,8 +10,7 @@ import { clockTime, dayName, dayOf, duration, placeName, shiftDay } from "@/lib/
 
 const CHECK_MS = 60_000;
 
-export default function TimeClock() {
-  const { me, installs, today } = useCrew();
+export default function TimeClock({ me, installs, today }: { me: { id: string }; installs: Install[]; today: Date }) {
   const [clock, setClock] = React.useState<Clock | undefined>();
   const [isOff, setIsOff] = React.useState(true);
   const [waiting, setWaiting] = React.useState(0);
