@@ -44,10 +44,12 @@ import { tasksFor } from "@/lib/jobReminders";
 import { clearTaskReturn, readTaskReturn, saveTaskReturn } from "@/lib/taskReturn";
 import { readLast, saveLast } from "@/lib/lastSeen";
 import { leadScheduled } from "@/lib/leads";
+import { addVisit, changeVisit, fetchVisits, removeVisit, visitError, type NewVisit, type SiteVisit } from "@/lib/siteVisits";
 import { useJobTasks } from "@/lib/useJobTasks";
 import { deleteCrewNote, fetchCrewNotes, fetchPeople, noteTo, NOTES_CHANGED, notesChanged, unreadNotes, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { readSavedMe } from "@/lib/staff";
-import QuotePicker, { type PickedQuote } from "@/components/QuotePicker";
+import QuotePicker, { type PickedQuote, type PickerKind } from "@/components/QuotePicker";
+import SiteVisitForm from "@/components/SiteVisitForm";
 import { useRouter } from "next/navigation";
 import { ActionMenu, DotsButton, type MenuAction, type OpenMenu } from "@/components/ActionMenu";
 import { searchItems } from "@/lib/search";
@@ -769,7 +771,7 @@ export default function CalendarPage() {
   const [moveError, setMoveError] = React.useState<string>("");
   const [menu, setMenu] = React.useState<OpenMenu | null>(null);
   // Adding a saved quote to the day that's open.
-  const [picking, setPicking] = React.useState<"job" | "estimate" | null>(null);
+  const [picking, setPicking] = React.useState<PickerKind | null>(null);
   const [pickBusyId, setPickBusyId] = React.useState("");
   const [pickError, setPickError] = React.useState("");
   const [placing, setPlacing] = React.useState<DraftEntry | null>(null);
@@ -2041,6 +2043,28 @@ export default function CalendarPage() {
   }, [loadTimeOff]);
   const [crewNotes, setCrewNotes] = React.useState<{ notes: CrewNote[]; reads: NoteRead[] }>({ notes: [], reads: [] });
   const [people, setPeople] = React.useState<Person[]>([]);
+  const [visits, setVisits] = React.useState<SiteVisit[]>([]);
+  const [visitForm, setVisitForm] = React.useState<{ add: Omit<NewVisit, "at" | "who"> } | { edit: SiteVisit } | null>(null);
+  const loadVisits = React.useCallback(async () => {
+    const list = await fetchVisits();
+    if (list) setVisits(list);
+  }, []);
+  React.useEffect(() => {
+    const again = () => document.visibilityState === "visible" && void loadVisits();
+    const first = window.setTimeout(() => {
+      const last = readLast<SiteVisit[]>("vf_last_visits_v1");
+      if (last) setVisits(last);
+      again();
+    }, 0);
+    const poll = window.setInterval(again, 30_000);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [loadVisits]);
+  const visitsOn = (dayKey: string) => visits.filter((v) => toKey(new Date(v.at)) === dayKey);
   // day: null for a general note.
   const [noteForm, setNoteForm] = React.useState<{ day: string | null } | null>(null);
   const [noteMessage, setNoteMessage] = React.useState("");
@@ -3007,6 +3031,7 @@ export default function CalendarPage() {
             const dayKey = toKey(c.date);
             const jobs = jobsByDay.get(dayKey) ?? [];
             const dayTasks = tasksByDay.get(dayKey) ?? [];
+            const dayVisits = visitsOn(dayKey);
             const isBlocked = blockedDays.set.has(dayKey);
             const off = timeOff.filter((t) => isOffOn(t, dayKey));
             return (
@@ -3102,7 +3127,7 @@ export default function CalendarPage() {
                     const visibleEstimateCount = Math.min(estimates.length, 4);
                     const visibleTaskCount = Math.min(dayTasks.length, 4);
                     const visibleTotal = visibleInstallCount + visibleEstimateCount + visibleTaskCount;
-                    const total = jobs.length + dayTasks.length;
+                    const total = jobs.length + dayTasks.length + Math.max(0, dayVisits.length - 4);
                     const showOverflow = total > visibleTotal;
                     const maxEst = 4;
                     const maxStars = 4;
@@ -3111,7 +3136,7 @@ export default function CalendarPage() {
 
                     return (
                       <>
-                        {visibleEst.length ? (
+                        {visibleEst.length || dayVisits.length ? (
                           <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
                             <div className="grid grid-cols-2 gap-1 sm:flex sm:flex-wrap sm:justify-center">
                               {visibleEst.map((j: any) => (
@@ -3121,6 +3146,9 @@ export default function CalendarPage() {
                                   style={{ background: isPastLike ? "rgba(255,255,255,.20)" : (j as any).color, filter: isPastLike ? "none" : "saturate(1.8) contrast(1.2)", boxShadow: "0 0 0 1px rgba(0,0,0,.25), 0 0 10px rgba(0,0,0,.12)" }}
                                   title={j.title || j.customerName || j.projectAddress || j.selectedStyle?.name || "Estimate"}
                                 />
+                              ))}
+                              {dayVisits.slice(0, 4).map((v) => (
+                                <div key={v.id} className={"h-2.5 w-2.5 rounded-sm border-2 " + (isPastLike ? "border-[rgba(255,255,255,.35)]" : "border-[rgb(255,150,50)]")} title={`Site revisit: ${v.name}`} />
                               ))}
                             </div>
                           </div>
@@ -3235,13 +3263,18 @@ export default function CalendarPage() {
     else daySwipe.move(e);
   };
 
-  const openPicker = (kind: "job" | "estimate") => {
+  const openPicker = (kind: PickerKind) => {
     setPickError("");
     setPickBusyId("");
     setPicking(kind);
   };
 
   const pickQuote = async (quote: PickedQuote) => {
+    if (picking === "visit") {
+      setPicking(null);
+      setVisitForm({ add: { quote_id: quote.id, name: quote.customerName || quote.estimateTitle, title: quote.customerName ? quote.estimateTitle : "", address: quote.projectAddress, phone: quote.phoneNumber } });
+      return;
+    }
     setPickBusyId(quote.id);
     setPickError("");
     // The list only has a summary; what gets saved needs the whole quote.
@@ -3419,7 +3452,8 @@ export default function CalendarPage() {
       divider: true,
       onSelect: () => openPicker("job")
     },
-    { label: "Add estimate", note: "From your quotes", onSelect: () => openPicker("estimate") }
+    { label: "Add estimate", note: "From your quotes", onSelect: () => openPicker("estimate") },
+    { label: "Site revisit", note: "Any quote, even sold or complete", onSelect: () => openPicker("visit") }
   ];
 
   const renderDayEditor = (day: Date) => {
@@ -3536,6 +3570,76 @@ export default function CalendarPage() {
                       </div>
                     </div>
                   ))}
+                </div>
+              ) : null}
+
+              {visitsOn(toKey(day)).length ? (
+                <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2">
+                  {visitsOn(toKey(day)).map((v) => {
+                    // What the quote says now, or what it said when this was added.
+                    const quote: any = draftsPatched.find((d) => String((d as any).id) === v.quote_id);
+                    const name = String(quote?.customerName || v.name || quote?.title || "Site revisit");
+                    const address = String(quote?.projectAddress || v.address).trim();
+                    const number = String(quote?.phoneNumber || v.phone).replace(/[^0-9+]/g, "");
+                    const remember = (jobTop: number) =>
+                      saveCalendarPlace({ month: toKey(cursor), day: toKey(day), pageTop: pageScroller()?.scrollTop ?? 0, jobId: v.id, jobTop });
+                    const topOf = (el: Element) => el.getBoundingClientRect().top - (dayCardRef.current?.getBoundingClientRect().top ?? 0);
+                    const actions: MenuAction[] = [
+                      { label: "Call", disabled: !number, onSelect: () => window.location.assign(`tel:${number}`) },
+                      {
+                        label: "Message",
+                        disabled: !number,
+                        onSelect: () => {
+                          const first = customerFirstName(name);
+                          window.location.assign(`sms:${number}?&body=${encodeURIComponent(first ? `Hi ${first}` : "Hi")}`);
+                        }
+                      },
+                      { label: "Navigate", disabled: !address, onSelect: () => openInMaps(address) },
+                      { label: "Auditor map", disabled: !address, onSelect: () => void openAuditorMap(address) },
+                      {
+                        label: "Edit quote",
+                        divider: true,
+                        onSelect: () => {
+                          const card = dayCardRef.current?.querySelector(`[data-job-id="${CSS.escape(v.id)}"]`);
+                          remember(card ? topOf(card) : 80);
+                          window.location.assign(`/estimates?draft=${encodeURIComponent(v.quote_id)}`);
+                        }
+                      },
+                      { label: "Change day or time", onSelect: () => setVisitForm({ edit: v }) },
+                      {
+                        label: "Remove from calendar",
+                        danger: true,
+                        onSelect: () => {
+                          if (!window.confirm(`Take this site revisit for ${name} off the calendar? The quote isn't changed.`)) return;
+                          void removeVisit(v.id).then(loadVisits, (e) => setNoteMessage(visitError(e)));
+                        }
+                      }
+                    ];
+                    return (
+                      <div
+                        key={v.id}
+                        data-job-id={v.id}
+                        className="rounded-2xl border border-[rgba(255,150,50,.55)] bg-[rgba(255,150,50,.1)] px-3 py-3"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          remember(topOf(e.currentTarget));
+                          openContractPreview({ ...(quote ?? {}), id: v.quote_id });
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[12px] font-extrabold text-[rgb(255,180,110)]">Site revisit</div>
+                            <div className="truncate text-sm font-black">{name}</div>
+                            {address ? <CopyAddress address={address} /> : null}
+                          </div>
+                          <DotsButton label={`Options for ${name}`} title={name} actions={actions} onOpen={setMenu} />
+                        </div>
+                        <div className="mt-1 text-[11px] text-[var(--muted)]">
+                          {[formatTimeLocal(v.at), v.who === "nate" ? "Nate" : v.who === "cam" ? "Cam" : "", String(quote?.title || v.title)].filter(Boolean).join(" · ")}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : null}
 
@@ -3817,7 +3921,7 @@ export default function CalendarPage() {
                     );
                   })}
                 </div>
-              ) : (
+              ) : visitsOn(toKey(day)).length ? null : (
                 <div className="mt-3 text-sm text-[var(--muted)]">No jobs scheduled.</div>
               )}
 
@@ -3937,12 +4041,26 @@ export default function CalendarPage() {
           }}
         />
       ) : null}
+      {visitForm ? (
+        <SiteVisitForm
+          name={"edit" in visitForm ? visitForm.edit.name : visitForm.add.name}
+          day={toKey(selected)}
+          visit={"edit" in visitForm ? visitForm.edit : undefined}
+          onClose={() => setVisitForm(null)}
+          onSave={async (at, who) => {
+            if ("edit" in visitForm) await changeVisit(visitForm.edit.id, { at, who });
+            else await addVisit({ ...visitForm.add, at, who });
+            setVisitForm(null);
+            void loadVisits();
+          }}
+        />
+      ) : null}
       {portalReady && noteMessage ? <NoteMessage text={noteMessage} onClose={clearNoteMessage} /> : null}
 
       {portalReady && picking ? createPortal(
         <QuotePicker
           kind={picking}
-          title={`Add ${picking} · ${dayLabel(toKey(selected))}`}
+          title={`${picking === "visit" ? "Site revisit" : `Add ${picking}`} · ${dayLabel(toKey(selected))}`}
           known={draftsPatched}
           whenOf={(id) => {
             const j = soldQueue.find((q) => String(q.id) === id);
@@ -5206,6 +5324,12 @@ export default function CalendarPage() {
               ))}
             </div>
           ) : null}
+          {visitsOn(toKey(selected)).map((v) => (
+            <div key={v.id} className="mb-2 rounded-2xl border border-[rgba(255,150,50,.55)] bg-[rgba(255,150,50,.1)] px-3 py-2">
+              <div className="truncate text-sm font-black">{v.name || "Site revisit"}</div>
+              <div className="mt-1 text-[11px]">{["Site revisit", formatTimeLocal(v.at), v.who === "nate" ? "Nate" : v.who === "cam" ? "Cam" : ""].filter(Boolean).join(" · ")}</div>
+            </div>
+          ))}
           {dayJobs.length === 0 ? (
             <div className="text-sm text-[var(--muted)]">No installs scheduled.</div>
           ) : (

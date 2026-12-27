@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import React from "react";
 import { createPortal } from "react-dom";
 import { canFinish, NoteForm, NoteMessage, OfficeNote, officeTargets } from "@/components/CrewNotes";
+import { SwipeAway, TrashButton, TrashPanel } from "@/components/NoteTrash";
 import PullToRefresh from "@/components/PullToRefresh";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { deleteCrewNote, fetchAllNotes, fetchPeople, isFor, NOTES_CHANGED, notesChanged, noteTo, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
@@ -11,6 +12,7 @@ import { addDays, toKey } from "@/lib/schedule";
 import { pageScroller } from "@/lib/quotesPlace";
 import { searchRank } from "@/lib/search";
 import { readSavedMe } from "@/lib/staff";
+import { useNoteTrash } from "@/lib/useNoteTrash";
 import { useSwipe } from "@/lib/useSwipe";
 
 const CHECK_MS = 15_000;
@@ -53,6 +55,11 @@ function Filter({ label, value, options, onChange }: { label: string; value: str
   );
 }
 
+function NoteCard({ onAway, children }: React.PropsWithChildren<{ onAway?: () => void }>) {
+  const card = <GlassCard className="p-3">{children}</GlassCard>;
+  return onAway ? <SwipeAway onAway={onAway}>{card}</SwipeAway> : card;
+}
+
 export default function NotesPage() {
   const [data, setData] = React.useState<{ notes: CrewNote[]; reads: NoteRead[] } | null>(null);
   const [people, setPeople] = React.useState<Person[]>([]);
@@ -67,18 +74,21 @@ export default function NotesPage() {
   // The day a new note is for, or null for a general one.
   const [writing, setWriting] = React.useState<{ day: string | null } | null>(null);
   const [message, setMessage] = React.useState("");
+  const trash = useNoteTrash();
+  const { load: loadTrash } = trash;
+  const [trashOpen, setTrashOpen] = React.useState(false);
   const [meId, setMeId] = React.useState("");
   const [portalReady, setPortalReady] = React.useState(false);
   const router = useRouter();
   const clearMessage = React.useCallback(() => setMessage(""), []);
 
   const load = React.useCallback(async () => {
-    const [res, staff] = await Promise.all([fetchAllNotes(), fetchPeople()]);
+    const [res, staff] = await Promise.all([fetchAllNotes(), fetchPeople(), loadTrash()]);
     setMeId(readSavedMe()?.id ?? "");
     if (res) setData(res);
     if (staff) setPeople(staff);
     setFailed(!res);
-  }, []);
+  }, [loadTrash]);
   React.useEffect(() => {
     const again = () => document.visibilityState === "visible" && void load();
     const first = window.setTimeout(() => {
@@ -99,7 +109,7 @@ export default function NotesPage() {
   const others = people.filter((p) => p.id !== meId).sort((a, b) => Number(a.role === "crew") - Number(b.role === "crew"));
   const person = others.find((p) => p.id === who);
   const found = (data?.notes ?? [])
-    .filter((n) => Boolean(n.day) === (page === "daily"))
+    .filter((n) => Boolean(n.day) === (page === "daily") && !trash.hidden.has(n.id))
     .filter((n) => !person || n.posted_by === person.id || isFor(n, person))
     .filter((n) => kind === "all" || (canFinish(n, people) && Boolean(n.done_at) === (kind === "done")))
     .filter((n) => searchRank(query, [n.body, n.job_name, n.posted_by_name, noteTo(n), longDay(dateOf(n)), monthName(dateOf(n).slice(0, 7))]) !== null)
@@ -167,15 +177,20 @@ export default function NotesPage() {
     }
   };
 
+  const putAway = async (n: CrewNote) => {
+    if (!(await trash.hide(n.id))) setMessage("That didn't save. Check your signal and try again.");
+  };
+  const inTrash = (data?.notes ?? []).filter((n) => trash.hidden.has(n.id) && trash.isInTrash(n.id)).sort((a, b) => trash.hidden.get(b.id)!.localeCompare(trash.hidden.get(a.id)!));
+
   const renderMonth = (m: string, limit?: number) => {
     const list = found.filter((n) => listOf(n) === m).slice(0, limit);
     return list.map((n, i) => (
       <React.Fragment key={n.id}>
         {i && dateOf(list[i - 1]) === dateOf(n) ? null : <div className={"text-[13px] font-extrabold text-[rgba(255,255,255,.9)]" + (i ? " pt-2" : "")}>{page === "daily" ? dayTitle(dateOf(n)) : longDay(dateOf(n))}</div>}
-        <GlassCard className="p-3">
+        <NoteCard onAway={trash.ready ? () => void putAway(n) : undefined}>
           <OfficeNote note={n} reads={data!.reads} people={people} onError={setMessage} />
-          <button type="button" onClick={() => void remove(n)} className="mt-1 min-h-9 text-[12px] font-extrabold text-[var(--muted)] underline underline-offset-2">Delete</button>
-        </GlassCard>
+          <button type="button" onClick={() => void remove(n)} className="mt-1 min-h-9 text-[12px] font-extrabold text-[var(--muted)] underline underline-offset-2">Delete for everyone</button>
+        </NoteCard>
       </React.Fragment>
     ));
   };
@@ -184,7 +199,10 @@ export default function NotesPage() {
   return (
     <div className="vf-sharp space-y-3 pb-[calc(env(safe-area-inset-bottom)+136px)]">
       <PullToRefresh onRefresh={load} />
-      <h1 className="!text-xl font-black !normal-case !tracking-tight">Notes</h1>
+      <div className="flex min-h-11 items-center justify-between gap-3">
+        <h1 className="!text-xl font-black !normal-case !tracking-tight">Notes</h1>
+        {trash.ready ? <TrashButton count={inTrash.length} onOpen={() => setTrashOpen(true)} /> : null}
+      </div>
       <div className="grid grid-cols-2 gap-2" role="group" aria-label="Which notes">
         {PAGES.map((p) => (
           <button
@@ -232,7 +250,8 @@ export default function NotesPage() {
             ref={area}
             className="-mx-4 min-h-[60dvh] px-2"
             style={{ touchAction: "pan-y", overflowX: "clip" }}
-            onPointerDownCapture={(e) => swipe.down(e)}
+            // A note swipes away; everywhere else changes the month.
+            onPointerDownCapture={(e) => !(e.target as HTMLElement).closest("[data-swipe-note]") && swipe.down(e)}
             onPointerMoveCapture={(e) => swipe.move(e)}
             onPointerUpCapture={(e) => swipe.end(e)}
             onPointerCancelCapture={(e) => swipe.end(e, true)}
@@ -255,7 +274,7 @@ export default function NotesPage() {
           </div>
         </>
       ) : null}
-      {month || failed ? null : <div className="text-sm">{!data ? "Loading…" : data.notes.some((n) => Boolean(n.day) === (page === "daily")) ? "No notes match." : page === "daily" ? "No daily notes yet." : "No general notes yet."}</div>}
+      {month || failed ? null : <div className="text-sm">{!data ? "Loading…" : data.notes.some((n) => Boolean(n.day) === (page === "daily") && !trash.hidden.has(n.id)) ? "No notes match." : page === "daily" ? "No daily notes yet." : "No general notes yet."}</div>}
 
       {portalReady
         ? createPortal(
@@ -282,6 +301,13 @@ export default function NotesPage() {
             setWriting(null);
             setMessage(text);
           }}
+        />
+      ) : null}
+      {trashOpen ? (
+        <TrashPanel
+          notes={inTrash}
+          onClose={() => setTrashOpen(false)}
+          onPutBack={(id) => void trash.putBack(id).then((ok) => !ok && setMessage("That didn't save. Check your signal and try again."))}
         />
       ) : null}
       {message ? <NoteMessage text={message} onClose={clearMessage} /> : null}

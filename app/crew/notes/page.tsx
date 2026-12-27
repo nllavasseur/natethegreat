@@ -3,11 +3,13 @@
 import React from "react";
 import { NoteForm, NoteMessage, OFFICE_TARGET } from "@/components/CrewNotes";
 import NotePhotos from "@/components/NotePhotos";
+import { SwipeAway, TrashButton, TrashPanel } from "@/components/NoteTrash";
 import PullToRefresh from "@/components/PullToRefresh";
 import PushCard from "@/components/PushCard";
 import { useCrew } from "@/components/crew/CrewShell";
 import { GlassCard, PrimaryButton } from "@/components/ui";
 import { isFor, noteTime } from "@/lib/crewNotes";
+import { useNoteTrash } from "@/lib/useNoteTrash";
 
 export default function CrewNotesPage() {
   const { me, notes, reads, refresh } = useCrew();
@@ -15,15 +17,24 @@ export default function CrewNotesPage() {
   const [message, setMessage] = React.useState("");
   const clearMessage = React.useCallback(() => setMessage(""), []);
   const isCrew = me.role === "crew";
-  const general = (notes ?? []).filter((n) => isFor(n, { id: me.id, role: "crew" }) && !n.day);
-  const sent = isCrew ? (notes ?? []).filter((n) => n.posted_by === me.id) : [];
+  const trash = useNoteTrash();
+  const [trashOpen, setTrashOpen] = React.useState(false);
+  const failed = (ok: boolean) => !ok && setMessage("That didn't save. Check your signal and try again.");
+  const inTrash = (notes ?? []).filter((n) => trash.hidden.has(n.id) && trash.isInTrash(n.id)).sort((a, b) => trash.hidden.get(b.id)!.localeCompare(trash.hidden.get(a.id)!));
+  // An office login previewing this has its own list on the Notes page.
+  const away = (id: string, card: React.ReactElement) => (isCrew && trash.ready ? <SwipeAway key={id} onAway={() => void trash.hide(id).then(failed)}>{card}</SwipeAway> : card);
+  const general = (notes ?? []).filter((n) => isFor(n, { id: me.id, role: "crew" }) && !n.day && !(isCrew && trash.hidden.has(n.id)));
+  const sent = isCrew ? (notes ?? []).filter((n) => n.posted_by === me.id && !trash.hidden.has(n.id)) : [];
   return (
     <div className="space-y-3">
       <PullToRefresh onRefresh={refresh} />
       {isCrew ? <PushCard scope="/crew" about="Get a notification when the office posts a note." /> : null}
       {isCrew ? <PrimaryButton className="min-h-12 w-full text-base" onClick={() => setWriting(true)}>Send the office a note</PrimaryButton> : null}
-      <div className="text-xl font-black tracking-tight">From the office</div>
-      {general.map((n) => (
+      <div className="flex min-h-11 items-center justify-between gap-3">
+        <div className="text-xl font-black tracking-tight">From the office</div>
+        {isCrew && trash.ready ? <TrashButton count={inTrash.length} onOpen={() => setTrashOpen(true)} /> : null}
+      </div>
+      {general.map((n) => away(n.id,
         <GlassCard key={n.id} className="p-4">
           <div className="whitespace-pre-wrap break-words text-[15px]">{n.body}</div>
           <NotePhotos paths={n.photos} />
@@ -34,7 +45,7 @@ export default function CrewNotesPage() {
       {sent.length ? <div className="pt-2 text-xl font-black tracking-tight">Sent by you</div> : null}
       {sent.map((n) => {
         const seen = reads.filter((r) => r.note_id === n.id).reverse();
-        return (
+        return away(n.id,
           <GlassCard key={n.id} className="p-4">
             {n.job_name ? <div className="break-words text-sm font-extrabold">{n.job_name}</div> : null}
             <div className="whitespace-pre-wrap break-words text-[15px]">{n.body}</div>
@@ -56,6 +67,7 @@ export default function CrewNotesPage() {
           }}
         />
       ) : null}
+      {trashOpen ? <TrashPanel notes={inTrash} onClose={() => setTrashOpen(false)} onPutBack={(id) => void trash.putBack(id).then(failed)} /> : null}
       {message ? <NoteMessage text={message} onClose={clearMessage} /> : null}
     </div>
   );

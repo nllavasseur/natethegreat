@@ -14,7 +14,7 @@ const fallbackAnon = "public-anon-key";
 
 // Copies of data that is also on the server, safe to drop when storage is full.
 // Never add vf_estimate_* keys: those can hold work that hasn't uploaded.
-const REBUILDABLE_CACHES = ["vf_calendar_drafts_cache_v2", "vf_calendar_entries_cache_v2", "vf_quotes_drafts_cache_v1", "vf_last_leads_v1", "vf_last_job_tasks_v1", "vf_last_notes_v1"];
+const REBUILDABLE_CACHES = ["vf_calendar_drafts_cache_v2", "vf_calendar_entries_cache_v2", "vf_quotes_drafts_cache_v1", "vf_last_leads_v1", "vf_last_job_tasks_v1", "vf_last_notes_v1", "vf_last_visits_v1", "vf_last_note_trash_v1"];
 
 export const SIGN_IN_NOT_SAVED_EVENT = "vf-sign-in-not-saved";
 

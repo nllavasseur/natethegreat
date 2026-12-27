@@ -9,12 +9,21 @@ import { isInQuotesRange, QUOTES_RANGES, rangeCutoffMs, readQuotesRange, writeQu
 import { searchItems } from "@/lib/search";
 import { useSwipe } from "@/lib/useSwipe";
 
-export type PickedQuote = { id: string; status: string; customerName: string; estimateTitle: string };
+export type PickedQuote = { id: string; status: string; customerName: string; estimateTitle: string; projectAddress: string; phoneNumber: string };
 type Quote = PickedQuote & Record<string, any>;
 type Tab = { key: string; label: string; has: (q: Quote) => boolean };
 
 const isScheduled = (q: Quote) => Boolean(q.scheduledAt);
-const TABS: Record<"job" | "estimate", Tab[]> = {
+export type PickerKind = "job" | "estimate" | "visit";
+const hasStatus = (key: string, label: string): Tab => ({ key, label, has: (q) => q.status === key });
+const TABS: Record<PickerKind, Tab[]> = {
+  visit: [
+    { key: "all", label: "All", has: (q) => ["estimate", "pending", "sold", "complete"].includes(q.status) },
+    hasStatus("estimate", "Estimate"),
+    hasStatus("pending", "Pending"),
+    hasStatus("sold", "Sold"),
+    hasStatus("complete", "Complete")
+  ],
   job: [
     { key: "all", label: "All", has: (q) => ["estimate", "pending", "sold"].includes(q.status) },
     { key: "estimate", label: "Estimate", has: (q) => q.status === "estimate" },
@@ -30,7 +39,8 @@ const TABS: Record<"job" | "estimate", Tab[]> = {
 const STATUS: Record<string, { label: string; card: string }> = {
   estimate: { label: "Estimate", card: "border-[rgba(64,156,255,.55)] bg-[rgba(64,156,255,.18)]" },
   pending: { label: "Pending", card: "border-[rgba(255,214,10,.45)] bg-[rgba(255,214,10,.15)]" },
-  sold: { label: "Sold", card: "border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.15)]" }
+  sold: { label: "Sold", card: "border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.15)]" },
+  complete: { label: "Complete", card: "border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.08)]" }
 };
 const PAGE_GAP_PX = 16;
 const FIRST_ROWS = 40;
@@ -79,7 +89,7 @@ export default function QuotePicker({
   onPick,
   onClose
 }: {
-  kind: "job" | "estimate";
+  kind: PickerKind;
   title: string;
   // Quotes this page already has, so the list isn't empty while the rest load.
   known: any[];
