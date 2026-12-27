@@ -138,7 +138,8 @@ export async function fetchTimeSettings(): Promise<TimeSettings> {
 }
 
 export function saveClock(userId: string, entries: TimeEntry[]) {
-  const open = entries.find((e) => !e.out_at);
+  // The office can read everyone's.
+  const open = entries.find((e) => !e.out_at && e.user_id === userId);
   const clock: Clock = open ? { place: { kind: open.kind, jobId: open.job_id, name: open.job_name || "" }, since: open.in_at } : null;
   try {
     window.localStorage.setItem(STATE_KEY, JSON.stringify({ userId, clock }));
