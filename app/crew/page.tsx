@@ -136,7 +136,7 @@ export default function CrewSchedulePage() {
         <div className="text-xl font-black tracking-tight">{longDay(d)}</div>
         {blocked.has(key) ? <div className="mt-1 text-sm font-extrabold text-[rgb(255,150,150)]">Blocked</div> : null}
         {offLabel(key) ? <div className="mt-1 text-sm font-extrabold text-[rgb(255,214,10)]">{offLabel(key)}</div> : null}
-        {(notes ?? []).filter((n) => isFor(n, { id: me.id, role: "crew" }) && n.day === key && n.day <= toKey(today)).map((n) => (
+        {(notes ?? []).filter((n) => isFor(n, { id: me.id, role: "crew" }) && n.day === key).map((n) => (
           <div key={n.id} className="mt-3 whitespace-pre-wrap break-words rounded-xl border border-[rgba(255,214,10,.5)] bg-[rgba(255,214,10,.12)] p-3 text-[15px]">
             {n.body}
             <NotePhotos paths={n.photos} />

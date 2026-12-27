@@ -72,14 +72,14 @@ returns boolean language sql immutable set search_path = '' as $$
 $$;
 
 -- The office sees every note. An employee sees what they sent, and what was sent
--- to them: a day's note once that day comes, and others posted since they were added.
+-- to them: any day's note, and others posted since they were added.
 create or replace function public.vf_can_see_crew_note(p_workspace uuid, p_audience text, p_to uuid, p_by uuid, p_day date, p_created timestamptz)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.vf_staff s
     where s.user_id = auth.uid() and s.active and s.workspace_id = p_workspace
       and (s.role = 'office' or p_by = s.user_id
-        or public.vf_note_is_for(p_audience, p_to, s.user_id, s.role) and case when p_day is null then p_created >= s.created_at else p_day <= (now() at time zone 'America/New_York')::date end)
+        or public.vf_note_is_for(p_audience, p_to, s.user_id, s.role) and (p_day is not null or p_created >= s.created_at))
   );
 $$;
 
