@@ -1,8 +1,10 @@
 "use client";
 
 import React from "react";
+import { DotsButton, type MenuAction, type OpenMenu } from "@/components/ActionMenu";
 import { Panel } from "@/components/CrewNotes";
 import PullToRefresh from "@/components/PullToRefresh";
+import SwipeCards from "@/components/SwipeCards";
 import type { Install } from "@/components/crew/CrewShell";
 import TimeClock from "@/components/crew/TimeClock";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
@@ -13,10 +15,9 @@ import { fetchStaff, readSavedMe, type StaffRow } from "@/lib/staff";
 import { fetchTime, fetchTimeSettings, TIME_COLUMNS } from "@/lib/timeClock";
 import { byDay, clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, momentOf, msOf, placeName, shiftDay, timeOf, unpaidDrives, weekOf, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
 import { isOffOn, type TimeOff } from "@/lib/timeOff";
-import { useSwipe } from "@/lib/useSwipe";
 
+const OWNERS = ["nathan@vasseurfencing.com", "cameron@vasseurfencing.com"];
 const FAR_MILES = 0.5;
-const GAP_PX = 20;
 // "7:00am", to fit a day on one line.
 const shortTime = (at: string) => clockTime(at).replace(/\s?([AP])M/i, (_, x) => `${x.toLowerCase()}m`);
 const LONG_MS = 14 * 3_600_000;
@@ -227,12 +228,16 @@ type Last = { first: string; entries: TimeEntry[]; open: TimeEntry[]; edits: Tim
 const LAST_KEY = "vf_last_crew_time_v1";
 const isThisWeek = (l: Last | undefined): l is Last => Boolean(l && l.first === weekOf(dayOf(Date.now()), l.settings.week_start));
 
-export default function CrewTime({ installs, today, timeOff }: { installs: Install[]; today: Date; timeOff: TimeOff[] }) {
+export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup, onMenu }: { installs: Install[]; today: Date; timeOff: TimeOff[]; setupOpen: boolean; onSetup: (isOpen: boolean) => void; onMenu: (menu: OpenMenu) => void }) {
   const [picked, setPicked] = React.useState("");
+  const [openPicked, setOpenPicked] = React.useState("");
+  const [openHeading, setOpenHeading] = React.useState<-1 | 0 | 1>(0);
   // Which way the employees are sliding, so the name changes as the finger lifts.
   const [heading, setHeading] = React.useState<-1 | 0 | 1>(0);
   // Stays open from one person to the next, to compare the same day.
   const [openDay, setOpenDay] = React.useState("");
+  // Whose shifts are listed, to pick one to edit.
+  const [choosing, setChoosing] = React.useState("");
   const [settings, setSettings] = React.useState<TimeSettings>(DEFAULT_SETTINGS);
   const [back, setBack] = React.useState(0);
   const [now, setNow] = React.useState(0);
@@ -344,9 +349,12 @@ export default function CrewTime({ installs, today, timeOff }: { installs: Insta
   const weekEntries = entriesIn(crewTime, days[0], days[6]);
   const lines = payLines(crewTime, crew.map((s) => ({ id: s.user_id, name: s.name, adpId: pay?.find((x) => x.user_id === s.user_id)?.adp_file_number ?? "" })), days[0], settings);
   const problems = exportProblems({ entries: weekEntries, lines, last: days[6], today: dayOf(now || 0), settings, adp: adpSettings });
+  const hasTime = (id: string) => all.some((e) => e.user_id === id);
   const people = [
-    ...crew.filter((s) => s.active || all.some((e) => e.user_id === s.user_id)),
-    ...[...new Map(all.filter((e) => !crew.some((s) => s.user_id === e.user_id)).map((e) => [e.user_id, e])).values()].map((e): StaffRow => ({ user_id: e.user_id, name: e.name, email: "", role: "crew", active: false }))
+    ...crew.filter((s) => s.active || hasTime(s.user_id)),
+    // Then the owners, and anyone else in the office who clocks in.
+    ...staff.filter((s) => s.role === "office" && ((s.active && (OWNERS.includes(s.email) || s.user_id === meId)) || hasTime(s.user_id))),
+    ...[...new Map(all.filter((e) => !staff.some((s) => s.user_id === e.user_id)).map((e) => [e.user_id, e])).values()].map((e): StaffRow => ({ user_id: e.user_id, name: e.name, email: "", role: "crew", active: false }))
   ];
   const approve = async (list: TimeEntry[], yes: boolean, name: string) => {
     setBusy(list[0]?.user_id ?? "");
@@ -369,21 +377,9 @@ export default function CrewTime({ installs, today, timeOff }: { installs: Insta
       e.kind === "job" && e.in_lat == null && !edits.some((x) => x.entry_id === e.id) ? "No location" : ""
     ].filter(Boolean);
 
+  const openAt = Math.max(0, open.findIndex((e) => e.id === openPicked));
   const at = Math.max(0, people.findIndex((p) => p.user_id === picked));
-  const trackRef = React.useRef<HTMLDivElement | null>(null);
   const tabsRef = React.useRef<HTMLDivElement | null>(null);
-  const swipe = useSwipe({
-    el: () => trackRef.current,
-    width: () => (trackRef.current?.offsetWidth ?? window.innerWidth) + GAP_PX,
-    has: (side) => Boolean(people[at + side]),
-    firmEnds: true,
-    onRelease: setHeading,
-    commit: (side) => {
-      setHeading(0);
-      setPicked(people[at + side].user_id);
-    }
-  });
-  const area = React.useCallback((el: HTMLDivElement | null) => swipe.area(el), [swipe]);
   React.useEffect(() => {
     const row = tabsRef.current;
     const tab = row?.querySelector<HTMLElement>("[aria-pressed='true']");
@@ -401,6 +397,18 @@ export default function CrewTime({ installs, today, timeOff }: { installs: Insta
     const waiting = isJobCost ? [] : shown.filter((e) => e.out_at && !e.approved_at);
     const approved = shown.filter((e) => e.approved_at);
     const onNow = open.find((e) => e.user_id === p.user_id);
+    const actions: MenuAction[] = [
+      { label: "Add time", disabled: !p.active, onSelect: () => setEditing({ entry: null, userId: p.user_id, name: p.name, day: days.includes(dayOf(now)) ? dayOf(now) : days[0] }) },
+      {
+        label: "Edit time",
+        note: shown.length ? "Pick a shift from this week" : "No time this week",
+        disabled: !shown.length,
+        onSelect: () => (shown.length === 1 ? setEditing({ entry: shown[0], userId: p.user_id, name: p.name, day: dayOf(shown[0].in_at) }) : setChoosing(p.user_id))
+      },
+      ...(waiting.length ? [{ label: "Approve week", disabled: Boolean(busy) || !isCurrent, onSelect: () => void approve(waiting, true, p.name) }] : []),
+      ...(approved.length ? [{ label: "Take back approval", disabled: Boolean(busy) || !isCurrent, onSelect: () => void (window.confirm(`Take back approval of ${p.name}'s week?`) && approve(approved, false, p.name)) }] : []),
+      { label: isJobCost ? "Hourly wage" : "Wage and ADP ID", divider: true, onSelect: () => onSetup(true) }
+    ];
     return (
       <GlassCard className="p-4">
         <div className="flex items-start justify-between gap-3">
@@ -408,9 +416,12 @@ export default function CrewTime({ installs, today, timeOff }: { installs: Insta
             <div className="break-words text-lg font-black">{p.name}</div>
             {onNow ? <div className="break-words text-[13px] font-extrabold text-[rgb(150,240,190)]">On the clock: {placeName(onNow)}, since {dayOf(onNow.in_at) === dayOf(now) ? "" : `${dayName(dayOf(onNow.in_at))}, `}{clockTime(onNow.in_at)}</div> : null}
           </div>
-          <div className="shrink-0 text-right">
-            <div className="text-lg font-black tabular-nums">{duration(total)}</div>
-            {over ? <div className="text-[13px] font-extrabold text-[rgb(255,214,10)]">{duration(over)} overtime</div> : null}
+          <div className="flex shrink-0 items-start gap-3">
+            <div className="text-right">
+              <div className="text-lg font-black tabular-nums">{duration(total)}</div>
+              {over ? <div className="text-[13px] font-extrabold text-[rgb(255,214,10)]">{duration(over)} overtime</div> : null}
+            </div>
+            <DotsButton label={`Options for ${p.name}`} title={p.name} actions={actions} onOpen={onMenu} />
           </div>
         </div>
         <div className="mt-2">
@@ -472,6 +483,46 @@ export default function CrewTime({ installs, today, timeOff }: { installs: Insta
 
       {Array.isArray(entries) ? (
         <>
+          {meId && adp && adp !== "off" ? <TimeClock me={{ id: meId }} installs={installs} today={today} /> : null}
+          <div>
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-[15px] font-black">
+                <span className={"grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-[13px] font-black leading-none " + (open.length ? "bg-[rgb(31,150,90)]" : "bg-[rgba(0,0,0,.3)]")}>{open.length}</span>
+                on the clock
+              </div>
+              {open.length > 1 ? (
+                <div className="flex gap-1.5" role="img" aria-label={`${openAt + 1} of ${open.length}`}>
+                  {open.map((e, i) => <span key={e.id} className={"h-2 w-2 rounded-full " + (i === openAt + openHeading ? "bg-white" : "bg-[rgba(255,255,255,.4)]")} />)}
+                </div>
+              ) : null}
+            </div>
+            {open.length ? (
+              <SwipeCards
+                keys={open.map((e) => e.id)}
+                at={openAt}
+                onAt={(n) => setOpenPicked(open[n].id)}
+                onHeading={setOpenHeading}
+                render={(n) => {
+                  const e = open[n];
+                  return (
+                    <GlassCard className="flex items-start justify-between gap-3 p-4">
+                      <div className="min-w-0">
+                        <div className="break-words text-base font-black">{e.name}</div>
+                        <div className="break-words text-sm font-extrabold text-[rgb(150,240,190)]">{placeName(e)}</div>
+                        <div className="text-[13px]">Since {dayOf(e.in_at) === dayOf(now) ? "" : `${dayName(dayOf(e.in_at))}, `}{clockTime(e.in_at)}</div>
+                        {flags(e).length ? <div className="text-[12px] font-extrabold text-[rgb(255,214,10)]">{flags(e).join(" · ")}</div> : null}
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <div className="text-lg font-black tabular-nums">{duration(msOf(e, now))}</div>
+                        <button type="button" className="min-h-10 text-[13px] font-extrabold underline underline-offset-2" onClick={() => setEditing({ entry: e, userId: e.user_id, name: e.name, day: dayOf(now) })}>Fix</button>
+                      </div>
+                    </GlassCard>
+                  );
+                }}
+              />
+            ) : null}
+          </div>
+
           <div className="flex items-center justify-between gap-2">
             <SecondaryButton aria-label="Week before" className="min-h-11" onClick={() => setBack((n) => n + 1)}>‹</SecondaryButton>
             <div className="text-base font-black">{back ? `${dayName(days[0])} – ${dayName(days[6])}` : "This week"}</div>
@@ -488,7 +539,6 @@ export default function CrewTime({ installs, today, timeOff }: { installs: Insta
                       type="button"
                       aria-pressed={i === at + heading}
                       onClick={() => {
-                        swipe.reset();
                         setHeading(0);
                         setPicked(p.user_id);
                       }}
@@ -500,39 +550,13 @@ export default function CrewTime({ installs, today, timeOff }: { installs: Insta
                   ))}
                 </div>
               ) : null}
-              <div
-                ref={area}
-                className="-mx-4 px-4"
-                style={{ touchAction: "pan-y", overflowX: "clip" }}
-                onPointerDown={(e) => swipe.down(e)}
-                onPointerMove={(e) => swipe.move(e)}
-                onPointerUp={(e) => swipe.end(e)}
-                onPointerCancel={(e) => swipe.end(e, true)}
-                onClickCapture={(e) => {
-                  if (!swipe.justSwiped()) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                }}
-              >
-                <div ref={trackRef} className="vf-swipe-track relative">
-                  {([-1, 0, 1] as const).map((side) => {
-                    const p = people[at + side];
-                    return p ? (
-                      <div key={p.user_id} data-side={side} inert={side !== 0} className={side ? "absolute top-0 w-full" : undefined} style={side ? { [side === 1 ? "left" : "right"]: `calc(100% + ${GAP_PX}px)` } : undefined}>
-                        {renderPerson(p)}
-                      </div>
-                    ) : null;
-                  })}
-                </div>
-              </div>
+              <SwipeCards keys={people.map((p) => p.user_id)} at={at} onAt={(n) => setPicked(people[n].user_id)} onHeading={setHeading} render={(n) => renderPerson(people[n])} />
             </div>
           ) : null}
           {people.length ? null : <div className="text-sm">No one on your crew list yet.</div>}
 
-          {meId && adp && adp !== "off" ? <TimeClock me={{ id: meId }} installs={installs} today={today} /> : null}
-
           <GlassCard className="p-4">
-            <div className="text-base font-black">Hours for payroll, {back ? `${dayName(days[0])} – ${dayName(days[6])}` : "this week"}</div>
+            <div className="text-base font-black">Weekly totals</div>
             {lines.length ? <div className="mt-2"><HoursTable lines={lines} /></div> : <div className="mt-1 text-sm">No paid hours{back ? "" : " yet"}.</div>}
             {!isCurrent ? <div className="mt-3 text-[13px]">Checking for changes…</div> : problems.hours.length && lines.length ? (
               <div className="mt-3 text-[13px] font-extrabold text-[rgb(255,214,10)]">Don&apos;t pay from this yet. {problems.hours.join(" ")}</div>
@@ -553,38 +577,61 @@ export default function CrewTime({ installs, today, timeOff }: { installs: Insta
               </div>
             ) : null}
           </GlassCard>
-
-          <GlassCard className="p-4">
-            <details>
-              <summary className="cursor-pointer text-base font-black">Payroll setup</summary>
-              <div className="mt-3 grid gap-3 text-sm">
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="grid min-w-0 gap-1 text-[12px]">You pay
-                    <select value={settings.pay_frequency} onChange={(e) => void saveTimeSettings({ ...settings, pay_frequency: e.target.value as TimeSettings["pay_frequency"] }).then(load, (err) => setMessage(timeError(err)))} className={FIELD + " bg-[rgb(28,38,32)]"}>
-                      {Object.entries(FREQUENCIES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-                    </select>
-                  </label>
-                  <label className="grid min-w-0 gap-1 text-[12px]">Workweek starts
-                    <select value={settings.week_start} onChange={(e) => void saveTimeSettings({ ...settings, week_start: Number(e.target.value) }).then(load, (err) => setMessage(timeError(err)))} className={FIELD + " bg-[rgb(28,38,32)]"}>
-                      {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
-                    </select>
-                  </label>
-                </div>
-                <label className="grid min-w-0 gap-1 text-[12px]">Drive time
-                  <select value={settings.drive_paid} onChange={(e) => void saveTimeSettings({ ...settings, drive_paid: e.target.value as TimeSettings["drive_paid"] }).then(load, (err) => setMessage(timeError(err)))} className={FIELD + " bg-[rgb(28,38,32)]"}>
-                    <option value="between">Paid between stops only</option>
-                    <option value="all">All paid</option>
-                  </select>
-                </label>
-                <div className="text-[12px]">Overtime is anything over {settings.overtime_after} hours in a workweek. The hourly wage is for what each job costs you, with overtime at time and a half. It doesn&apos;t include payroll taxes or insurance, it doesn&apos;t change anyone&apos;s pay, and your crew never sees it.</div>
-                {adp && adp !== "off" ? <AdpRow key={JSON.stringify(adp.adp)} adp={adp.adp} onSaved={() => void load()} /> : null}
-                {pay ? staff.filter((s) => s.active).map((s) => <PayRow key={s.user_id} person={s} pay={pay.find((x) => x.user_id === s.user_id)} onSaved={() => void load()} />) : null}
-              </div>
-            </details>
-          </GlassCard>
         </>
       ) : null}
 
+      {choosing ? (
+        <Panel label="Pick a shift" onClose={() => setChoosing("")}>
+          <div className="text-lg font-black">Which one, for {people.find((p) => p.user_id === choosing)?.name}?</div>
+          <div className="mt-3 grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain">
+            {all.filter((e) => e.user_id === choosing && days.includes(dayOf(e.in_at))).map((e) => (
+              <button
+                key={e.id}
+                type="button"
+                onClick={() => {
+                  setChoosing("");
+                  setEditing({ entry: e, userId: e.user_id, name: people.find((p) => p.user_id === choosing)?.name ?? e.name, day: dayOf(e.in_at) });
+                }}
+                className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-[rgba(255,255,255,.18)] bg-[rgba(255,255,255,.08)] px-3 py-2 text-left text-sm"
+              >
+                <span className="min-w-0"><span className="block break-words font-extrabold">{placeName(e)}</span><span className="block text-[13px]">{dayName(dayOf(e.in_at))}, {shortTime(e.in_at)} – {e.out_at ? shortTime(e.out_at) : "now"}</span></span>
+                <span className="shrink-0 font-extrabold tabular-nums">{duration(msOf(e, now))}</span>
+              </button>
+            ))}
+          </div>
+          <SecondaryButton className="mt-3 min-h-11" onClick={() => setChoosing("")}>Close</SecondaryButton>
+        </Panel>
+      ) : null}
+      {setupOpen && Array.isArray(entries) ? (
+        <Panel label="Payroll setup" onClose={() => onSetup(false)}>
+          <div className="text-lg font-black">Payroll setup</div>
+          {message ? <div role="alert" className="mt-1 text-sm font-extrabold text-[rgb(255,170,170)]">{message}</div> : null}
+          <div className="mt-3 grid min-h-0 gap-3 overflow-y-auto overscroll-contain text-sm">
+            <div className="grid grid-cols-2 gap-2">
+              <label className="grid min-w-0 gap-1 text-[12px]">You pay
+                <select value={settings.pay_frequency} onChange={(e) => void saveTimeSettings({ ...settings, pay_frequency: e.target.value as TimeSettings["pay_frequency"] }).then(load, (err) => setMessage(timeError(err)))} className={FIELD + " bg-[rgb(28,38,32)]"}>
+                  {Object.entries(FREQUENCIES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                </select>
+              </label>
+              <label className="grid min-w-0 gap-1 text-[12px]">Workweek starts
+                <select value={settings.week_start} onChange={(e) => void saveTimeSettings({ ...settings, week_start: Number(e.target.value) }).then(load, (err) => setMessage(timeError(err)))} className={FIELD + " bg-[rgb(28,38,32)]"}>
+                  {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
+                </select>
+              </label>
+            </div>
+            <label className="grid min-w-0 gap-1 text-[12px]">Drive time
+              <select value={settings.drive_paid} onChange={(e) => void saveTimeSettings({ ...settings, drive_paid: e.target.value as TimeSettings["drive_paid"] }).then(load, (err) => setMessage(timeError(err)))} className={FIELD + " bg-[rgb(28,38,32)]"}>
+                <option value="between">Paid between stops only</option>
+                <option value="all">All paid</option>
+              </select>
+            </label>
+            <div className="text-[12px]">Overtime is anything over {settings.overtime_after} hours in a workweek. The hourly wage is for what each job costs you, with overtime at time and a half. It doesn&apos;t include payroll taxes or insurance, it doesn&apos;t change anyone&apos;s pay, and your crew never sees it.</div>
+            {adp && adp !== "off" ? <AdpRow key={JSON.stringify(adp.adp)} adp={adp.adp} onSaved={() => void load()} /> : null}
+            {pay ? staff.filter((s) => s.active).map((s) => <PayRow key={s.user_id} person={s} pay={pay.find((x) => x.user_id === s.user_id)} onSaved={() => void load()} />) : null}
+          </div>
+          <SecondaryButton className="mt-3 min-h-11" onClick={() => onSetup(false)}>Close</SecondaryButton>
+        </Panel>
+      ) : null}
       {adpOpen ? <AdpPanel lines={lines} first={days[0]} last={days[6]} adp={adpSettings} shifts={weekEntries.length} made={made} onClose={() => setAdpOpen(false)} onMade={() => void load()} /> : null}
       {editing ? (
         <EditForm

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import React from "react";
 import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import { addCrew, fetchStaff, isNotSetUp, setCrewActive, type StaffRow } from "@/lib/staff";
@@ -99,11 +98,6 @@ export default function CrewPeople() {
           </label>
           <PrimaryButton type="submit" disabled={Boolean(busy) || !name.trim() || !email.trim()}>{busy === "add" ? "Adding…" : "Add employee"}</PrimaryButton>
         </form>
-      </GlassCard>
-
-      <GlassCard className="p-4">
-        <div className="text-sm">Your crew sees installs, customer info, materials without prices, photos and contract notes.</div>
-        <Link href="/crew" className="mt-3 inline-block"><SecondaryButton>See what they see</SecondaryButton></Link>
       </GlassCard>
     </>
   );

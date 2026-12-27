@@ -1,7 +1,9 @@
 "use client";
 
 import React from "react";
+import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
+import { ActionMenu, DotsButton, type OpenMenu } from "@/components/ActionMenu";
 import CrewDaysOff from "@/components/CrewDaysOff";
 import CrewPeople from "@/components/CrewPeople";
 import CrewTime from "@/components/CrewTime";
@@ -14,6 +16,7 @@ import { useTimeOff } from "@/lib/timeOff";
 const SECTIONS = [
   { key: "hours", label: "Hours" },
   { key: "off", label: "Days off" },
+  // From the menu at the top.
   { key: "people", label: "Employees" }
 ] as const;
 
@@ -23,6 +26,22 @@ export default function CrewPage() {
   const [today] = React.useState(() => startOfDay(new Date()));
   const [installs, setInstalls] = React.useState<Install[]>([]);
   const { list, load } = useTimeOff();
+  const router = useRouter();
+  const [menu, setMenu] = React.useState<OpenMenu | null>(null);
+  const closeMenu = React.useCallback(() => setMenu(null), []);
+  const [setupOpen, setSetupOpen] = React.useState(false);
+  const actions = [
+    {
+      label: "Payroll setup",
+      note: "Workweek, drive time, wages and ADP",
+      onSelect: () => {
+        setSection("hours");
+        setSetupOpen(true);
+      }
+    },
+    { label: "Employees", note: "Add someone or shut off their access", onSelect: () => setSection("people") },
+    { label: "See what they see", note: "The crew app, without prices", divider: true, onSelect: () => router.push("/crew") }
+  ];
   const waiting = (list ?? []).filter((t) => t.status === "pending").length;
 
   React.useEffect(() => {
@@ -37,15 +56,19 @@ export default function CrewPage() {
 
   return (
     <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+136px)]">
-      <h1 className="!text-xl font-black !normal-case !tracking-tight">{SECTIONS.find((s) => s.key === section)?.label}</h1>
-      {section === "hours" ? <CrewTime installs={installs} today={today} timeOff={list ?? []} /> : section === "off" ? <CrewDaysOff list={list} installs={installs} onRefresh={load} /> : <CrewPeople />}
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="!text-xl font-black !normal-case !tracking-tight">{SECTIONS.find((s) => s.key === section)?.label}</h1>
+        <DotsButton label="Crew options" title="Crew" actions={actions} onOpen={setMenu} />
+      </div>
+      {section === "hours" ? <CrewTime installs={installs} today={today} timeOff={list ?? []} setupOpen={setupOpen} onSetup={setSetupOpen} onMenu={setMenu} /> : section === "off" ? <CrewDaysOff list={list} installs={installs} onRefresh={load} /> : <CrewPeople />}
+      {menu ? <ActionMenu menu={menu} onClose={closeMenu} /> : null}
       {portalReady
         ? createPortal(
             <div className="vf-sharp fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate" aria-label="Crew sections">
               <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
                 <SwipeBar page="/team">
-                  <div className="mx-auto grid w-full max-w-[560px] grid-cols-3 gap-2">
-                    {SECTIONS.map((s) => (
+                  <div className="mx-auto grid w-full max-w-[560px] grid-cols-2 gap-3">
+                    {SECTIONS.filter((s) => s.key !== "people").map((s) => (
                       <button
                         key={s.key}
                         type="button"
