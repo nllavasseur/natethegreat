@@ -85,12 +85,45 @@ function EditForm({ editing, jobs, onDone, onClose }: { editing: Editing; jobs: 
   );
 }
 
+// In hundredths of an hour, the way payroll takes them.
+function HoursTable({ lines, hasIds = false }: { lines: PayLine[]; hasIds?: boolean }) {
+  const total = (key: "regular" | "overtime") => lines.reduce((n, l) => n + l[key], 0).toFixed(2);
+  return (
+    <table className="w-full text-sm tabular-nums">
+      <thead>
+        <tr className="text-[12px] text-[rgba(255,255,255,.8)]">
+          <th scope="col" className="pb-1 text-left font-semibold">Name</th>
+          {hasIds ? <th scope="col" className="px-2 pb-1 text-left font-semibold">ADP ID</th> : null}
+          <th scope="col" className="px-2 pb-1 text-right font-semibold">Regular</th>
+          <th scope="col" className="pb-1 text-right font-semibold">Overtime</th>
+        </tr>
+      </thead>
+      <tbody>
+        {lines.map((l) => (
+          <tr key={l.id} className="border-t border-[rgba(255,255,255,.14)]">
+            <th scope="row" className="break-words py-2 text-left font-extrabold">{l.name}</th>
+            {hasIds ? <td className="px-2 py-2">{l.adpId}</td> : null}
+            <td className="px-2 py-2 text-right">{l.regular.toFixed(2)}</td>
+            <td className="py-2 text-right">{l.overtime ? l.overtime.toFixed(2) : "–"}</td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr className="border-t-2 border-[rgba(255,255,255,.35)] font-extrabold">
+          <th scope="row" colSpan={hasIds ? 2 : 1} className="pt-2 text-left">Total</th>
+          <td className="px-2 pt-2 text-right">{total("regular")}</td>
+          <td className="pt-2 text-right">{total("overtime")}</td>
+        </tr>
+      </tfoot>
+    </table>
+  );
+}
+
 // Checked over on screen first: this is what people get paid from.
 function AdpPanel({ lines, first, last, adp, shifts, made, onClose, onMade }: { lines: PayLine[]; first: string; last: string; adp: AdpSettings; shifts: number; made: TimeExport | null; onClose: () => void; onMade: () => void }) {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [saved, setSaved] = React.useState(false);
-  const total = (key: "regular" | "overtime") => lines.reduce((n, l) => n + l[key], 0).toFixed(2);
   const save = async () => {
     setBusy(true);
     setError("");
@@ -119,33 +152,7 @@ function AdpPanel({ lines, first, last, adp, shifts, made, onClose, onMade }: { 
     <Panel label="ADP file" onClose={() => !busy && onClose()}>
       <div className="text-lg font-black">ADP file, {dayName(first)} – {dayName(last)}</div>
       <div className="mt-3 min-h-0 overflow-y-auto overscroll-contain">
-        <table className="w-full text-sm tabular-nums">
-          <thead>
-            <tr className="text-[12px] text-[rgba(255,255,255,.8)]">
-              <th scope="col" className="pb-1 text-left font-semibold">Name</th>
-              <th scope="col" className="px-2 pb-1 text-left font-semibold">ADP ID</th>
-              <th scope="col" className="px-2 pb-1 text-right font-semibold">Regular</th>
-              <th scope="col" className="pb-1 text-right font-semibold">Overtime</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((l) => (
-              <tr key={l.id} className="border-t border-[rgba(255,255,255,.14)]">
-                <th scope="row" className="break-words py-2 text-left font-extrabold">{l.name}</th>
-                <td className="px-2 py-2">{l.adpId}</td>
-                <td className="px-2 py-2 text-right">{l.regular.toFixed(2)}</td>
-                <td className="py-2 text-right">{l.overtime ? l.overtime.toFixed(2) : "–"}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr className="border-t-2 border-[rgba(255,255,255,.35)] font-extrabold">
-              <th scope="row" colSpan={2} className="pt-2 text-left">Total</th>
-              <td className="px-2 pt-2 text-right">{total("regular")}</td>
-              <td className="pt-2 text-right">{total("overtime")}</td>
-            </tr>
-          </tfoot>
-        </table>
+        <HoursTable lines={lines} hasIds />
       </div>
       <div className="mt-3 text-[13px]">
         {saved ? "Saved. In RUN, start the payroll for these dates and import the file. Check the hours there before you submit." : made ? "You already made a file for this week. If you imported it, delete that one in RUN first so no one is paid twice." : "Compare these with what you expect before you save it."}
@@ -424,21 +431,28 @@ export default function TimePage() {
           })}
           {people.length ? null : <div className="text-sm">No one on your crew list yet.</div>}
 
-          {adp === "off" ? null : (
-            <GlassCard className="p-4">
-              <div className="text-base font-black">ADP file for {back ? `${dayName(days[0])} – ${dayName(days[6])}` : "this week"}</div>
-              {problems.length ? (
-                <ul className="mt-2 grid list-disc gap-1 pl-5 text-sm">{problems.map((t) => <li key={t}>{t}</li>)}</ul>
+          <GlassCard className="p-4">
+            <div className="text-base font-black">Hours for payroll, {back ? `${dayName(days[0])} – ${dayName(days[6])}` : "this week"}</div>
+            {lines.length ? <div className="mt-2"><HoursTable lines={lines} /></div> : <div className="mt-1 text-sm">No paid hours{back ? "" : " yet"}.</div>}
+            {problems.hours.length && lines.length ? (
+              <div className="mt-3 text-[13px] font-extrabold text-[rgb(255,214,10)]">Don&apos;t pay from this yet. {problems.hours.join(" ")}</div>
+            ) : lines.length ? (
+              <div className="mt-3 text-[13px] font-extrabold text-[rgb(150,240,190)]">✓ Approved and ready to type into RUN.</div>
+            ) : null}
+            {/* Until ADP turns the import on, there's no code and nothing to make. */}
+            {adpSettings.company_code && lines.length && !problems.hours.length ? (
+              problems.file.length ? (
+                <ul className="mt-3 grid list-disc gap-1 pl-5 text-[13px]">{problems.file.map((t) => <li key={t}>{t}</li>)}</ul>
               ) : (
                 <PrimaryButton className="mt-3 min-h-11 w-full" onClick={() => setAdpOpen(true)}>Make ADP file</PrimaryButton>
-              )}
-              {made ? (
-                <div className={"mt-2 text-[13px] " + (made.changed_at ? "font-extrabold text-[rgb(255,214,10)]" : "")}>
-                  {made.changed_at ? "Hours changed after this file was made. Delete it in RUN and make a new one." : `Made by ${made.exported_by_name}, ${dayName(dayOf(made.created_at))} at ${clockTime(made.created_at)}.`}
-                </div>
-              ) : null}
-            </GlassCard>
-          )}
+              )
+            ) : null}
+            {made ? (
+              <div className={"mt-2 text-[13px] " + (made.changed_at ? "font-extrabold text-[rgb(255,214,10)]" : "")}>
+                {made.changed_at ? "Hours changed after the ADP file was made. Delete it in RUN and make a new one." : `ADP file made by ${made.exported_by_name}, ${dayName(dayOf(made.created_at))} at ${clockTime(made.created_at)}.`}
+              </div>
+            ) : null}
+          </GlassCard>
 
           <GlassCard className="p-4">
             <details>

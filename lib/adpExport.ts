@@ -26,24 +26,28 @@ export function payLines(entries: TimeEntry[], people: PayPerson[], first: strin
   });
 }
 
-// Why it can't be made yet, in the order to fix them.
+// Why it can't be made yet, in the order to fix them. hours: the week itself isn't
+// final, which matters for typing them in too. file: only the import needs these.
 export function exportProblems({ entries, lines, last, today, settings, adp }: { entries: TimeEntry[]; lines: PayLine[]; last: string; today: string; settings: TimeSettings; adp: AdpSettings }) {
   const names = (list: Array<{ name: string }>) => [...new Set(list.map((x) => x.name))].join(", ");
   const open = entries.filter((e) => !e.out_at);
   const waiting = entries.filter((e) => e.out_at && !e.approved_at);
   const noId = lines.filter((l) => !isCode(l.adpId));
   const shared = lines.filter((l) => isCode(l.adpId) && lines.some((o) => o.id !== l.id && o.adpId === l.adpId));
-  return [
+  const hours = [
     last >= today ? "This week isn't over yet." : "",
     open.length ? `Still clocked in: ${names(open)}.` : "",
-    waiting.length ? `Hours to approve: ${names(waiting)}.` : "",
+    waiting.length ? `Hours to approve: ${names(waiting)}.` : ""
+  ];
+  const file = [
     settings.pay_frequency !== "weekly" ? "The file is only set up for weekly pay." : "",
     !isCode(adp.company_code) ? "Add your ADP company code in Payroll setup." : "",
     !isCode(adp.regular_code) || !isCode(adp.overtime_code) ? "Check the earnings codes in Payroll setup." : "",
     noId.length ? `No ADP employee ID: ${names(noId)}.` : "",
     shared.length ? `Same ADP employee ID: ${names(shared)}.` : "",
     !lines.length ? "No paid hours this week." : ""
-  ].filter(Boolean);
+  ];
+  return { hours: hours.filter(Boolean), file: file.filter(Boolean) };
 }
 
 export function adpFile(lines: PayLine[], first: string, last: string, adp: AdpSettings) {
