@@ -5,7 +5,7 @@ import React from "react";
 import { Panel } from "@/components/CrewNotes";
 import { SwipeAway } from "@/components/NoteTrash";
 import { SecondaryButton } from "@/components/ui";
-import { followUpText, GIVE_UP_DAYS, QUIET_DAYS, type useFollowUps, type Waiting } from "@/lib/followUps";
+import { followUpText, FOR_GOOD_DAYS, GIVE_UP_DAYS, QUIET_DAYS, type useFollowUps, type Waiting } from "@/lib/followUps";
 import { money } from "@/lib/money";
 import { readSavedMe } from "@/lib/staff";
 
@@ -18,6 +18,56 @@ const BUTTON = "grid min-h-11 place-items-center rounded-xl border text-sm font-
 const LINK = "min-h-11 underline underline-offset-2 disabled:opacity-50";
 const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 const ago = (days: number) => (days < 1 ? "today" : days === 1 ? "yesterday" : `${days} days ago`);
+
+const HOLD_MS = 500;
+const HOLD_STILL_PX = 8;
+
+// Someone off the list for now. Hold to take them off for good.
+function HiddenRow({ name, note, busy, onPutBack, onRemove }: { name: string; note: string; busy: boolean; onPutBack: () => void; onRemove: () => void }) {
+  const [asking, setAsking] = React.useState(false);
+  const holdRef = React.useRef<{ x: number; y: number; timer: number } | null>(null);
+  const stop = () => {
+    window.clearTimeout(holdRef.current?.timer);
+    holdRef.current = null;
+  };
+  React.useEffect(() => stop, []);
+  const box = "flex items-center justify-between gap-3 rounded-xl border px-3 py-2 ";
+  if (asking)
+    return (
+      <div role="alertdialog" aria-label={`Remove ${name} from reminders for good?`} className={box + "border-[rgba(255,120,120,.6)] bg-[rgb(82,34,30)]"}>
+        <div className="min-w-0 break-words text-sm font-extrabold">Remove {name} from reminders for good?</div>
+        <div className="flex shrink-0 gap-2">
+          <SecondaryButton className="min-h-11 min-w-14" disabled={busy} onClick={() => setAsking(false)}>No</SecondaryButton>
+          <SecondaryButton className="min-h-11 min-w-14 !border-[rgb(255,140,140)]" disabled={busy} onClick={onRemove}>Yes</SecondaryButton>
+        </div>
+      </div>
+    );
+  return (
+    <div
+      data-hidden-row
+      className={box + "select-none border-[rgba(255,255,255,.14)]"}
+      style={{ WebkitTouchCallout: "none", touchAction: "pan-y" }}
+      onPointerDown={(e) => {
+        if (!e.isPrimary || (e.target as HTMLElement).closest("button")) return;
+        stop();
+        holdRef.current = { x: e.clientX, y: e.clientY, timer: window.setTimeout(() => setAsking(true), HOLD_MS) };
+      }}
+      onPointerMove={(e) => holdRef.current && Math.hypot(e.clientX - holdRef.current.x, e.clientY - holdRef.current.y) > HOLD_STILL_PX && stop()}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setAsking(true);
+      }}
+    >
+      <div className="min-w-0">
+        <div className="break-words text-sm font-extrabold">{name}</div>
+        <div className="text-[12px] text-[var(--muted)]">{note}</div>
+      </div>
+      <SecondaryButton className="min-h-11 shrink-0" disabled={busy} onClick={onPutBack}>Put back</SecondaryButton>
+    </div>
+  );
+}
 
 export default function FollowUps({ list, onClose }: { list: ReturnType<typeof useFollowUps>; onClose: () => void }) {
   const { waiting, hidden, done, canSave, state, save } = list;
@@ -92,16 +142,18 @@ export default function FollowUps({ list, onClose }: { list: ReturnType<typeof u
         {hidden.length ? (
           <button type="button" aria-expanded={showHidden} onClick={() => setShowHidden((v) => !v)} className="min-h-11 text-left text-[13px] font-extrabold underline underline-offset-2">{showHidden ? "Close" : "See"} hidden ({hidden.length})</button>
         ) : null}
+        {showHidden && hidden.length ? <div className="text-[12px] text-[var(--muted)]">Hold on someone to remove them from reminders for good.</div> : null}
         {showHidden ? hidden.map((q) => {
           const m = done.get(q.key);
           return (
-            <div key={q.id} className="flex items-center justify-between gap-3 rounded-xl border border-[rgba(255,255,255,.14)] px-3 py-2">
-              <div className="min-w-0">
-                <div className="break-words text-sm font-extrabold">{q.customerName || q.phoneNumber}</div>
-                <div className="text-[12px] text-[var(--muted)]">{m?.until ? `Back ${day(m.until)}` : q.why === "review" ? "Review done" : "Stopped"}, by {m?.by_name}</div>
-              </div>
-              <SecondaryButton className="min-h-11 shrink-0" disabled={busy === q.key} onClick={() => void mark(q.key, 0)}>Put back</SecondaryButton>
-            </div>
+            <HiddenRow
+              key={q.key}
+              name={q.customerName || q.phoneNumber}
+              note={`${m?.until ? `Back ${day(m.until)}` : q.why === "review" ? "Review done" : "Stopped"}, by ${m?.by_name}`}
+              busy={busy === q.key}
+              onPutBack={() => void mark(q.key, 0)}
+              onRemove={() => void mark(q.key, FOR_GOOD_DAYS)}
+            />
           );
         }) : null}
       </div>

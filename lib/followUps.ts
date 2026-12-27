@@ -15,6 +15,8 @@ export const REVIEW_URL = "https://search.google.com/local/writereview?placeid=C
 const DAY_MS = 86_400_000;
 const CHECK_MS = 120_000;
 
+// Off the hidden list too. Saved as a hundred years away.
+export const FOR_GOOD_DAYS = 36_500;
 export type FollowUp = { quote_id: string; until: string | null; by_name: string; at: string };
 // answer: sent a quote. book: needs an appointment. quote: been there, no quote yet.
 // review: the job's done. key: what it's hidden by, since passing on a quote that later
@@ -121,5 +123,5 @@ export function useFollowUps(known: any[], leadIds: Set<string>) {
       savingRef.current -= 1;
     }
   };
-  return { waiting: all.filter((q) => !isDone(q)), hidden: all.filter(isDone), done, canSave, state, save };
+  return { waiting: all.filter((q) => !isDone(q)), hidden: all.filter((q) => isDone(q) && !(Date.parse(done.get(q.key)?.until ?? "") - now > (FOR_GOOD_DAYS / 2) * DAY_MS)), done, canSave, state, save };
 }
