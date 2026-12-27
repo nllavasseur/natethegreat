@@ -33,6 +33,15 @@ export function IconCalendar(props: P) {
   );
 }
 
+export function IconClock(props: P) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" {...props}>
+      <path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M12 7v5l3.5 2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export function IconPortfolio(props: P) {
   return (
     <svg viewBox="0 0 24 24" fill="none" {...props}>

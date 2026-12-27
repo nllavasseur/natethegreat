@@ -1,0 +1,46 @@
+export type TimeKind = "job" | "shop" | "drive";
+export type TimeEntry = {
+  id: string;
+  user_id: string;
+  name: string;
+  kind: TimeKind;
+  job_id: string | null;
+  job_name: string | null;
+  in_at: string;
+  out_at: string | null;
+  in_lat: number | null;
+  in_lng: number | null;
+  in_accuracy: number | null;
+  out_lat: number | null;
+  out_lng: number | null;
+  out_accuracy: number | null;
+  in_late: boolean;
+  out_late: boolean;
+  approved_at: string | null;
+  approved_by_name: string | null;
+};
+export type TimeSettings = { pay_frequency: "weekly" | "biweekly" | "semimonthly" | "monthly"; week_start: number; overtime_after: number };
+export const DEFAULT_SETTINGS: TimeSettings = { pay_frequency: "weekly", week_start: 0, overtime_after: 40 };
+
+// The company's days, whatever the phone is set to.
+const DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" });
+export const dayOf = (at: string | number | Date) => DAY.format(new Date(at));
+
+export function shiftDay(day: string, days: number) {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+export function weekOf(day: string, weekStart: number) {
+  const dow = new Date(`${day}T12:00:00Z`).getUTCDay();
+  return shiftDay(day, -((dow - weekStart + 7) % 7));
+}
+
+export const placeName = (e: { kind: TimeKind; job_name: string | null }) => (e.kind === "job" ? e.job_name || "Job" : e.kind === "shop" ? "Shop" : "Drive");
+export const msOf = (e: { in_at: string; out_at: string | null }, now: number) => Math.max(0, (e.out_at ? Date.parse(e.out_at) : now) - Date.parse(e.in_at));
+export function duration(ms: number) {
+  const min = Math.floor(ms / 60_000);
+  return `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, "0")}m`;
+}
+export const clockTime = (at: string | number) => new Date(at).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
+export const dayName = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });

@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import NotePhotos from "@/components/NotePhotos";
 import PullToRefresh from "@/components/PullToRefresh";
 import PushCard from "@/components/PushCard";
+import TimeClock from "@/components/crew/TimeClock";
 import ContactButtons from "@/components/crew/ContactButtons";
 import { installDates, useCrew, type Install } from "@/components/crew/CrewShell";
 import { GlassCard, SecondaryButton } from "@/components/ui";
@@ -157,6 +158,7 @@ export default function CrewSchedulePage() {
   return (
     <div className="space-y-4">
       <PullToRefresh onRefresh={refresh} />
+      {me.role === "crew" ? <TimeClock /> : null}
       {me.role === "crew" ? <PushCard scope="/crew" about="Get a notification when the office posts a note." /> : null}
       <div
         ref={area}

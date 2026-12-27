@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import React from "react";
 import PhotoHost from "@/components/PhotoHost";
 import NotePopup from "@/components/NotePopup";
-import { IconCalendar, IconDoc, IconQuote } from "@/components/icons";
+import { IconCalendar, IconClock, IconDoc, IconQuote } from "@/components/icons";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { clearCrewData, fetchCrewCalendar, readSavedCrewCalendar, type CrewCalendar } from "@/lib/crewStore";
 import { fetchCrewNotes, forgetPendingReads, isFor, markRead, NOTES_CHANGED, pendingReads, sendReads, type CrewNote, type NoteRead } from "@/lib/crewNotes";
@@ -54,6 +54,7 @@ export const useCrew = () => React.useContext(CrewContext)!;
 
 const TABS = [
   { href: "/crew", label: "Schedule", icon: IconCalendar },
+  { href: "/crew/hours", label: "My hours", icon: IconClock },
   { href: "/crew/notes", label: "Notes", icon: IconQuote },
   { href: "/crew/time-off", label: "Days off", icon: IconDoc }
 ];
@@ -282,7 +283,7 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
       <main className="mx-auto max-w-[980px] px-4 pt-4" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 104px)" }}>{page}</main>
       {me ? (
         <nav aria-label="Crew" className="fixed inset-x-0 bottom-0 z-50 border-t border-[var(--stroke)] bg-[rgb(24,33,27)]" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
-          <div className="mx-auto grid h-16 max-w-[560px] grid-cols-3">
+          <div className="mx-auto grid h-16 max-w-[560px] grid-cols-4">
             {TABS.map((t) => {
               const active = t.href === "/crew" ? !TABS.some((o) => o !== t && pathname?.startsWith(o.href) && o.href !== "/crew") : pathname?.startsWith(t.href);
               return (

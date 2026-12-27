@@ -1,0 +1,143 @@
+"use client";
+
+import React from "react";
+import { createPortal } from "react-dom";
+import { installDates, useCrew } from "@/components/crew/CrewShell";
+import { PrimaryButton, SecondaryButton } from "@/components/ui";
+import { toKey } from "@/lib/schedule";
+import { CLOCK_CHANGED, currentClock, fetchTime, knowsClock, punch, saveClock, sendPunches, waitingPunches, type Clock, type Place } from "@/lib/timeClock";
+import { clockTime, dayName, dayOf, duration, placeName, shiftDay } from "@/lib/timeMath";
+
+const CHECK_MS = 60_000;
+
+export default function TimeClock() {
+  const { me, installs, today } = useCrew();
+  const [clock, setClock] = React.useState<Clock | undefined>();
+  const [isOff, setIsOff] = React.useState(true);
+  const [waiting, setWaiting] = React.useState(0);
+  const [now, setNow] = React.useState(0);
+  const [picking, setPicking] = React.useState(false);
+  const [message, setMessage] = React.useState("");
+
+  React.useEffect(() => {
+    let stopped = false;
+    const show = () => {
+      setClock(currentClock(me.id));
+      setWaiting(waitingPunches(me.id));
+      setNow(Date.now());
+    };
+    const check = async () => {
+      if (document.visibilityState !== "visible") return;
+      const refused = await sendPunches(me.id);
+      if (refused && !stopped) setMessage(refused);
+      const entries = await fetchTime(shiftDay(dayOf(Date.now()), -8));
+      if (stopped) return;
+      if (entries === "off") return setIsOff(true);
+      // Without an answer, what's saved on the phone still works.
+      setIsOff(false);
+      if (entries && !waitingPunches(me.id)) saveClock(me.id, entries);
+      show();
+    };
+    const onCheck = () => void check();
+    const first = window.setTimeout(() => {
+      if (knowsClock(me.id)) setIsOff(false);
+      show();
+      onCheck();
+    }, 0);
+    const poll = window.setInterval(onCheck, CHECK_MS);
+    const tick = window.setInterval(() => setNow(Date.now()), 15_000);
+    window.addEventListener(CLOCK_CHANGED, show);
+    window.addEventListener("online", onCheck);
+    document.addEventListener("visibilitychange", onCheck);
+    return () => {
+      stopped = true;
+      window.clearTimeout(first);
+      window.clearInterval(poll);
+      window.clearInterval(tick);
+      window.removeEventListener(CLOCK_CHANGED, show);
+      window.removeEventListener("online", onCheck);
+      document.removeEventListener("visibilitychange", onCheck);
+    };
+  }, [me.id]);
+
+  const tap = async (action: "in" | "out", place: Place | null) => {
+    setPicking(false);
+    setMessage("");
+    try {
+      const refused = await punch(me.id, action, place);
+      if (refused) setMessage(refused);
+      if (waitingPunches(me.id)) return;
+      const entries = await fetchTime(shiftDay(dayOf(Date.now()), -8));
+      if (Array.isArray(entries) && !waitingPunches(me.id)) saveClock(me.id, entries);
+    } catch {
+      setMessage("That didn't save. Your phone may be out of storage. Tell the office.");
+    }
+  };
+
+  if (isOff || clock === undefined) return null;
+  const todayKey = toKey(today);
+  const todays = installs.filter((j) => j.days.includes(todayKey));
+  const others = installs.filter((j) => !todays.includes(j));
+  const name = clock ? placeName({ kind: clock.place.kind, job_name: clock.place.name }) : "";
+  const startDay = clock ? dayOf(clock.since) : "";
+  const row = (place: Place, sub: string) => {
+    const isCurrent = clock?.place.kind === place.kind && clock.place.jobId === place.jobId;
+    return (
+      <button key={place.jobId ?? place.kind} type="button" disabled={isCurrent} onClick={() => void tap("in", place)} className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border border-[rgba(255,255,255,.2)] bg-[rgba(255,255,255,.08)] px-4 py-2 text-left disabled:opacity-60">
+        <span className="min-w-0">
+          <span className="block truncate text-base font-extrabold">{place.name}</span>
+          {sub ? <span className="block truncate text-[12px] text-[rgba(255,255,255,.8)]">{sub}</span> : null}
+        </span>
+        {isCurrent ? <span className="shrink-0 text-[12px] font-extrabold">On now</span> : null}
+      </button>
+    );
+  };
+
+  return (
+    <div className={"rounded-2xl border p-4 " + (clock ? "border-[rgb(31,200,120)] bg-[rgb(22,66,44)]" : "border-[rgba(255,255,255,.25)] bg-[rgb(31,45,28)]")}>
+      {clock ? (
+        <>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[13px] font-extrabold text-[rgb(150,240,190)]">On the clock</div>
+              <div className="break-words text-xl font-black leading-tight">{name}</div>
+              <div className="text-[13px]">Since {startDay === dayOf(now) ? "" : `${dayName(startDay)}, `}{clockTime(clock.since)}</div>
+            </div>
+            <div className="shrink-0 text-2xl font-black tabular-nums">{duration(Math.max(0, now - Date.parse(clock.since)))}</div>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <SecondaryButton className="min-h-12" onClick={() => setPicking(true)}>Switch job</SecondaryButton>
+            <PrimaryButton className="min-h-12 !border-[rgb(255,140,140)] !bg-[rgb(140,36,32)]" onClick={() => void tap("out", null)}>Clock out</PrimaryButton>
+          </div>
+        </>
+      ) : (
+        <div className="flex items-center justify-between gap-3">
+          <div className="text-base font-black">Not clocked in</div>
+          <PrimaryButton className="min-h-12 shrink-0 px-6 text-base" onClick={() => setPicking(true)}>Clock in</PrimaryButton>
+        </div>
+      )}
+      {waiting ? <div role="status" className="mt-2 text-[13px] font-extrabold text-[rgb(255,214,10)]">Saved on your phone. It sends when you have a signal.</div> : null}
+      {message ? <div role="alert" className="mt-2 text-[13px] font-extrabold text-[rgb(255,170,170)]">{message}</div> : null}
+
+      {picking ? createPortal(
+        <div className="vf-sharp fixed inset-0 z-[84] grid grid-cols-[minmax(0,1fr)] place-items-center p-3" role="dialog" aria-modal="true" aria-label={clock ? "Switch job" : "Clock in"}>
+          <div className="absolute inset-0 touch-none bg-black/60" onClick={() => setPicking(false)} />
+          <div className="relative flex max-h-[85dvh] w-full max-w-[520px] flex-col rounded-3xl border border-[rgba(255,255,255,.2)] bg-[rgb(28,38,32)] p-4">
+            <div className="text-lg font-black">{clock ? "Switch to" : "What are you working on?"}</div>
+            <div className="mt-3 grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain">
+              {todays.length ? <div className="text-[13px] font-extrabold text-[rgb(150,240,190)]">Today</div> : null}
+              {todays.map((j) => row({ kind: "job", jobId: j.id, name: j.name }, j.address))}
+              {row({ kind: "shop", jobId: null, name: "Shop" }, "")}
+              {row({ kind: "drive", jobId: null, name: "Drive" }, "")}
+              {others.length ? <div className="mt-2 text-[13px] font-extrabold text-[rgba(255,255,255,.85)]">Other jobs</div> : null}
+              {others.map((j) => row({ kind: "job", jobId: j.id, name: j.name }, [installDates(j), j.address].filter(Boolean).join(" · ")))}
+            </div>
+            <div className="mt-3 text-[12px] text-[rgba(255,255,255,.8)]">The office sees where you are when you clock in and out. Not in between.</div>
+            <SecondaryButton className="mt-3 min-h-11" onClick={() => setPicking(false)}>Cancel</SecondaryButton>
+          </div>
+        </div>,
+        document.body
+      ) : null}
+    </div>
+  );
+}
