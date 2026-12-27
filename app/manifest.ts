@@ -2,9 +2,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Vasseur Estimator",
-    short_name: "Estimator",
-    description: "Vasseur Estimator",
+    name: "Vasseur",
+    short_name: "Vasseur",
+    description: "Vasseur Fencing",
     start_url: "/",
     scope: "/",
     display: "standalone",

@@ -4,13 +4,13 @@ import type { Viewport } from "next";
 import TabShell from "@/components/TabShell";
 
 export const metadata: Metadata = {
-  title: "Vasseur Estimator (iOS Glass)",
+  title: "Vasseur",
   description: "No-auth iOS-glass starter for Estimates / Quotes / Calendar",
   manifest: "/manifest.webmanifest",
   themeColor: "#1F4D3A",
   appleWebApp: {
     capable: true,
-    title: "Vasseur Estimator",
+    title: "Vasseur",
     statusBarStyle: "black-translucent"
   },
   icons: {
