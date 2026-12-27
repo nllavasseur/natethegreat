@@ -84,6 +84,7 @@ export default function CrewSchedulePage() {
     return !names.length ? "" : me.role === "crew" ? "You're off" : `Off: ${names.join(", ")}`;
   };
 
+  const notesOn = (key: string) => (notes ?? []).filter((n) => n.day === key && isFor(n, { id: me.id, role: "crew" }));
   const renderMonth = (m: Date) => {
     const start = addDays(m, -m.getDay());
     return (
@@ -98,11 +99,12 @@ export default function CrewSchedulePage() {
             const key = toKey(d);
             const jobs = installsOn(key);
             const isBlocked = blocked.has(key);
+            const hasNote = notesOn(key).length > 0;
             return (
               <button
                 key={key}
                 type="button"
-                aria-label={[longDay(d), ...jobs.map((j) => j.name), isBlocked ? "Blocked" : "", offLabel(key)].filter(Boolean).join(", ")}
+                aria-label={[longDay(d), ...jobs.map((j) => j.name), isBlocked ? "Blocked" : "", offLabel(key), hasNote ? "Has a note" : ""].filter(Boolean).join(", ")}
                 aria-pressed={key === toKey(day)}
                 onClick={() => {
                   setDay(d);
@@ -115,7 +117,15 @@ export default function CrewSchedulePage() {
                   (key === toKey(day) ? "ring-2 ring-white" : key === toKey(today) ? "ring-2 ring-[rgb(31,200,120)]" : "")
                 }
               >
-                <span className="text-sm font-black leading-none">{d.getDate()}</span>
+                <span className="flex items-start justify-between">
+                  <span className="text-sm font-black leading-none">{d.getDate()}</span>
+                  {hasNote ? (
+                    <svg viewBox="0 0 12 12" className="h-3 w-3 shrink-0 text-[rgb(255,214,10)]" aria-hidden="true">
+                      <path d="M1.5 1h9v6.5L7.5 11h-6Z" fill="currentColor" />
+                      <path d="M3.5 4h5M3.5 6.5h3" stroke="rgb(40,40,20)" strokeWidth="1.1" />
+                    </svg>
+                  ) : null}
+                </span>
                 <span className="mt-1 flex h-2 gap-0.5 overflow-hidden rounded-sm">
                   {jobs.slice(0, 3).map((j) => <span key={j.id} className="flex-1" style={{ background: j.color }} />)}
                 </span>
@@ -136,7 +146,7 @@ export default function CrewSchedulePage() {
         <div className="text-xl font-black tracking-tight">{longDay(d)}</div>
         {blocked.has(key) ? <div className="mt-1 text-sm font-extrabold text-[rgb(255,150,150)]">Blocked</div> : null}
         {offLabel(key) ? <div className="mt-1 text-sm font-extrabold text-[rgb(255,214,10)]">{offLabel(key)}</div> : null}
-        {(notes ?? []).filter((n) => isFor(n, { id: me.id, role: "crew" }) && n.day === key).map((n) => (
+        {notesOn(key).map((n) => (
           <div key={n.id} className="mt-3 whitespace-pre-wrap break-words rounded-xl border border-[rgba(255,214,10,.5)] bg-[rgba(255,214,10,.12)] p-3 text-[15px]">
             {n.body}
             <NotePhotos paths={n.photos} />
