@@ -2238,11 +2238,8 @@ export default function QuotesPage() {
                           type="button"
                           data-no-swipe="true"
                           onPointerDown={(e) => {
-                            e.preventDefault();
                             e.stopPropagation();
                             bumpSuppressNav();
-                            setDraftStatus(q.id, s);
-                            setOpenStatusId(null);
                           }}
                           onPointerUp={(e) => {
                             e.preventDefault();
@@ -2250,8 +2247,13 @@ export default function QuotesPage() {
                             bumpSuppressNav();
                           }}
                           onClick={(e) => {
+                            // On a full tap, so scrolling with a finger on the menu can't pick one.
                             e.preventDefault();
                             e.stopPropagation();
+                            bumpSuppressNav();
+                            setOpenStatusId(null);
+                            if (s === "void" && q.status !== "void" && !window.confirm(`Move ${q.customerName || q.title || "this quote"} to Trash?`)) return;
+                            setDraftStatus(q.id, s);
                           }}
                           onMouseUp={(e) => {
                             e.preventDefault();

@@ -208,7 +208,7 @@ export function LeadInfo({ draftId }: { draftId: string | null }) {
   }, [draftId]);
   if (!lead || lead.draft_id !== draftId) return null;
   return (
-    <details open className="mb-3 rounded-2xl border border-[rgba(255,214,10,.55)] bg-[rgba(60,54,18,.75)] p-3">
+    <details className="mb-3 rounded-2xl border border-[rgba(255,214,10,.55)] bg-[rgba(60,54,18,.75)] p-3">
       <summary className="cursor-pointer text-sm font-black">From the website, {leadTime(lead.received_at)}</summary>
       <LeadDetails lead={lead} />
       <div className="mt-2 text-[12px] text-[rgba(255,255,255,.8)]">Only you and the office see this. It isn&apos;t on the contract.</div>

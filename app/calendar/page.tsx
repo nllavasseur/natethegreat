@@ -3040,11 +3040,6 @@ export default function CalendarPage() {
                       {c.date.getDate()}
                     </div>
                     {lateStarts.has(dayKey) ? <span role="img" aria-label="Tasks to do" className="grid h-4 w-4 place-items-center rounded-full bg-[rgb(255,80,80)] text-[11px] font-black leading-none">!</span> : null}
-                    {off.length ? (
-                      <div className="min-w-0 truncate pl-1 text-[10px] font-extrabold leading-none text-[rgb(255,214,10)]" title={`${off.map((t) => t.name).join(", ")} off`}>
-                        Off
-                      </div>
-                    ) : null}
                   </div>
 
                   {jobs.length ? (
@@ -3113,9 +3108,9 @@ export default function CalendarPage() {
                           </div>
                         ) : null}
 
-                        {visibleTasks.length ? (
-                          <div className="absolute left-0 right-0 bottom-0 flex items-end justify-start gap-1">
-                            <div className="flex flex-wrap gap-1">
+                        {visibleTasks.length || off.length || showOverflow ? (
+                          <div className="absolute left-0 right-0 bottom-0 flex flex-wrap items-end gap-x-1">
+                            <div className={"flex min-w-0 flex-wrap empty:hidden " + (off.length ? "basis-full" : "gap-1")}>
                               {visibleTasks.map((t) => (
                                 <div
                                   key={t.id}
@@ -3127,11 +3122,11 @@ export default function CalendarPage() {
                                 </div>
                               ))}
                             </div>
+                            {off.length ? (
+                              <div className="shrink-0 text-[10px] font-extrabold leading-none text-[rgb(255,214,10)]" title={`${off.map((t) => t.name).join(", ")} off`}>Off</div>
+                            ) : null}
+                            {showOverflow ? <div className="ml-auto shrink-0 text-[10px] leading-none text-[var(--muted)] font-extrabold">+{total - visibleTotal}</div> : null}
                           </div>
-                        ) : null}
-
-                        {showOverflow ? (
-                          <div className="absolute bottom-0 right-0 text-[10px] text-[var(--muted)] font-extrabold">+{total - visibleTotal}</div>
                         ) : null}
                       </>
                     );
@@ -3456,12 +3451,6 @@ export default function CalendarPage() {
                   ))}
                 </div>
               ) : null}
-
-              {timeOff.filter((t) => isOffOn(t, toKey(day))).map((t) => (
-                <div key={t.id} className="mt-3 rounded-2xl border border-[rgba(255,214,10,.45)] bg-[rgba(255,214,10,.12)] px-3 py-2 text-sm font-black">
-                  {t.name} is off
-                </div>
-              ))}
 
               {crewNotes.notes.filter((n) => n.day === toKey(day)).map((n) => (
                 <div key={n.id} className="mt-3 rounded-2xl border border-[rgba(255,214,10,.45)] bg-[rgba(255,214,10,.10)] px-3 py-2">
@@ -3808,6 +3797,12 @@ export default function CalendarPage() {
               ) : (
                 <div className="mt-3 text-sm text-[var(--muted)]">No jobs scheduled.</div>
               )}
+
+              {timeOff.filter((t) => isOffOn(t, toKey(day))).map((t) => (
+                <div key={t.id} className="mt-3 rounded-2xl border border-[rgba(255,214,10,.45)] bg-[rgba(255,214,10,.12)] px-3 py-2 text-sm font-black">
+                  {t.name} is off
+                </div>
+              ))}
 
               {/* Stays in the corner of the card while a long day scrolls behind it. */}
               <div className="sticky bottom-0 -mx-4 mt-16 flex items-center justify-start bg-[rgb(24,33,27)] px-4 pb-4 pt-3">

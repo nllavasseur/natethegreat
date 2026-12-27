@@ -92,11 +92,6 @@ export default function TeamPage() {
         </div>
       </GlassCard>
 
-      <GlassCard className="flex items-center justify-between gap-3 p-4">
-        <div className="text-sm">Website leads from Hibu</div>
-        <Link href="/leads" className="shrink-0"><SecondaryButton>Hibu leads</SecondaryButton></Link>
-      </GlassCard>
-
       <SectionTitle title="Add an employee" />
       <GlassCard className="p-4">
         <form
