@@ -26,7 +26,7 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 
 ## Time clock
 - Crew clock in from `/crew`; the office fixes and approves on `/time`. `scripts/supabase_time.sql` holds the rules and
-  turns it on: the crew's clock stays hidden until it has been run. `scripts/supabase_clock_timer.sql` is the 7 PM reminder.
+  turns it on: the crew's clock stays hidden until it has been run. `scripts/supabase_clock_timer.sql` is the 6 PM reminder.
 - Taps are saved on the phone first and sent with their own time. Crew never see pay, prices or labor cost.
 - Days and weeks are Ohio's, through `lib/timeMath.ts`. Location is only saved at clock in and out, and is only a flag.
 - Next: a file for ADP RUN's Time Sheet Import. It needs the headings from Nate's own RUN template. RUN has no API for

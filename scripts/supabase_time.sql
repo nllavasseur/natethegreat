@@ -350,7 +350,7 @@ begin
     order by 2;
 end $$;
 
--- Phones of anyone still on the clock at 7 PM. Same proof as the morning notes, and
+-- Phones of anyone still on the clock at 6 PM. Same proof as the morning notes, and
 -- each shift is only handed over once.
 create or replace function public.vf_take_clock_reminders(p_token text)
 returns table (entry_id uuid, job_name text, in_at timestamptz, endpoint text, user_id uuid, role text, p256dh text, auth text)
@@ -359,7 +359,7 @@ begin
   if not exists (select 1 from public.vf_morning_sender m where m.token_hash = encode(sha256(convert_to(coalesce(p_token, ''), 'UTF8')), 'hex')) then
     raise exception 'not_allowed' using errcode = '42501';
   end if;
-  if extract(hour from now() at time zone 'America/New_York') < 19 then
+  if extract(hour from now() at time zone 'America/New_York') < 18 then
     return;
   end if;
   return query

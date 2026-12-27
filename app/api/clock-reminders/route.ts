@@ -8,8 +8,8 @@ export const maxDuration = 30;
 
 type Due = Phone & { entry_id: string; job_name: string; in_at: string };
 
-// Run at 7 PM by scripts/supabase_clock_timer.sql. The database hands over each open
-// shift once, and not before 7, so an extra visit does nothing.
+// Run at 6 PM by scripts/supabase_clock_timer.sql. The database hands over each open
+// shift once, and not before 6, so an extra visit does nothing.
 export async function GET() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
