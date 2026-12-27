@@ -7,12 +7,13 @@ import { upsertCanonicalQuote } from "@/lib/canonicalStore";
 import { customerFirstName } from "@/lib/contractEmail";
 import { fetchDraft, upsertDraft } from "@/lib/draftsStore";
 import { fetchLeadFor, fetchNewLeads, handleLead, LEADS_CHANGED, leadsChanged, leadTime, type Lead } from "@/lib/leads";
+import { readLast, recall } from "@/lib/lastSeen";
 import { readSavedMe } from "@/lib/staff";
 
 const CHECK_MS = 30_000;
 
 export function useNewLeads() {
-  const [leads, setLeads] = React.useState<Lead[]>([]);
+  const [leads, setLeads] = React.useState<Lead[]>(() => recall<Lead[]>("vf_last_leads_v1") ?? []);
   React.useEffect(() => {
     let stopped = false;
     const load = () => {
@@ -20,7 +21,11 @@ export function useNewLeads() {
       void fetchNewLeads().then((list) => !stopped && list && setLeads(list));
     };
     const onPush = (e: MessageEvent) => e.data === "vf-new-note" && load();
-    const first = window.setTimeout(load, 0);
+    const first = window.setTimeout(() => {
+      const last = readLast<Lead[]>("vf_last_leads_v1");
+      if (last) setLeads(last);
+      load();
+    }, 0);
     const poll = window.setInterval(load, CHECK_MS);
     window.addEventListener(LEADS_CHANGED, load);
     document.addEventListener("visibilitychange", load);

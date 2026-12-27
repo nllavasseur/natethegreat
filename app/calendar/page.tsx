@@ -41,6 +41,7 @@ import PushCard from "@/components/PushCard";
 import { JobTasksPanel, ToDoPanel, toDoSummary, type ToDoJob } from "@/components/ToDo";
 import { tasksFor } from "@/lib/jobReminders";
 import { clearTaskReturn, readTaskReturn, saveTaskReturn } from "@/lib/taskReturn";
+import { readLast, saveLast } from "@/lib/lastSeen";
 import { leadScheduled } from "@/lib/leads";
 import { useJobTasks } from "@/lib/useJobTasks";
 import { deleteCrewNote, fetchCrewNotes, fetchPeople, noteTo, NOTES_CHANGED, notesChanged, unreadNotes, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
@@ -2047,10 +2048,23 @@ export default function CalendarPage() {
     const [res, staff] = await Promise.all([fetchCrewNotes(), fetchPeople()]);
     if (res) setCrewNotes(res);
     if (staff) setPeople(staff);
+    if (res && staff) {
+      // Just what still needs something, so it stays small.
+      const notes = res.notes.filter((n) => !n.done_at).slice(0, 60);
+      const ids = new Set(notes.map((n) => n.id));
+      saveLast("vf_last_notes_v1", { notes, reads: res.reads.filter((r) => ids.has(r.note_id)), people: staff });
+    }
   }, []);
   React.useEffect(() => {
     const again = () => document.visibilityState === "visible" && void loadCrewNotes();
-    const first = window.setTimeout(again, 0);
+    const first = window.setTimeout(() => {
+      const last = readLast<{ notes: CrewNote[]; reads: NoteRead[]; people: Person[] }>("vf_last_notes_v1");
+      if (last) {
+        setCrewNotes({ notes: last.notes, reads: last.reads });
+        setPeople(last.people);
+      }
+      again();
+    }, 0);
     const poll = window.setInterval(again, 30_000);
     document.addEventListener("visibilitychange", again);
     window.addEventListener(NOTES_CHANGED, again);
@@ -2199,7 +2213,7 @@ export default function CalendarPage() {
   }, [taskReturn, toDoJobs]);
 
   // The first time the calendar opens each day, if anything is due.
-  const shouldRemind = jobTasks.ready && toDoNow.count > 0;
+  const shouldRemind = jobTasks.isCurrent && toDoNow.count > 0;
   React.useEffect(() => {
     if (!shouldRemind) return;
     const t = window.setTimeout(() => {

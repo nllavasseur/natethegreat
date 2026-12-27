@@ -1,15 +1,19 @@
 import React from "react";
 import { fetchJobTasks, upsertJobTasks } from "@/lib/jobTasksStore";
 import { toTaskRow, type JobTaskRow } from "@/lib/jobReminders";
+import { readLast, saveLast } from "@/lib/lastSeen";
 import { readSavedMe } from "@/lib/staff";
 
 const CHECK_MS = 20_000;
+const LAST_KEY = "vf_last_job_tasks_v1";
 const empty: JobTaskRow = { tasks: {}, labels: {}, hidden: {}, custom: [] };
 
 // The checklist for each job on the calendar, shared by everyone in the office.
 export function useJobTasks(jobs: Array<{ id: string; jobTasks?: any }>) {
   const [rows, setRows] = React.useState<Map<string, JobTaskRow>>(new Map());
   const [ready, setReady] = React.useState(false);
+  // Whether that came from the database, not from what this phone remembered.
+  const [isCurrent, setIsCurrent] = React.useState(false);
   const jobsRef = React.useRef(jobs);
   const savingRef = React.useRef(0);
   const ids = jobs.map((j) => String(j.id)).sort().join();
@@ -23,14 +27,25 @@ export function useJobTasks(jobs: Array<{ id: string; jobTasks?: any }>) {
     const res = await fetchJobTasks({ draftIds: list.map((j) => String(j.id)) });
     if (!res.ok || savingRef.current) return;
     const byId = new Map(res.rows.map((r) => [r.draft_id, r]));
-    setRows(new Map(list.map((j) => [String(j.id), toTaskRow(byId.get(String(j.id)), j.jobTasks)])));
+    const next = list.map((j): [string, JobTaskRow] => [String(j.id), toTaskRow(byId.get(String(j.id)), j.jobTasks)]);
+    setRows(new Map(next));
     setReady(true);
+    setIsCurrent(true);
+    saveLast(LAST_KEY, next);
   }, []);
 
   React.useEffect(() => {
     if (!ids) return;
     const again = () => document.visibilityState === "visible" && void load();
-    const first = window.setTimeout(again, 0);
+    const first = window.setTimeout(() => {
+      const last = new Map(readLast<Array<[string, JobTaskRow]>>(LAST_KEY));
+      // A job it doesn't know would look like nothing's been done on it.
+      if (ids.split(",").every((id) => last.has(id))) {
+        setRows((prev) => (prev.size ? prev : last));
+        setReady(true);
+      }
+      again();
+    }, 0);
     const poll = window.setInterval(again, CHECK_MS);
     document.addEventListener("visibilitychange", again);
     return () => {
@@ -95,5 +110,5 @@ export function useJobTasks(jobs: Array<{ id: string; jobTasks?: any }>) {
     },
     [change]
   );
-  return { rows, ready, check, remove, restore, add };
+  return { rows, ready, isCurrent, check, remove, restore, add };
 }

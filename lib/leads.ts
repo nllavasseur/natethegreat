@@ -1,3 +1,4 @@
+import { readLast, saveLast } from "@/lib/lastSeen";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
 export type Lead = {
@@ -26,7 +27,9 @@ export async function fetchNewLeads(): Promise<Lead[] | null> {
   if (!supabaseConfigured) return null;
   try {
     const { data, error } = await supabase.from("vf_leads").select(COLUMNS).is("handled_at", null).order("received_at", { ascending: false }).limit(100);
-    return error ? null : (data as Lead[]);
+    if (error) return null;
+    saveLast("vf_last_leads_v1", data);
+    return data as Lead[];
   } catch {
     return null;
   }
@@ -45,6 +48,7 @@ export async function fetchLeadFor(draftId: string): Promise<Lead | null> {
 export async function handleLead(id: string, handled: boolean) {
   const { error } = await supabase.rpc("vf_handle_lead", { p_id: id, p_handled: handled });
   if (error) throw error;
+  if (handled) saveLast("vf_last_leads_v1", (readLast<Lead[]>("vf_last_leads_v1") ?? []).filter((l) => l.id !== id));
 }
 
 // Once an estimate has an appointment, its lead isn't waiting anymore, however it
