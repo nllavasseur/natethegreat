@@ -28,6 +28,7 @@ import { pageScroller, readQuotesPlace, saveQuotesPlace } from "@/lib/quotesPlac
 import {
   DEFAULT_QUOTES_RANGE,
   QUOTES_RANGES,
+  withoutBulkClearDate,
   isInQuotesRange,
   isPastEstimateAppointment,
   isWiderQuotesRange,
@@ -261,21 +262,8 @@ function readDraftStore(): Record<string, DraftEntry> {
   }
 }
 
-// On 2026-12-24 a bulk clear of past appointments stamped old estimates as
-// updated at this moment. The remote dates were reset to each estimate's created
-// date; do the same for copies on this device so they don't outrank the remote.
-const BULK_CLEAR_START_MS = Date.parse("2026-12-24T19:00:21Z");
-const BULK_CLEAR_END_MS = Date.parse("2026-12-24T19:00:24Z");
-
-function withoutBulkClearDates(store: Record<string, DraftEntry>) {
-  return Object.fromEntries(
-    Object.entries(store).map(([id, d]) => {
-      const ts = Number(d?.updatedAt);
-      const affected =
-        d?.status === "estimate" && !d.scheduledAt && d.createdAt > 0 && ts >= BULK_CLEAR_START_MS && ts <= BULK_CLEAR_END_MS;
-      return [id, affected ? { ...d, updatedAt: d.createdAt } : d];
-    })
-  );
+function withoutBulkClearDates(store: Record<string, DraftEntry>): Record<string, DraftEntry> {
+  return Object.fromEntries(Object.entries(store).map(([id, d]) => [id, withoutBulkClearDate(d)]));
 }
 
  function writeDraftStore(store: Record<string, DraftEntry>) {

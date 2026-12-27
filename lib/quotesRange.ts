@@ -69,6 +69,18 @@ function scheduledAtMs(draft: any) {
   return Date.parse(scheduled.length === 10 ? `${scheduled}T12:00:00` : scheduled);
 }
 
+// On 2026-12-24 a bulk clear of past appointments stamped old estimates as
+// updated at this moment. The remote dates were reset to each estimate's created
+// date; do the same for copies on this device so they don't outrank the remote.
+const BULK_CLEAR_START_MS = Date.parse("2026-12-24T19:00:21Z");
+const BULK_CLEAR_END_MS = Date.parse("2026-12-24T19:00:24Z");
+
+export function withoutBulkClearDate<T extends { status?: string; scheduledAt?: any; createdAt?: number; updatedAt?: number }>(d: T): T {
+  const ts = Number(d?.updatedAt);
+  const isAffected = d?.status === "estimate" && !d.scheduledAt && Number(d.createdAt) > 0 && ts >= BULK_CLEAR_START_MS && ts <= BULK_CLEAR_END_MS;
+  return isAffected ? { ...d, updatedAt: d.createdAt } : d;
+}
+
 export function isPastEstimateAppointment(draft: any) {
   return draft?.status === "estimate" && scheduledAtMs(draft) < startOfToday().getTime();
 }

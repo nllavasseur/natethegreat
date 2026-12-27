@@ -6,7 +6,7 @@ import { fetchQuotesEntries } from "@/lib/draftsStore";
 import { fetchLeadDraftIds } from "@/lib/leads";
 import { money } from "@/lib/money";
 import { quoteSearchFields } from "@/lib/quoteSearch";
-import { isInQuotesRange, QUOTES_RANGES, rangeCutoffMs, readQuotesRange, writeQuotesRange, type QuotesRangeKey } from "@/lib/quotesRange";
+import { isInQuotesRange, QUOTES_RANGES, rangeCutoffMs, readQuotesRange, withoutBulkClearDate, writeQuotesRange, type QuotesRangeKey } from "@/lib/quotesRange";
 import { searchItems } from "@/lib/search";
 import { useSwipe } from "@/lib/useSwipe";
 
@@ -139,7 +139,7 @@ export default function QuotePicker({
 
   const found = React.useMemo(() => {
     const cutoff = rangeCutoffMs(active);
-    const quotes = newestQuotes([known, loaded]).filter((d) => isInQuotesRange(d, cutoff)).map((d): Quote => ({ ...toQuote(d), isLead: leadIds.has(String(d.id)) })).sort((a, b) => tsOf(b) - tsOf(a));
+    const quotes = newestQuotes([known.map(withoutBulkClearDate), loaded]).filter((d) => isInQuotesRange(d, cutoff)).map((d): Quote => ({ ...toQuote(d), isLead: leadIds.has(String(d.id)) })).sort((a, b) => tsOf(b) - tsOf(a));
     const q = query.trim();
     return searchItems(quotes, q, quoteSearchFields(q));
   }, [active, known, leadIds, loaded, query]);
