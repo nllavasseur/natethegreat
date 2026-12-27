@@ -4,6 +4,7 @@ import { fetchCanonicalQuoteSummaries } from "@/lib/canonicalStore";
 import { customerFirstName } from "@/lib/contractEmail";
 import { fetchQuotesEntries } from "@/lib/draftsStore";
 import { isPastEstimateAppointment } from "@/lib/quotesRange";
+import { readLast, recall, saveLast } from "@/lib/lastSeen";
 import { isNotSetUp, readSavedMe } from "@/lib/staff";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
@@ -61,13 +62,25 @@ async function fetchFollowUps(): Promise<FollowUp[] | "off" | null> {
   }
 }
 
+type Last = { quotes: any[]; marks: FollowUp[]; canSave: boolean };
+const LAST_KEY = "vf_last_follow_ups_v1";
+const byQuote = (marks: FollowUp[]) => new Map(marks.map((m) => [m.quote_id, m]));
+
+// Just what the list shows, so what's kept on the phone stays small.
+const slim = (loaded: any[], now: number) =>
+  waitingOn(newestQuotes([loaded]).map(toQuote), new Set(), now).map((q) => ({
+    id: q.id, status: q.status, customerName: q.customerName, title: q.estimateTitle, projectAddress: q.projectAddress, phoneNumber: q.phoneNumber,
+    scheduledAt: q.scheduledAt, totals: { total: q.total }, updatedAt: q.updatedAt, createdAt: q.createdAt
+  }));
+
 // known: quotes the page already has, which are newer right after a change there.
 export function useFollowUps(known: any[], leadIds: Set<string>) {
-  const [loaded, setLoaded] = React.useState<any[]>([]);
-  const [done, setDone] = React.useState<Map<string, FollowUp>>(new Map());
-  const [canSave, setCanSave] = React.useState(false);
-  const [state, setState] = React.useState<"loading" | "ok" | "failed">("loading");
-  const [now, setNow] = React.useState(0);
+  const [start] = React.useState(() => recall<Last>(LAST_KEY));
+  const [loaded, setLoaded] = React.useState<any[]>(start?.quotes ?? []);
+  const [done, setDone] = React.useState<Map<string, FollowUp>>(() => byQuote(start?.marks ?? []));
+  const [canSave, setCanSave] = React.useState(Boolean(start?.canSave));
+  const [state, setState] = React.useState<"loading" | "ok" | "failed">(start ? "ok" : "loading");
+  const [now, setNow] = React.useState(() => (start ? Date.now() : 0));
   const savingRef = React.useRef(0);
 
   const load = React.useCallback(async () => {
@@ -77,15 +90,24 @@ export function useFollowUps(known: any[], leadIds: Set<string>) {
     const ok = (quotes.ok || entries.ok) && marks !== null;
     if (quotes.ok || entries.ok) setLoaded([...quotes.quotes, ...entries.drafts]);
     // Not while a tap is still saving: these could be from before it.
-    if (marks && !savingRef.current) setDone(new Map(marks === "off" ? [] : marks.map((m) => [m.quote_id, m])));
+    if (marks && !savingRef.current) setDone(byQuote(marks === "off" ? [] : marks));
     if (marks) setCanSave(marks !== "off");
     setNow(Date.now());
     setState((prev) => (ok ? "ok" : prev === "ok" ? prev : "failed"));
   }, []);
   React.useEffect(() => {
     const again = () => document.visibilityState === "visible" && void load();
-    // After the page's own quotes, which matter more.
-    const first = window.setTimeout(again, 800);
+    const first = window.setTimeout(() => {
+      const last = readLast<Last>(LAST_KEY);
+      if (last) {
+        setLoaded(last.quotes);
+        setDone(byQuote(last.marks));
+        setCanSave(last.canSave);
+        setNow(Date.now());
+        setState("ok");
+      }
+      again();
+    }, 0);
     const poll = window.setInterval(again, CHECK_MS);
     document.addEventListener("visibilitychange", again);
     return () => {
@@ -94,6 +116,10 @@ export function useFollowUps(known: any[], leadIds: Set<string>) {
       document.removeEventListener("visibilitychange", again);
     };
   }, [load]);
+  // Also after a swipe, so it's still gone next time.
+  React.useEffect(() => {
+    if (state === "ok") saveLast(LAST_KEY, { quotes: slim(loaded, now), marks: [...done.values()], canSave } satisfies Last);
+  }, [canSave, done, loaded, now, state]);
 
   const all = React.useMemo(() => (state === "ok" ? waitingOn(newestQuotes([known, loaded]).map(toQuote), leadIds, now) : []), [known, leadIds, loaded, now, state]);
   const isDone = (q: Waiting) => {

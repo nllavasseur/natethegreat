@@ -2,7 +2,7 @@ import { readSavedMe } from "@/lib/staff";
 
 // The last answer from the database, kept on the phone so it shows right away while
 // the current one loads. Only for the person who was signed in when it was saved.
-export type LastSeenKey = "vf_last_leads_v1" | "vf_last_job_tasks_v1" | "vf_last_notes_v1" | "vf_last_visits_v1" | "vf_last_note_trash_v1";
+export type LastSeenKey = "vf_last_leads_v1" | "vf_last_job_tasks_v1" | "vf_last_notes_v1" | "vf_last_visits_v1" | "vf_last_note_trash_v1" | "vf_last_follow_ups_v1";
 type Saved = { userId: string; value: unknown };
 
 const memory = new Map<LastSeenKey, Saved>();
