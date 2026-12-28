@@ -107,7 +107,7 @@ const GUARDED_DRAFT_FIELDS = [
 const ESTIMATE_FIELDS = [
   "items", "takeoffMaterials", "takeoffManualItems", "takeoffPerPanelAddons", "takeoffUnitPriceOverrides", "takeoffQtyOverrides",
   "materialUnitPrices", "totals", "segments", "comboCards", "activeComboCardId", "selectedFenceType", "selectedStyle", "materialsDetails",
-  "extraPosts", "fenceBuilder", "notes", "parties", "splitWithNeighborsEnabled", "tenPercentDiscountEnabled", "laborManualDays",
+  "extraPosts", "fenceBuilder", "notes", "parties", "splitWithNeighborsEnabled", "tenPercentDiscountEnabled", "laborPriceDays", "laborManualDays",
   "laborManualCost", "gradingPrice", "treeRemovalPrice", "stumpGrindingPrice", "toughDigEnabled", "gradeEnabled", "doubleGateCount",
   "referenceLength", "contract", "estimateSavedAt"
 ];

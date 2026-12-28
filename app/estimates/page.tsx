@@ -45,6 +45,7 @@ import {
   type VinylTop
 } from "@/lib/weatherables";
 import { DEFAULT_MATERIALS_DETAILS, styleDefaults, woodStyleKind, type MaterialsDetails } from "@/lib/materialsDetails";
+import { daysToSave, pricedDays } from "@/lib/laborDays";
 import { isRate, ratesFrom, savedPrices } from "@/lib/rates";
 import { computeGateAwareMaterialsBreakdown, computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
 import { fetchDraft, upsertDraft, uploadDraftPhoto } from "@/lib/draftsStore";
@@ -500,7 +501,9 @@ function EstimatesPageInner() {
   const [notePhotoIdx, setNotePhotoIdx] = useState<number | null>(null);
   const preInstallPendingRef = useRef<Set<number>>(new Set());
   const [preInstallPendingCount, setPreInstallPendingCount] = useState(0);
+  // What the customer is charged for, which the calendar can't change.
   const [laborDays, setLaborDays] = useState<number>(0);
+  const loadedDaysRef = useRef<any>(null);
   const [laborManualDays, setLaborManualDays] = useState<string>("");
   const [laborManualCost, setLaborManualCost] = useState<string>("");
   const [gradingPrice, setGradingPrice] = useState<number>(0);
@@ -4324,6 +4327,7 @@ function EstimatesPageInner() {
       takeoffUnitPriceOverrides,
       takeoffQtyOverrides,
       laborDays,
+      laborPriceDays: laborDays,
       laborManualDays,
       laborManualCost,
       gradingPrice,
@@ -4516,7 +4520,7 @@ function EstimatesPageInner() {
       materialUnitPrices: pricesForSave(),
       takeoffUnitPriceOverrides,
       takeoffQtyOverrides,
-      laborDays,
+      ...daysToSave(laborDays, existingSchedule ?? loadedDaysRef.current),
       laborManualDays,
       laborManualCost,
       gradingPrice,
@@ -6605,6 +6609,7 @@ function EstimatesPageInner() {
     setPreInstallPendingCount(0);
     setNotes("");
     setLaborDays(0);
+    loadedDaysRef.current = null;
     setLaborManualDays("");
     setLaborManualCost("");
     setGradingPrice(0);
@@ -7366,7 +7371,8 @@ function EstimatesPageInner() {
       setFenceBuilder({ version, selectedDesignId, designs, catalog } as any);
     }
     setTakeoffPerPanelDraft({ desc: "", qtyPerPanel: "", unitPrice: "" });
-    setLaborDays(Number(d.laborDays ?? 0));
+    setLaborDays(pricedDays(d));
+    loadedDaysRef.current = d;
     setLaborManualDays(String((d as any).laborManualDays ?? ""));
     setLaborManualCost(String((d as any).laborManualCost ?? ""));
     setGradingPrice(Number(d.gradingPrice ?? 0));
@@ -7484,6 +7490,7 @@ function EstimatesPageInner() {
           takeoffUnitPriceOverrides,
           takeoffQtyOverrides,
           laborDays,
+          laborPriceDays: laborDays,
           laborManualDays,
           laborManualCost,
           gradingPrice,

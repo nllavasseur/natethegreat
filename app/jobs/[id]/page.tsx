@@ -195,7 +195,7 @@ export default function JobFilePage() {
                 </div>
               </div>
               <div className={"flex items-baseline justify-between gap-3 pt-3 text-xl font-black " + LINE}>
-                <span>{isDone ? "Profit" : "Left so far"}</span>
+                <span>{isDone ? "Profit" : "Profit so far"}</span>
                 <span className={"tabular-nums " + (m.profit < 0 ? "text-[rgb(255,140,140)]" : "text-[rgb(150,240,190)]")}>{money(m.profit)}</span>
               </div>
               <div className="flex justify-between gap-3 text-[13px]"><span>{m.margin.toFixed(1)}% of the price</span><span>{m.hours ? `${money(m.profit / m.hours)} for each man-hour` : ""}</span></div>
