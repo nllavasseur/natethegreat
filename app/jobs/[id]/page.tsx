@@ -240,7 +240,7 @@ export default function JobFilePage() {
                   ) : null}
                 </>
               ) : <div className="mt-1 text-sm">No one has clocked in to this job.</div>}
-              <Link href="/totals?view=times" className="mt-2 inline-block py-2 text-[13px] font-extrabold underline underline-offset-2">Averages and totals for every job</Link>
+              <Link href="/totals?view=times" className="mt-2 inline-block py-2 text-[13px] font-extrabold underline underline-offset-2">Totals and analytics for every job</Link>
             </GlassCard>
           ) : null}
 

@@ -9,7 +9,7 @@ import SwipeCards from "@/components/SwipeCards";
 import { GlassCard, SecondaryButton } from "@/components/ui";
 import { saveFile } from "@/lib/fileBundle";
 import { fetchJobNumbers, fileError } from "@/lib/jobFiles";
-import { addUp, averages, csv, howLong, jobSize, jobStyle, moneyOf, type JobNumbers } from "@/lib/jobReport";
+import { addUp, averages, installOf, csv, howLong, jobSize, jobStyle, moneyOf, type JobNumbers } from "@/lib/jobReport";
 import { money } from "@/lib/money";
 import { fetchPay } from "@/lib/officeTime";
 import { keepScrollTop, pageScroller } from "@/lib/quotesPlace";
@@ -18,7 +18,7 @@ import { dayName, dayOf, shiftDay } from "@/lib/timeMath";
 
 const LINE = "border-t border-[rgba(255,255,255,.2)]";
 const FIELD = "min-h-11 w-full min-w-0 rounded-xl border bg-[rgb(28,38,32)] px-3 text-[16px] outline-none";
-const VIEWS = { done: "Completed", ahead: "Coming up", times: "Times" } as const;
+const VIEWS = { done: "Completed", ahead: "Coming up", times: "Analytics" } as const;
 type View = keyof typeof VIEWS;
 const ALL_YEARS = "all";
 const MONTHS = [...Array(12).keys()].map((i) => ({ key: String(i + 1).padStart(2, "0"), label: new Date(Date.UTC(2026, i, 15)).toLocaleDateString("en-US", { timeZone: "UTC", month: "long" }) }));
@@ -129,6 +129,8 @@ export default function TotalsPage() {
   const payNames = salaries.map((p) => p.name.split(" ")[0]).join(" and ");
   const timed = shown.filter((j) => !j.left_out && Number(j.hours) > 0);
   const parts = averages(timed);
+  const install = installOf(timed);
+  const installStyles = [...groupBy(timed, (j) => jobStyle(j.job))].map(([name, list]) => ({ name, ...installOf(list) })).sort((a, b) => a.laborPerFoot - b.laborPerFoot);
 
   const download = () => {
     const name = { done: "Completed jobs", ahead: "Jobs coming up", times: "Job times" }[view];
@@ -196,7 +198,7 @@ export default function TotalsPage() {
         return (
           <Link key={j.id} href={`/jobs/${encodeURIComponent(j.id)}`} onClick={() => (kept = { view, query, style, year, period, from, to, onlyReal, withPending, rows, cut, jobs: jobs ?? [], salaries, top: pageScroller()?.scrollTop ?? 0 })} className={"mt-2 flex items-start justify-between gap-3 pt-2 text-sm " + LINE}>
             <span className="min-w-0"><span className="block break-words font-extrabold underline underline-offset-2">{j.name}</span><span className="block text-[12px]">{[j.status === "pending" ? "Pending" : j.day ? dayName(j.day) : "No date yet", jobStyle(j.job), `${jobSize(j.job).feet} ft`].join(" · ")}</span></span>
-            {view === "times" ? <span className="shrink-0 font-extrabold tabular-nums">{Number(j.hours) ? howLong(Number(j.hours)) : "–"}{j.left_out ? <span className="block text-right text-[12px]">left out</span> : null}</span> : (
+            {view === "times" ? <span className="shrink-0 text-right font-extrabold tabular-nums">{Number(j.hours) ? howLong(Number(j.hours)) : "–"}<span className="block text-[12px] font-normal">{j.left_out ? "left out" : Number(j.hours) && jobSize(j.job).feet ? `${howLong(installOf([j]).hoursPerFoot)}, ${money(installOf([j]).laborPerFoot)} a foot` : ""}</span></span> : (
               <span className="shrink-0 text-right tabular-nums"><span className={"block font-extrabold " + profitColor(isAhead ? m.profit + m.wages : m.profit)}>{money(isAhead ? m.profit + m.wages : m.profit)}{isAhead || m.isReal ? "" : "*"}</span><span className="block text-[12px]">of {money(m.price)}</span></span>
             )}
           </Link>
@@ -206,7 +208,46 @@ export default function TotalsPage() {
       {view === "done" && shown.some((j) => !moneyOf(j).isReal) ? <div className={"mt-2 pt-2 text-[12px] " + LINE}>* Missing hours, a wage or what you paid for materials.</div> : null}
     </GlassCard>
   );
-  const cuts = [
+  const tasksCard = (
+    <GlassCard className="p-4">
+      <div className="text-base font-black">Time for each task</div>
+      {parts.map((r) => (
+        <div key={r.task} className={"mt-2 flex items-start justify-between gap-3 pt-2 text-sm " + LINE}>
+          <div className="min-w-0"><div className="break-words font-extrabold">{r.task}</div><div className="text-[12px] text-[var(--muted)]">{r.jobs} job{r.jobs === 1 ? "" : "s"}</div></div>
+          <div className="shrink-0 text-right tabular-nums">
+            {r.rate == null ? null : <div className="font-black">{howLong(r.rate)} <span className="text-[12px] font-extrabold">{r.rateLabel}</span></div>}
+            <div className={r.rate == null ? "font-black" : "text-[12px]"}>{howLong(r.perJob)} a job</div>
+          </div>
+        </div>
+      ))}
+      {parts.length ? null : <div className="mt-1 text-sm">{timed.length ? "No one picked parts on these jobs, like Holes or Pickets, so there's nothing to average." : "No one clocked in to these jobs."}</div>}
+    </GlassCard>
+  );
+  const installCard = (
+    <GlassCard className="p-4">
+      <div className="text-base font-black">Installing each style</div>
+      <table className="mt-2 w-full table-fixed text-[13px]">
+        <thead>
+          <tr className="text-[12px] text-[var(--muted)]"><th className="w-[38%] pb-1 text-left">Style</th><th className="pb-1 text-right">Jobs</th><th className="w-[24%] pb-1 text-right">Time a foot</th><th className="w-[24%] pb-1 text-right">Labor a foot</th></tr>
+        </thead>
+        <tbody>
+          {installStyles.map((r) => (
+            <tr key={r.name} className={LINE + " align-top tabular-nums"}>
+              <td className="break-words py-2 pr-2 font-extrabold"><button type="button" className="text-left underline underline-offset-2" onClick={() => setStyle(r.name)}>{r.name}</button><span className="block text-[12px] font-normal">{Math.round(r.feet).toLocaleString("en-US")} ft</span></td>
+              <td className="py-2 text-right">{r.jobs}</td>
+              <td className="py-2 text-right font-extrabold">{r.feet ? howLong(r.hoursPerFoot) : "–"}</td>
+              <td className="py-2 text-right font-extrabold">{r.feet ? money(r.laborPerFoot) : "–"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </GlassCard>
+  );
+  const cuts = view === "times" ? [
+    { key: "style", label: "By style", card: () => installCard },
+    { key: "task", label: "By task", card: () => tasksCard },
+    { key: "job", label: "By job", card: () => jobsCard }
+  ] : [
     { key: "month", label: "By month", card: () => table("By month", isAhead ? "Starts" : "Month", byMonth, undefined, isAhead ? undefined : canTakePay ? (r) => r.profit - monthWeeks(byMonth.find((m) => m.name === r.name)?.key ?? "") * weekly : undefined) },
     { key: "style", label: "By style", card: () => table("By style", "Style", byStyle, setStyle) },
     { key: "job", label: "By job", card: () => jobsCard }
@@ -240,7 +281,7 @@ export default function TotalsPage() {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
         <h1 className="!text-xl font-black !normal-case !tracking-tight">{VIEWS[view]}</h1>
-        <div className="text-[13px]">{{ done: "Completed jobs, added up.", ahead: "A guess at what's sold but not done.", times: "How long each part takes on completed jobs." }[view]}</div>
+        <div className="text-[13px]">{{ done: "Completed jobs, added up.", ahead: "A guess at what's sold but not done.", times: "What an install takes, from completed jobs." }[view]}</div>
         </div>
         <select
           aria-label="Year"
@@ -344,25 +385,36 @@ export default function TotalsPage() {
               {sideBySide}
             </>
           ) : (
-            <GlassCard className="p-4">
-              <div className="text-base font-black">Average man-hours, {timed.length} job{timed.length === 1 ? "" : "s"}</div>
-              {timed.length && timed.length < 3 ? <div className="text-[12px] font-extrabold text-[rgb(255,214,10)]">Too few jobs to count on yet.</div> : null}
-              {parts.map((r) => (
-                <div key={r.task} className={"mt-2 flex items-start justify-between gap-3 pt-2 text-sm " + LINE}>
-                  <div className="min-w-0"><div className="break-words font-extrabold">{r.task}</div><div className="text-[12px] text-[var(--muted)]">{r.jobs} job{r.jobs === 1 ? "" : "s"}</div></div>
-                  <div className="shrink-0 text-right tabular-nums">
-                    {r.rate == null ? null : <div className="font-black">{howLong(r.rate)} <span className="text-[12px] font-extrabold">{r.rateLabel}</span></div>}
-                    <div className={r.rate == null ? "font-black" : "text-[12px]"}>{howLong(r.perJob)} a job</div>
-                  </div>
-                </div>
-              ))}
-              {parts.length ? null : <div className="mt-1 text-sm">{timed.length ? "No one picked parts on these jobs, like Holes or Pickets, so there's nothing to average." : "No one clocked in to these jobs."}</div>}
-            </GlassCard>
+            <>
+              <GlassCard className="p-4">
+                <div className="text-base font-black">{timed.length} job{timed.length === 1 ? "" : "s"}{install.feet ? `, ${Math.round(install.feet).toLocaleString("en-US")} ft` : ""}</div>
+                {install.feet && install.hours ? (
+                  <>
+                    <div className="mt-2 grid gap-1 text-sm">
+                      {line("Man-hours to install", howLong(install.hours))}
+                      {line("Labor to install", money(install.labor))}
+                    </div>
+                    <div className={"mt-3 grid grid-cols-2 gap-3 pt-3 " + LINE}>
+                      <div><div className="text-xl font-black tabular-nums">{howLong(install.hoursPerFoot)}</div><div className="text-[13px]">man-time a foot</div></div>
+                      <div className="text-right"><div className="text-xl font-black tabular-nums">{money(install.laborPerFoot)}</div><div className="text-[13px]">labor a foot</div></div>
+                    </div>
+                    <div className={"mt-3 grid gap-1 pt-3 text-[13px] " + LINE}>
+                      {line("100 ft takes", howLong(install.hoursPerFoot * 100), "man-hours")}
+                      {line("With 2 people", `${((install.hoursPerFoot * 100) / 16).toFixed(1)} days`, "8-hour days")}
+                      {line("Labor for 100 ft", money(install.laborPerFoot * 100))}
+                    </div>
+                  </>
+                ) : <div className="mt-1 text-sm">{timed.length ? "These jobs have no footage to go by." : "No one clocked in to these jobs."}</div>}
+                {timed.length && timed.length < 3 ? <div className="mt-3 text-[13px] font-extrabold text-[rgb(255,214,10)]">Too few jobs to count on yet.</div> : null}
+                {install.noWage ? <div className="mt-2 text-[13px] font-extrabold text-[rgb(255,214,10)]">{install.noWage} {install.noWage === 1 ? "job has" : "jobs have"} someone with no wage, so labor looks too low.</div> : null}
+                <div className="mt-2 text-[12px] text-[var(--muted)]">Tearing out old fence isn&apos;t counted here.{weekly ? " Your own hours count at your salary over a 40-hour week." : ""} Before payroll taxes and insurance.</div>
+              </GlassCard>
+              {timed.length ? sideBySide : null}
+            </>
           )}
 
           {shown.length ? (
             <>
-              {view === "times" ? jobsCard : null}
               <SecondaryButton className="min-h-12 w-full" onClick={download}>Download these as a spreadsheet</SecondaryButton>
             </>
           ) : null}

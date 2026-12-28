@@ -213,7 +213,9 @@ begin
     ), costed as (
       select t.job_id, t.task, t.user_id, t.name, t.day, t.hours,
         case when f.role = 'crew' then least(t.hours, greatest(0, t.so_far - t.overtime_after)) else 0 end as overtime,
-        case when p.weekly_salary is not null then 0 else coalesce((c.wages ->> t.user_id::text)::numeric, p.hourly_cost) end as wage
+        case when p.weekly_salary is not null then 0 else coalesce((c.wages ->> t.user_id::text)::numeric, p.hourly_cost) end as wage,
+        -- What an hour of a weekly salary comes to, for what an install really takes.
+        coalesce(p.weekly_salary, 0) / 40 as salary_rate
       from paid_time t
       left join public.vf_staff f on f.user_id = t.user_id
       left join public.vf_pay_settings p on p.user_id = t.user_id
@@ -224,8 +226,9 @@ begin
         count(distinct w.user_id) as people, count(distinct w.user_id) filter (where w.wage is null) as no_wage
       from costed w group by w.job_id
     ), parts as (
-      select x.job_id, jsonb_object_agg(x.part, x.hours) as parts
-      from (select w.job_id, coalesce(w.task, '') as part, sum(w.hours) as hours from costed w group by 1, 2) x group by x.job_id
+      select x.job_id, jsonb_object_agg(x.part, x.hours) as parts, jsonb_object_agg(x.part, x.cost) as part_costs
+      from (select w.job_id, coalesce(w.task, '') as part, sum(w.hours) as hours,
+        sum((w.hours + w.overtime * 0.5) * coalesce(w.wage, 0) + w.hours * w.salary_rate) as cost from costed w group by 1, 2) x group by x.job_id
     ), receipts as (
       select x.quote_id, jsonb_object_agg(x.cost_kind, x.amount) as receipts
       from (select f.quote_id, f.cost_kind, sum(f.amount) as amount from public.vf_job_files f where f.workspace_id = ws and f.cost_kind is not null and f.amount is not null group by 1, 2) x group by x.quote_id
@@ -239,7 +242,7 @@ begin
       'day', coalesce(case when q.status = 'complete' then w.last_day::text end, case when q.status <> 'pending' then coalesce(j.start_date::text, nullif(left(q.data ->> 'startDate', 10), ''), nullif(left(q.data ->> 'installDate', 10), '')) end,
         case when q.status = 'complete' then (q.updated_at at time zone 'America/New_York')::date::text end, ''),
       'left_out', coalesce(c.left_out, false),
-      'hours', coalesce(w.hours, 0), 'wages', coalesce(w.wages, 0), 'people', coalesce(w.people, 0), 'no_wage', coalesce(w.no_wage, 0),
+      'hours', coalesce(w.hours, 0), 'wages', coalesce(w.wages, 0), 'part_costs', coalesce(t.part_costs, '{}'), 'people', coalesce(w.people, 0), 'no_wage', coalesce(w.no_wage, 0),
       'parts', coalesce(t.parts, '{}'), 'paid', coalesce(c.paid, '{}'), 'receipts', coalesce(r.receipts, '{}'),
       'job', jsonb_build_object(
         'totals', q.totals,

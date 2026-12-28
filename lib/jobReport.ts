@@ -29,14 +29,16 @@ export function jobSize(job: any): JobSize {
 }
 
 // What a part of the job goes by, so a big job and a small one can be compared.
+const isTearOut = (task: string) => /tear|remov|demo/i.test(task);
 export type Per = { size: (s: JobSize) => number; label: string };
 export function perFor(task: string): Per | null {
   const t = task.toLowerCase();
   if (!t || /clean|layout|lay out|load|set ?up/.test(t)) return null;
-  if (/hole|post/.test(t)) return { size: (s) => s.posts, label: "a post" };
+  if (/hole/.test(t)) return { size: (s) => s.posts, label: "a hole" };
+  if (/post/.test(t)) return { size: (s) => s.posts, label: "a post" };
   if (/gate/.test(t)) return { size: (s) => s.gates, label: "a gate" };
-  if (/tear|remov|demo/.test(t)) return { size: (s) => s.removal / 100, label: "per 100 ft torn out" };
-  return { size: (s) => s.feet / 100, label: "per 100 ft" };
+  if (isTearOut(t)) return { size: (s) => s.removal, label: "a foot torn out" };
+  return { size: (s) => s.feet, label: "a foot" };
 }
 
 type Amounts = Partial<Record<CostKind, number>>;
@@ -91,7 +93,7 @@ export function partHours(rows: JobHours[]) {
 }
 
 // A job, as the database adds it up. day is blank when there isn't a date yet.
-export type JobNumbers = { id: string; status: "complete" | "sold" | "pending"; name: string; address: string; day: string; left_out: boolean; hours: number; wages: number; people: number; no_wage: number; parts: Record<string, number>; paid: Amounts; receipts: Amounts; job: any };
+export type JobNumbers = { id: string; status: "complete" | "sold" | "pending"; name: string; address: string; day: string; left_out: boolean; hours: number; wages: number; part_costs?: Record<string, number>; people: number; no_wage: number; parts: Record<string, number>; paid: Amounts; receipts: Amounts; job: any };
 export const moneyOf = (j: JobNumbers) => jobMoney({ draft: j.job, paid: j.paid, receipts: j.receipts, wages: Number(j.wages), hours: Number(j.hours), noWage: j.no_wage > 0 });
 
 export function addUp(jobs: JobNumbers[]) {
@@ -115,6 +117,20 @@ export function addUp(jobs: JobNumbers[]) {
   return { ...sum, margin: sum.price > 0 ? (sum.profit / sum.price) * 100 : 0 };
 }
 
+// What putting the fence up took. Tearing out the old one is left out, since it
+// doesn't go by the feet of new fence.
+export function installOf(jobs: JobNumbers[]) {
+  const sum = { jobs: jobs.length, feet: 0, hours: 0, labor: 0, noWage: 0 };
+  for (const j of jobs) {
+    const install = (by: Record<string, number> = {}) => Object.entries(by).reduce((n, [task, v]) => n + (isTearOut(task) ? 0 : Number(v)), 0);
+    sum.feet += jobSize(j.job).feet;
+    sum.hours += install(j.parts);
+    sum.labor += install(j.part_costs);
+    if (j.no_wage) sum.noWage++;
+  }
+  return { ...sum, hoursPerFoot: sum.feet ? sum.hours / sum.feet : 0, laborPerFoot: sum.feet ? sum.labor / sum.feet : 0 };
+}
+
 export type PartAverage = { task: string; jobs: number; perJob: number; rate: number | null; rateLabel: string; rateJobs: number };
 export function averages(jobs: JobNumbers[]): PartAverage[] {
   const tasks = [...new Set(jobs.flatMap((j) => Object.keys(j.parts)))].filter(Boolean);
@@ -133,6 +149,8 @@ export function averages(jobs: JobNumbers[]): PartAverage[] {
 
 // "1h 20m", or minutes when it's short.
 export function howLong(hours: number) {
+  // A foot of pickets can be a minute or two, so small ones keep a decimal.
+  if (hours > 0 && hours * 60 < 9.95) return `${(hours * 60).toFixed(1)} min`;
   const min = Math.round(hours * 60);
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, "0")}m`;
 }
