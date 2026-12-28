@@ -1,10 +1,19 @@
-// What to order for a job: the contract's materials without prices, fees or gate
-// hardware. Same rule as the contract for which list counts.
+// What to order for a job: the contract's materials without prices or fees. Same rule
+// as the contract for which list counts. A wood fence's gate hardware is left out;
+// vinyl and aluminum come with theirs from the supplier.
 export type MaterialLine = { name: string; qty: number; unit: string };
 
 const FEES = new Set(["disposal", "delivery", "equipment fees", "equipment fee"]);
 // The gates themselves are still ordered. "Hinged" is a vinyl screw cap.
 const isGateHardware = (name: string) => /\b(hinges?|latch(es)?|drop ?rods?|cane bolts?|slide bolts?|gate hardware|gate handles?|gate kits?)\b/i.test(name);
+
+// The takeoff only adds these for wood gates.
+const isWoodKit = (name: string) => /^(gate hinge kit|double gate kit)$/i.test(name.trim());
+
+function fenceTypes(draft: any) {
+  const cards = (Array.isArray(draft?.comboCards) ? draft.comboCards : []).filter((c: any) => c?.selectedStyle?.name);
+  return new Set((cards.length ? cards.map((c: any) => c.fenceType) : [draft?.selectedFenceType]).map((t: any) => String(t || "wood").toLowerCase()));
+}
 
 export function materialList(draft: any): { lines: MaterialLine[]; hardware: MaterialLine[] } {
   const list = (v: any): any[] => (Array.isArray(v) ? v.filter((i) => i?.section === "materials" && Number(i.qty) > 0) : []);
@@ -19,11 +28,15 @@ export function materialList(draft: any): { lines: MaterialLine[]; hardware: Mat
     merged.set(key, { ...line, qty: Math.round((line.qty + Number(i.qty)) * 100) / 100 });
   }
   const all = [...merged.values()];
-  return { lines: all.filter((l) => !isGateHardware(l.name)), hardware: all.filter((l) => isGateHardware(l.name)) };
+  const types = fenceTypes(draft);
+  const isLeftOut = (l: MaterialLine) => types.has("wood") && (types.size === 1 ? isGateHardware(l.name) : isWoodKit(l.name));
+  return { lines: all.filter((l) => !isLeftOut(l)), hardware: all.filter(isLeftOut) };
 }
 
 export const amount = (l: MaterialLine) => (/^(ea|each)?\.?$/i.test(l.unit) ? String(l.qty) : `${l.qty} ${l.unit}`);
 
 export function materialMessage({ name, address, lines }: { name: string; address: string; lines: MaterialLine[] }) {
-  return ["Vasseur Fencing material list", `Customer: ${name}`, address ? `Address: ${address}` : "", "", ...lines.map((l) => `${l.name}: ${amount(l)}`)].filter((l, i) => l || i === 3).join("\n");
+  const top = ["Vasseur Fencing material list", `Customer: ${name}`, address && `Address: ${address}`].filter(Boolean).join("\n");
+  // A blank line between each, so they're easy to tell apart on a phone.
+  return [top, ...lines.map((l) => `${l.name}: ${amount(l)}`)].join("\n\n");
 }

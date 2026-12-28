@@ -61,7 +61,7 @@ export default function MaterialOrder({ job, isOrdered, onOrdered, onContract, o
                 </button>
               );
             })}
-            {hardware.length ? <div className="border-t border-[rgba(255,255,255,.16)] py-2 text-[12px] text-[rgba(255,255,255,.85)]">Gate hardware left out: {hardware.map((l) => `${l.name} (${amount(l)})`).join(", ")}</div> : null}
+            {hardware.length ? <div className="border-t border-[rgba(255,255,255,.16)] py-2 text-[12px] text-[rgba(255,255,255,.85)]">Wood gate hardware left out: {hardware.map((l) => `${l.name} (${amount(l)})`).join(", ")}</div> : null}
           </div>
           <div className="mt-3 grid grid-cols-3 gap-2">
             {picked.length ? (
