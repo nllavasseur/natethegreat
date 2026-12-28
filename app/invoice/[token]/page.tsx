@@ -10,8 +10,8 @@ import { supabase } from "@/lib/supabaseClient";
 type Invoice = { number: number; status: string; name: string; address: string; style: string; price: number; deposit: number; settled: boolean; payments: Array<{ amount: number; paid_on: string; kind: PaymentKind }> };
 const longDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
-// Where Zelle payments go. Has to be the one enrolled with the business account.
-const ZELLE = "nathan@vasseurfencing.com";
+// The business account's Zelle tag.
+const ZELLE = "vasseurfencing";
 
 // What the customer opens. No sign-in: the link itself is the key.
 export default function InvoicePage() {
@@ -59,7 +59,7 @@ export default function InvoicePage() {
           <div className="mt-5 rounded-lg border border-neutral-300 p-4 text-[15px]">
             <div className="font-bold">How to pay</div>
             <div className="mt-2">
-              <span className="font-bold">Zelle:</span> in your bank&apos;s app, send {money(due)} to
+              <span className="font-bold">Zelle:</span> in your bank&apos;s app, send {money(due)} to our Zelle tag
               <span className="mt-1 flex flex-wrap items-center justify-between gap-2">
                 <span className="break-all font-bold">{ZELLE}</span>
                 <button type="button" onClick={() => void navigator.clipboard.writeText(ZELLE).then(() => setCopied(true), () => null)} className="min-h-11 rounded-lg border border-neutral-400 bg-white px-4 font-bold text-black print:hidden">{copied ? "Copied" : "Copy"}</button>
