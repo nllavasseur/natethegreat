@@ -12,6 +12,7 @@ import { fetchJobNumbers, fileError } from "@/lib/jobFiles";
 import { addUp, averages, csv, howLong, jobSize, jobStyle, moneyOf, type JobNumbers } from "@/lib/jobReport";
 import { money } from "@/lib/money";
 import { fetchPay } from "@/lib/officeTime";
+import { keepScrollTop, pageScroller } from "@/lib/quotesPlace";
 import { fetchStaff } from "@/lib/staff";
 import { dayName, dayOf, shiftDay } from "@/lib/timeMath";
 
@@ -40,21 +41,30 @@ function groupBy(jobs: JobNumbers[], keyOf: (j: JobNumbers) => string) {
   return groups;
 }
 
+// How the page looked when a job was opened, so Back puts it all back.
+type Kept = { view: View; query: string; style: string; year: string; period: string; from: string; to: string; onlyReal: boolean; withPending: boolean; rows: number; cut: string; jobs: JobNumbers[]; salaries: Array<{ name: string; weekly: number }>; top: number };
+let kept: Kept | null = null;
+
 export default function TotalsPage() {
-  const [jobs, setJobs] = React.useState<JobNumbers[] | null>(null);
-  const [salaries, setSalaries] = React.useState<Array<{ name: string; weekly: number }>>([]);
+  const [was] = React.useState(() => kept);
+  React.useEffect(() => {
+    kept = null;
+    return was ? keepScrollTop(was.top) : undefined;
+  }, [was]);
+  const [jobs, setJobs] = React.useState<JobNumbers[] | null>(was?.jobs ?? null);
+  const [salaries, setSalaries] = React.useState<Array<{ name: string; weekly: number }>>(was?.salaries ?? []);
   const [error, setError] = React.useState("");
-  const [view, setView] = React.useState<View>("done");
-  const [query, setQuery] = React.useState("");
-  const [style, setStyle] = React.useState("");
-  const [year, setYear] = React.useState(() => dayOf(Date.now()).slice(0, 4));
-  const [period, setPeriod] = React.useState("");
-  const [from, setFrom] = React.useState("");
-  const [to, setTo] = React.useState("");
-  const [onlyReal, setOnlyReal] = React.useState(false);
-  const [withPending, setWithPending] = React.useState(false);
-  const [rows, setRows] = React.useState(FIRST_JOBS);
-  const [cut, setCut] = React.useState("month");
+  const [view, setView] = React.useState<View>(was?.view ?? "done");
+  const [query, setQuery] = React.useState(was?.query ?? "");
+  const [style, setStyle] = React.useState(was?.style ?? "");
+  const [year, setYear] = React.useState(() => was?.year ?? dayOf(Date.now()).slice(0, 4));
+  const [period, setPeriod] = React.useState(was?.period ?? "");
+  const [from, setFrom] = React.useState(was?.from ?? "");
+  const [to, setTo] = React.useState(was?.to ?? "");
+  const [onlyReal, setOnlyReal] = React.useState(was?.onlyReal ?? false);
+  const [withPending, setWithPending] = React.useState(was?.withPending ?? false);
+  const [rows, setRows] = React.useState(was?.rows ?? FIRST_JOBS);
+  const [cut, setCut] = React.useState(was?.cut ?? "month");
   // Which way they're sliding, so the tab changes as the finger lifts.
   const [heading, setHeading] = React.useState<-1 | 0 | 1>(0);
   const today = dayOf(Date.now());
@@ -74,11 +84,11 @@ export default function TotalsPage() {
   React.useEffect(() => {
     const t = window.setTimeout(() => {
       setPortalReady(true);
-      if (new URLSearchParams(window.location.search).get("view") === "times") setView("times");
+      if (new URLSearchParams(window.location.search).get("view") === "times" && !was) setView("times");
       void load();
     }, 0);
     return () => window.clearTimeout(t);
-  }, [load]);
+  }, [load, was]);
 
   const isAhead = view === "ahead";
   const all = React.useMemo(() => (jobs ?? []).filter((j) => (isAhead ? j.status === "sold" || (withPending && j.status === "pending") : j.status === "complete")), [isAhead, jobs, withPending]);
@@ -86,8 +96,8 @@ export default function TotalsPage() {
   // One without a date yet could still be done this year.
   const isInDates = React.useCallback((j: JobNumbers) => (j.day ? j.day >= periodFirst && j.day <= periodLast : year === ALL_YEARS || (!period && year >= today.slice(0, 4))), [period, periodFirst, periodLast, today, year]);
   const styles = React.useMemo(() => [...groupBy(all.filter(isInDates), (j) => jobStyle(j.job))].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])), [all, isInDates]);
-  // Every year with a job in it, sold ones ahead included, newest first.
-  const years = React.useMemo(() => [...new Set([today.slice(0, 4), ...(jobs ?? []).filter((j) => j.status !== "pending" && j.day).map((j) => j.day.slice(0, 4))])].sort().reverse(), [jobs, today]);
+  // This year and next, and every year with a job in it, newest first.
+  const years = React.useMemo(() => [...new Set([today.slice(0, 4), String(Number(today.slice(0, 4)) + 1), ...(jobs ?? []).filter((j) => j.status !== "pending" && j.day).map((j) => j.day.slice(0, 4))])].sort().reverse(), [jobs, today]);
   const nextYear = String(Number(year) + 1);
   const laterJobs = isAhead ? all.filter((j) => j.day.startsWith(nextYear)).length : 0;
   const shown = React.useMemo(() => {
@@ -184,7 +194,7 @@ export default function TotalsPage() {
       {shown.slice(0, rows).map((j) => {
         const m = moneyOf(j);
         return (
-          <Link key={j.id} href={`/jobs/${encodeURIComponent(j.id)}`} className={"mt-2 flex items-start justify-between gap-3 pt-2 text-sm " + LINE}>
+          <Link key={j.id} href={`/jobs/${encodeURIComponent(j.id)}`} onClick={() => (kept = { view, query, style, year, period, from, to, onlyReal, withPending, rows, cut, jobs: jobs ?? [], salaries, top: pageScroller()?.scrollTop ?? 0 })} className={"mt-2 flex items-start justify-between gap-3 pt-2 text-sm " + LINE}>
             <span className="min-w-0"><span className="block break-words font-extrabold underline underline-offset-2">{j.name}</span><span className="block text-[12px]">{[j.status === "pending" ? "Pending" : j.day ? dayName(j.day) : "No date yet", jobStyle(j.job), `${jobSize(j.job).feet} ft`].join(" · ")}</span></span>
             {view === "times" ? <span className="shrink-0 font-extrabold tabular-nums">{Number(j.hours) ? howLong(Number(j.hours)) : "–"}{j.left_out ? <span className="block text-right text-[12px]">left out</span> : null}</span> : (
               <span className="shrink-0 text-right tabular-nums"><span className={"block font-extrabold " + profitColor(isAhead ? m.profit + m.wages : m.profit)}>{money(isAhead ? m.profit + m.wages : m.profit)}{isAhead || m.isReal ? "" : "*"}</span><span className="block text-[12px]">of {money(m.price)}</span></span>

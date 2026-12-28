@@ -21,7 +21,8 @@ export default function SwipeBar({
   // Runs before leaving. Return a message to stay on the page and show it.
   onLeave?: () => string | void;
   // For a page that isn't a tab: a swipe either way goes here.
-  back?: { href: string; label: string };
+  // go: instead of opening href, such as stepping back to where they were.
+  back?: { href: string; label: string; go?: () => void };
   children?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -114,7 +115,8 @@ export default function SwipeBar({
     moveContent(-side * 200, true);
     setLabel(next.label);
     swipeNav.side = side;
-    router.push(next.href === "/estimates" ? estimateReturnHref() : next.href);
+    if (back?.go) back.go();
+    else router.push(next.href === "/estimates" ? estimateReturnHref() : next.href);
     // Slow connection: hand the buttons back if the page hasn't changed yet.
     timerRef.current = window.setTimeout(reset, 6000);
   };

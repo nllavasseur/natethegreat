@@ -3695,7 +3695,12 @@ export default function CalendarPage() {
                       ...(["receipt", "dig", "contract"] as const)
                         .filter((kind) => !isEstimate || kind === "contract")
                         .map((kind, i): MenuAction => ({ label: kind === "contract" ? "Add signed contract" : kind === "dig" ? "Add dig ticket #" : "Add receipt", divider: i === 0, onSelect: () => setAddingFile({ kind, job: { id: String(j.id), name: String(j.customerName || (j as any).title || "Job") } }) })),
-                      { label: "Job file", note: isEstimate ? "" : "Receipts, hours and profit", onSelect: () => router.push(`/jobs/${encodeURIComponent(String(j.id))}`) },
+                      { label: "Job file", note: isEstimate ? "" : "Receipts, hours and profit", onSelect: () => {
+                          const box = document.querySelector(`.vf-day-track > :not([inert]) [data-job-id="${CSS.escape(String(j.id))}"]`);
+                          const card = box?.closest(".vf-day-track > *");
+                          saveCalendarPlace({ month: toKey(cursor), day: toKey(day), pageTop: pageScroller()?.scrollTop ?? 0, jobId: String(j.id), jobTop: box && card ? box.getBoundingClientRect().top - card.getBoundingClientRect().top : 80 });
+                          router.push(`/jobs/${encodeURIComponent(String(j.id))}?from=calendar`);
+                        } },
                       ...(isEstimate ? [{ label: "Auditor map", disabled: !address.trim(), onSelect: () => void openAuditorMap(address.trim()) }] : []),
                       ...(isEstimate
                         ? [

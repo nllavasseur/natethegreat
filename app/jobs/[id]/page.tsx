@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import React from "react";
+import { createPortal } from "react-dom";
 import AddJobFile, { FILE_KINDS } from "@/components/AddJobFile";
 import PullToRefresh from "@/components/PullToRefresh";
+import SwipeBar from "@/components/SwipeBar";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
+import { markCalendarReturn } from "@/lib/calendarPlace";
 import { fetchDraft } from "@/lib/draftsStore";
 import { saveFile } from "@/lib/fileBundle";
 import { fetchInstallPhotos, type InstallPhoto } from "@/lib/installPhotos";
@@ -65,6 +68,18 @@ export default function JobFilePage() {
   const [step, setStep] = React.useState("");
   const [made, setMade] = React.useState<{ file: File; missing: number } | null>(null);
 
+  const router = useRouter();
+  const [portalReady, setPortalReady] = React.useState(false);
+  React.useEffect(() => {
+    // Back on the calendar, the same day opens again.
+    if (new URLSearchParams(window.location.search).get("from") === "calendar") markCalendarReturn();
+    const t = window.setTimeout(() => setPortalReady(true), 0);
+    return () => window.clearTimeout(t);
+  }, []);
+  // The page before this one keeps its own place. Opened straight from a link, there isn't one.
+  const goBack = React.useCallback(() => (window.history.length > 1 ? window.history.back() : router.push("/quotes")), [router]);
+  const back = React.useMemo(() => ({ href: "/quotes", label: "Back", go: goBack }), [goBack]);
+
   const load = React.useCallback(async () => {
     const [d, t, c, f, p] = await Promise.all([fetchDraft({ id }), fetchJobTime(id), fetchJobCosts(id), fetchJobFiles(id).catch(() => null), fetchInstallPhotos(id)]);
     setFailed(!d.ok || !d.draft || !t || !f || !p);
@@ -103,14 +118,13 @@ export default function JobFilePage() {
   };
 
   return (
-    <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+40px)]">
+    <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+136px)]">
       <PullToRefresh onRefresh={load} />
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="break-words !text-xl font-black !normal-case !tracking-tight">{draft ? name : "Job file"}</h1>
           {draft ? <div className="text-[13px]">{[jobStyle(draft), `${size.feet} ft`, isDone ? "Complete" : ""].filter(Boolean).join(" · ")}</div> : null}
         </div>
-        <SecondaryButton className="min-h-11 shrink-0" onClick={() => window.history.back()}>Back</SecondaryButton>
       </div>
       {failed ? <div role="alert" className="text-sm font-extrabold">Some of this couldn&apos;t load. Check your signal and pull down to try again.</div> : null}
       {!draft && !failed ? <div className="text-sm">Loading…</div> : null}
@@ -257,6 +271,20 @@ export default function JobFilePage() {
           }}
         />
       ) : null}
+      {portalReady
+        ? createPortal(
+            <div className="vf-sharp fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate" aria-label="Job file actions">
+              <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
+                <SwipeBar page="/quotes" back={back}>
+                  <div className="mx-auto grid w-full max-w-[560px]">
+                    <button type="button" onClick={goBack} className="min-h-12 rounded-2xl border border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.10)] px-3 text-[15px] font-black">Back</button>
+                  </div>
+                </SwipeBar>
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   );
 }
