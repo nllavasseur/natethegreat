@@ -62,7 +62,7 @@ export default function WaitingDigs({ digs, known, onClose }: { digs: DigTicket[
     <Panel label="Dig tickets" onClose={onClose}>
       <div className="text-lg font-black">Dig tickets</div>
       <div className="text-[13px]">{digs.length ? "The app couldn't tell which job these are for." : "Nothing's waiting. Each ticket is under its job's ⋯ menu."}</div>
-      <div className="mt-3 min-h-0 overflow-y-auto overscroll-contain">
+      <div className="mt-3 min-h-0 touch-pan-y overflow-y-auto overflow-x-hidden overscroll-contain">
         {digs.map((d) => (
           <div key={d.ticket} className="border-t border-[rgba(255,255,255,.2)] py-3">
             <DigReplies dig={d} />

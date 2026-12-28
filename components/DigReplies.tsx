@@ -6,7 +6,7 @@ import React from "react";
 
 const Answer = ({ a, isShort }: { a: DigAnswer; isShort?: boolean }) => (
   <div className="break-words text-[13px]">
-    <div className="flex justify-between gap-3 font-extrabold"><span className="min-w-0">{a.name}</span><span className="shrink-0 text-right">{isShort && isInfoOnly(a) ? "Info only" : a.status}</span></div>
+    <div className="flex justify-between gap-3 font-extrabold"><span className="min-w-0 flex-1">{a.name}</span><span className="min-w-0 max-w-[50%] text-right">{isShort && isInfoOnly(a) ? "Info only" : a.status}</span></div>
     {isShort ? null : <div>{a.kind}{a.at ? `, ${a.at}` : ""}. {a.says}</div>}
   </div>
 );
@@ -40,12 +40,12 @@ export default function DigReplies({ dig, isSlide }: { dig: DigTicket; isSlide?:
   const emails = dig.replies.map((r) => (
         <details key={r.id} open={r.high || dig.replies.length === 1} className={"rounded-xl border p-3 " + (r.high ? "border-[rgb(255,120,120)]" : "border-[rgba(255,255,255,.22)]")}>
           <summary className="min-h-8 cursor-pointer text-[14px] font-extrabold">{senderName(r.utility) || "Utility"}<span className="font-normal"> · {dayName(dayOf(r.received_at))}</span></summary>
-          <div className="mt-1 whitespace-pre-wrap text-[13px] [overflow-wrap:anywhere]">{r.body || r.subject}</div>
+          <div className="mt-1 whitespace-pre-line text-[13px] [overflow-wrap:anywhere]">{r.body || r.subject}</div>
           {r.pdf_names.length && !isSlide ? <button type="button" disabled={opening === r.id} onClick={() => void open(r.id)} className="mt-1 min-h-11 text-[13px] font-extrabold underline underline-offset-2">{opening === r.id ? "Opening…" : "Open the PDF"}</button> : null}
         </details>
       ));
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-left">
+    <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-2 overflow-x-hidden text-left [overflow-wrap:anywhere]">
       <div>
         <div className="text-base font-black">Dig ticket {dig.ticket}</div>
         <div className="break-words text-[13px]">{[dig.address, dig.place].filter(Boolean).join(", ") || "No address in the emails"}</div>
@@ -68,13 +68,13 @@ export default function DigReplies({ dig, isSlide }: { dig: DigTicket; isSlide?:
         </div>
       ) : null}
       {look.length ? (
-        <div role="alert" className="grid gap-2 rounded-xl border-2 border-[rgb(255,120,120)] bg-[rgb(120,28,26)] p-3 text-white">
+        <div role="alert" className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-xl border-2 border-[rgb(255,120,120)] bg-[rgb(120,28,26)] p-3 text-white">
           <div className="text-[14px] font-black">{look.length === 1 ? "1 utility isn't" : `${look.length} utilities aren't`} &quot;No Conflict&quot; or &quot;Marked&quot;. Read this before anyone digs.</div>
           {look.map((a, i) => <Answer key={i} a={a} />)}
         </div>
       ) : null}
       {summary ? (
-        <div className="grid gap-2 rounded-xl border border-[rgba(255,255,255,.22)] p-3">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-xl border border-[rgba(255,255,255,.22)] p-3">
           <div className="text-[14px] font-extrabold">Ohio 811&apos;s list, {dayName(dayOf(summary.r.received_at))}</div>
           {summary.isAll ? null : <div role="alert" className="text-[13px] font-extrabold text-[rgb(255,214,10)]">The app couldn&apos;t read all of it. Read the whole email below.</div>}
           {rest.map((a, i) => <Answer key={i} a={a} isShort />)}

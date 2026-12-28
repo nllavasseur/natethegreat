@@ -4137,7 +4137,7 @@ export default function CalendarPage() {
         <Panel label="Dig tickets" onClose={() => setDigJobOpen(null)}>
           <div className="text-lg font-black">Dig tickets</div>
           <div className="break-words text-sm">{digJob.name}</div>
-          <div className="mt-3 min-h-0 overflow-y-auto overscroll-contain">
+          <div className="mt-3 min-h-0 touch-pan-y overflow-y-auto overflow-x-hidden overscroll-contain">
             <DigTickets key={digJob.id} jobId={digJob.id} isOffice empty={<div className="text-sm">None yet. They show up here when a utility emails you or Cam about this address.<div><DigSetupLink /></div></div>} />
           </div>
           <SecondaryButton className="mt-3 min-h-11" onClick={() => setDigJobOpen(null)}>Close</SecondaryButton>

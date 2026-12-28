@@ -37,10 +37,10 @@ function Ticket({ dig, jobId, isOffice, canAdd, photos, onPhotos }: { dig: DigTi
     });
   const mine = photos.filter((p) => p.note === photoNote(dig.ticket));
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-2 border-t border-[rgba(255,255,255,.2)] py-3 first:border-0 first:pt-0">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 overflow-x-hidden border-t border-[rgba(255,255,255,.2)] py-3 first:border-0 first:pt-0">
       <DigReplies dig={dig} />
       {isOffice ? (
-        <label className="grid gap-1 text-[13px] font-extrabold">Your notes
+        <label className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1 text-[13px] font-extrabold">Your notes
           <textarea value={note} maxLength={2000} rows={2} onChange={(e) => setNote(e.target.value)} className="w-full rounded-xl border border-[rgba(255,255,255,.25)] bg-[rgba(0,0,0,.2)] px-3 py-2 text-[16px] font-normal outline-none" />
         </label>
       ) : dig.note ? <div className="whitespace-pre-wrap break-words text-[14px]"><b>Note: </b>{dig.note}</div> : null}

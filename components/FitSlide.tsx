@@ -24,7 +24,7 @@ export default function FitSlide({ children }: React.PropsWithChildren) {
     return () => watch.disconnect();
   }, [children]);
   return (
-    <div ref={boxRef} className="vf-sharp" style={{ flex: "1 1 0", minHeight: 0, width: "100%", maxWidth: 620, overflowY: "auto", overscrollBehavior: "contain", touchAction: "pan-y", padding: "0 8px" }}>
+    <div ref={boxRef} className="vf-sharp" style={{ flex: "1 1 0", minHeight: 0, width: "100%", maxWidth: 620, overflowY: "auto", overflowX: "hidden", overscrollBehavior: "contain", touchAction: "pan-y", padding: "0 8px" }}>
       <div ref={pageRef}>{children}</div>
     </div>
   );
