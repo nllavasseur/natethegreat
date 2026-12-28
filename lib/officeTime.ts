@@ -62,12 +62,16 @@ export const saveAdp = (a: AdpSettings) => call("vf_set_adp", { p_company_code: 
 export const recordExport = (first: string, last: string, entries: number) => call("vf_record_export", { p_first: first, p_last: last, p_entries: entries });
 
 const PAGE = 1000;
-export async function fetchJobHours(jobId: string): Promise<JobHours[] | null> {
+export type JobTime = { rows: JobHours[]; entries: TimeEntry[] };
+export const fetchJobHours = async (jobId: string) => (await fetchJobTime(jobId))?.rows ?? null;
+export async function fetchJobTime(jobId: string): Promise<JobTime | null> {
   try {
     const { data: mine, error } = await supabase.from("vf_time_entries").select("user_id,in_at").eq("job_id", jobId).order("in_at");
     if (error) return null;
-    if (!mine.length) return [];
-    const [settings, pay, staff] = await Promise.all([fetchTimeSettings(), fetchPay(), fetchStaff()]);
+    if (!mine.length) return { rows: [], entries: [] };
+    const [settings, pay, staff, costs] = await Promise.all([fetchTimeSettings(), fetchPay(), fetchStaff(), supabase.from("vf_job_costs").select("wages").eq("quote_id", jobId).limit(1)]);
+    // What they made when it was done, for a finished job.
+    const then = Object.entries((costs.data?.[0]?.wages ?? {}) as Record<string, number>).map(([id, wage]) => [id, Number(wage)] as const);
     const first = weekOf(dayOf(mine[0].in_at), settings.week_start);
     const last = shiftDay(weekOf(dayOf(mine[mine.length - 1].in_at), settings.week_start), 8);
     const entries: TimeEntry[] = [];
@@ -87,14 +91,16 @@ export async function fetchJobHours(jobId: string): Promise<JobHours[] | null> {
     }
     // Clocked in only to try the app.
     const testers = new Set(pay.filter((p) => p.in_payroll === false).map((p) => p.user_id));
-    return jobHours({
+    const real = entries.filter((e) => !testers.has(e.user_id));
+    const rows = jobHours({
       jobId,
-      entries: entries.filter((e) => !testers.has(e.user_id)),
-      wages: new Map(pay.flatMap((p) => (p.hourly_cost == null ? [] : [[p.user_id, p.hourly_cost] as const]))),
+      entries: real,
+      wages: new Map([...pay.flatMap((p) => (p.hourly_cost == null ? [] : [[p.user_id, p.hourly_cost] as const])), ...then]),
       hourly: new Set(staff.filter((s) => s.role === "crew").map((s) => s.user_id)),
       settings,
       now: Date.now()
     });
+    return { rows, entries: real.filter((e) => e.job_id === jobId) };
   } catch {
     return null;
   }

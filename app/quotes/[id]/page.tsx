@@ -603,6 +603,9 @@ export default function QuoteDetailPage() {
         ) : null}
       </GlassCard>
 
+      <Link href={`/jobs/${encodeURIComponent(id)}`} className="block">
+        <PrimaryButton className="min-h-12 w-full">Job file: receipts, hours and profit</PrimaryButton>
+      </Link>
       <JobHours jobId={id} laborPrice={Number(laborBaseTotalForView) || 0} />
       <SectionTitle title="Totals" />
       <GlassCard className="p-4">

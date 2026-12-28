@@ -1,0 +1,173 @@
+-- What each job really cost, and how long each part of each style takes. Run once,
+-- after scripts/supabase_time.sql. Safe to run again.
+
+begin;
+
+create table if not exists public.vf_job_costs (
+  workspace_id uuid not null,
+  quote_id text not null,
+  -- What was really paid, by kind, like {"materials": 1250.5}. One that isn't here uses the quote's.
+  paid jsonb not null default '{}',
+  -- What people were paid an hour when it was done, saved just before a raise.
+  wages jsonb not null default '{}',
+  -- Left out of the averages, like a job no one clocked in to properly.
+  left_out boolean not null default false,
+  updated_by_name text not null default '',
+  updated_at timestamptz not null default now(),
+  primary key (workspace_id, quote_id)
+);
+alter table public.vf_job_costs enable row level security;
+revoke all on public.vf_job_costs from anon, authenticated;
+grant select on public.vf_job_costs to authenticated;
+drop policy if exists "Office" on public.vf_job_costs;
+create policy "Office" on public.vf_job_costs for select to authenticated
+  using ((select public.vf_is_office()) and workspace_id = (select public.vf_my_workspace()));
+
+-- Receipts, dig tickets and signed contracts. Only the office sees them.
+create table if not exists public.vf_job_files (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null,
+  quote_id text not null,
+  kind text not null check (kind in ('receipt', 'dig', 'contract', 'other')),
+  -- None for a dig ticket that's only a number.
+  path text null unique,
+  file_name text not null default '' check (length(file_name) <= 200),
+  -- A ticket number, or where it was bought.
+  label text not null default '' check (length(label) <= 200),
+  amount numeric(10, 2) null check (amount >= 0),
+  cost_kind text null check (cost_kind in ('materials', 'delivery', 'disposal', 'equipment', 'other')),
+  added_by_name text not null,
+  created_at timestamptz not null default now(),
+  check (path is not null or trim(label) <> '')
+);
+create index if not exists vf_job_files_idx on public.vf_job_files (workspace_id, quote_id, created_at);
+
+create or replace function public.vf_stamp_job_file()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  select s.workspace_id, s.name, now() into new.workspace_id, new.added_by_name, new.created_at from public.vf_staff s where s.user_id = auth.uid() and s.active;
+  return new;
+end $$;
+drop trigger if exists vf_stamp_job_file on public.vf_job_files;
+create trigger vf_stamp_job_file before insert on public.vf_job_files
+  for each row execute function public.vf_stamp_job_file();
+
+alter table public.vf_job_files enable row level security;
+revoke all on public.vf_job_files from anon, authenticated;
+grant select, delete on public.vf_job_files to authenticated;
+grant insert (quote_id, kind, path, file_name, label, amount, cost_kind) on public.vf_job_files to authenticated;
+drop policy if exists "Office" on public.vf_job_files;
+create policy "Office" on public.vf_job_files for all to authenticated
+  using ((select public.vf_is_office()) and workspace_id = (select public.vf_my_workspace()))
+  with check ((select public.vf_is_office()) and workspace_id = (select public.vf_my_workspace()) and (path is null or starts_with(path, quote_id || '/')));
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('job-files', 'job-files', false, 26214400, array['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
+on conflict (id) do update set public = false;
+drop policy if exists "Job files: office" on storage.objects;
+create policy "Job files: office" on storage.objects for all to authenticated
+  using (bucket_id = 'job-files' and (select public.vf_is_office()))
+  with check (bucket_id = 'job-files' and (select public.vf_is_office()));
+
+-- p_amount null goes back to the quote's.
+create or replace function public.vf_set_job_cost(p_job text, p_kind text, p_amount numeric)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  me public.vf_staff;
+begin
+  select * into me from public.vf_staff s where s.user_id = auth.uid() and s.active and s.role = 'office';
+  if me.user_id is null then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  if p_kind not in ('materials', 'delivery', 'disposal', 'equipment', 'other') or p_amount < 0 or p_amount > 1000000 then
+    raise exception 'bad_cost';
+  end if;
+  if not exists (select 1 from public.vf_quotes q where q.workspace_id = me.workspace_id and q.id = p_job) then
+    raise exception 'job_gone';
+  end if;
+  insert into public.vf_job_costs as c (workspace_id, quote_id, paid, updated_by_name)
+  values (me.workspace_id, p_job, case when p_amount is null then '{}' else jsonb_build_object(p_kind, p_amount) end, me.name)
+  on conflict (workspace_id, quote_id) do update set
+    paid = case when p_amount is null then c.paid - p_kind else c.paid || jsonb_build_object(p_kind, p_amount) end,
+    updated_by_name = me.name, updated_at = now();
+end $$;
+
+create or replace function public.vf_leave_out_job(p_job text, p_out boolean)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  me public.vf_staff;
+begin
+  select * into me from public.vf_staff s where s.user_id = auth.uid() and s.active and s.role = 'office';
+  if me.user_id is null then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  insert into public.vf_job_costs (workspace_id, quote_id, left_out, updated_by_name) values (me.workspace_id, p_job, p_out, me.name)
+  on conflict (workspace_id, quote_id) do update set left_out = excluded.left_out, updated_by_name = me.name, updated_at = now();
+end $$;
+
+-- A raise doesn't change what finished jobs cost.
+create or replace function public.vf_keep_job_wages()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if old.hourly_cost is not null and new.hourly_cost is distinct from old.hourly_cost then
+    insert into public.vf_job_costs as c (workspace_id, quote_id, wages)
+    select distinct e.workspace_id, e.job_id, jsonb_build_object(e.user_id::text, old.hourly_cost)
+    from public.vf_time_entries e
+    join public.vf_quotes q on q.workspace_id = e.workspace_id and q.id = e.job_id and q.status = 'complete'
+    where e.user_id = new.user_id
+    -- One saved earlier wins.
+    on conflict (workspace_id, quote_id) do update set wages = excluded.wages || c.wages;
+  end if;
+  return new;
+end $$;
+drop trigger if exists vf_keep_job_wages on public.vf_pay_settings;
+create trigger vf_keep_job_wages after update on public.vf_pay_settings
+  for each row execute function public.vf_keep_job_wages();
+
+-- Every finished job someone clocked in to: its hours by part, and what's needed to
+-- tell its style and size.
+create or replace function public.vf_job_times()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.vf_is_office() then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', q.id,
+      'name', coalesce(nullif(trim(q.customer_name), ''), nullif(trim(q.title), ''), q.project_address, 'Job'),
+      'last_day', h.last_day,
+      'left_out', coalesce(c.left_out, false),
+      'parts', h.parts,
+      'people', h.people,
+      'job', jsonb_build_object(
+        'segments', q.data -> 'segments',
+        'selectedStyle', q.selected_style,
+        'comboCards', (select jsonb_agg(jsonb_build_object('selectedStyle', k -> 'selectedStyle'))
+          from jsonb_array_elements(case when jsonb_typeof(q.data -> 'comboCards') = 'array' then q.data -> 'comboCards' else '[]' end) k),
+        'takeoffMaterials', (select jsonb_agg(jsonb_build_object('name', m -> 'name', 'qty', m -> 'qty', 'section', m -> 'section'))
+          from jsonb_array_elements(case when jsonb_typeof(q.data -> 'takeoffMaterials') = 'array' then q.data -> 'takeoffMaterials' else '[]' end) m))
+    ) order by h.last_day desc)
+    from (
+      select t.job_id, max(t.last_day) as last_day, jsonb_object_agg(t.part, t.hours) as parts, max(t.people) as people
+      from (
+        select e.job_id, coalesce(e.task, '') as part,
+          sum(extract(epoch from e.out_at - e.in_at)) / 3600.0 as hours,
+          max((e.out_at at time zone 'America/New_York')::date) as last_day,
+          (select count(distinct x.user_id) from public.vf_time_entries x where x.job_id = e.job_id and x.workspace_id = e.workspace_id
+            and not exists (select 1 from public.vf_pay_settings p where p.user_id = x.user_id and not p.in_payroll)) as people
+        from public.vf_time_entries e
+        where e.workspace_id = public.vf_my_workspace() and e.job_id is not null and e.out_at is not null
+          and not exists (select 1 from public.vf_pay_settings p where p.user_id = e.user_id and not p.in_payroll)
+        group by e.workspace_id, e.job_id, coalesce(e.task, '')
+      ) t group by t.job_id
+    ) h
+    join public.vf_quotes q on q.workspace_id = public.vf_my_workspace() and q.id = h.job_id and q.status = 'complete'
+    left join public.vf_job_costs c on c.workspace_id = q.workspace_id and c.quote_id = q.id
+  ), '[]'::jsonb);
+end $$;
+
+revoke all on function public.vf_set_job_cost(text, text, numeric), public.vf_leave_out_job(text, boolean), public.vf_keep_job_wages(), public.vf_stamp_job_file(), public.vf_job_times() from public, anon, authenticated;
+grant execute on function public.vf_set_job_cost(text, text, numeric), public.vf_leave_out_job(text, boolean), public.vf_job_times() to authenticated;
+
+commit;

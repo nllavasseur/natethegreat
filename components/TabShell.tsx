@@ -42,7 +42,7 @@ export default function TabShell({ children }: { children: React.ReactNode }) {
 function OfficeShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const active = tabs.find(t => pathname?.startsWith(t.href))?.href ?? (pathname?.startsWith("/notes") ? "/calendar" : pathname?.startsWith("/time") || pathname?.startsWith("/restarts") ? "/team" : pathname?.startsWith("/leads") ? "/quotes" : "/estimates");
+  const active = tabs.find(t => pathname?.startsWith(t.href))?.href ?? (pathname?.startsWith("/notes") ? "/calendar" : pathname?.startsWith("/job-times") || pathname?.startsWith("/time") || pathname?.startsWith("/restarts") ? "/team" : pathname?.startsWith("/leads") || pathname?.startsWith("/jobs") ? "/quotes" : "/estimates");
 
   const hideChrome = pathname?.startsWith("/estimates/contract") || pathname?.startsWith("/auth");
 

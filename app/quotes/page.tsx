@@ -2345,12 +2345,26 @@ export default function QuotesPage() {
                       {String((q as any).scheduledAt || "").trim() ? "Scheduled" : "Schedule"}
                     </button>
                   ) : (
-                    <span
-                      aria-hidden="true"
-                      className="inline-flex items-center justify-center h-[28px] min-w-[84px] shrink-0 rounded-full border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] px-3 text-[11px] font-black text-white invisible"
+                    <button
+                      type="button"
+                      data-no-swipe="true"
+                      data-keep-open="true"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        bumpSuppressNav();
+                      }}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        bumpSuppressNav();
+                        rememberQuote(q.id);
+                        window.location.href = `/jobs/${encodeURIComponent(q.id)}`;
+                      }}
+                      className="inline-flex items-center justify-center h-[28px] min-w-[84px] shrink-0 rounded-full border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] px-3 text-[11px] font-black hover:bg-[rgba(255,255,255,.14)]"
                     >
-                      Schedule
-                    </span>
+                      Job file
+                    </button>
                   )}
 
                   <div
