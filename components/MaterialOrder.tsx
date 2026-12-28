@@ -5,7 +5,7 @@ import { Panel } from "@/components/CrewNotes";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
 import type { ToDoJob } from "@/components/ToDo";
 import { fetchDraft } from "@/lib/draftsStore";
-import { amount, materialList, materialMessage, type MaterialLine } from "@/lib/materialList";
+import { amount, materialList, materialMessage, type MaterialLine, skuFor } from "@/lib/materialList";
 
 const BUTTON = "grid min-h-12 place-items-center rounded-xl border text-[15px] font-extrabold ";
 
@@ -56,7 +56,7 @@ export default function MaterialOrder({ job, isOrdered, onOrdered, onContract, o
               return (
                 <button key={key} type="button" role="checkbox" aria-checked={isOn} onClick={() => toggle(key)} className="flex min-h-11 w-full items-center gap-3 border-t border-[rgba(255,255,255,.16)] py-1.5 text-left text-sm">
                   <span aria-hidden="true" className={"grid h-6 w-6 shrink-0 place-items-center rounded border-2 text-base font-black leading-none " + (isOn ? "border-[rgb(31,200,120)] bg-[rgb(31,200,120)] text-black" : "border-[rgba(255,255,255,.75)]")}>{isOn ? "✓" : ""}</span>
-                  <span className={"min-w-0 flex-1 break-words" + (isOn ? "" : " text-[var(--muted)] line-through")}>{l.name}</span>
+                  <span className={"min-w-0 flex-1 break-words" + (isOn ? "" : " text-[var(--muted)] line-through")}>{l.name}{skuFor(l.name) ? <span className="block text-[12px]">SKU {skuFor(l.name)}</span> : null}</span>
                   <span className={"shrink-0 font-extrabold tabular-nums" + (isOn ? "" : " text-[var(--muted)]")}>{amount(l)}</span>
                 </button>
               );

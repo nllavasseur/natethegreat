@@ -33,10 +33,14 @@ export function materialList(draft: any): { lines: MaterialLine[]; hardware: Mat
   return { lines: all.filter((l) => !isLeftOut(l)), hardware: all.filter(isLeftOut) };
 }
 
+// The supplier's own number, so they pull the right one.
+const isStainlessNail2 = (name: string) => /^2\s*("|''|”|in\b)/i.test(name) && /\bnails?\b/i.test(name) && /\bstainless\b|\bs\.?s\b/i.test(name);
+export const skuFor = (name: string) => (isStainlessNail2(name.trim()) ? "S12A200T31" : "");
+
 export const amount = (l: MaterialLine) => (/^(ea|each)?\.?$/i.test(l.unit) ? String(l.qty) : `${l.qty} ${l.unit}`);
 
 export function materialMessage({ name, address, lines }: { name: string; address: string; lines: MaterialLine[] }) {
   const top = ["Vasseur Fencing material list", `Customer: ${name}`, address && `Address: ${address}`].filter(Boolean).join("\n");
   // A blank line between each, so they're easy to tell apart on a phone.
-  return [top, ...lines.map((l) => `${l.name}: ${amount(l)}`)].join("\n\n");
+  return [top, ...lines.map((l) => `${l.name}${skuFor(l.name) ? ` (SKU ${skuFor(l.name)})` : ""}: ${amount(l)}`)].join("\n\n");
 }
