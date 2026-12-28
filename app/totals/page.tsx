@@ -390,7 +390,7 @@ export default function TotalsPage() {
                     {[sum.noHours ? `${sum.noHours} ${sum.noHours === 1 ? "job is" : "jobs are"} missing hours or a wage, so profit looks too high.` : "", sum.storePrice ? `${sum.storePrice} still ${sum.storePrice === 1 ? "uses" : "use"} store price for materials.` : ""].filter(Boolean).join(" ")}
                   </div>
                 ) : null}
-                <div className="mt-2 text-[12px] text-[var(--muted)]">Before payroll taxes, insurance and other overhead. Gas that wasn&apos;t for a job is on Monthly.</div>
+                <div className="mt-2 text-[12px] text-[var(--muted)]">Before payroll taxes, insurance and other overhead. Company gas is on Monthly.</div>
               </GlassCard>
               {sideBySide}
             </>

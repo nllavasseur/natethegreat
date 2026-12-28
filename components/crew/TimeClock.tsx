@@ -155,7 +155,7 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
       )}
       {isOffice ? <SecondaryButton className="mt-2 min-h-12 w-full" onClick={() => { setGasSaved(false); setAddingGas(true); }}>Add gas</SecondaryButton> : null}
       {gasSaved ? <div role="status" className="mt-2 text-[13px] font-extrabold text-[rgb(150,240,190)]">Gas saved.</div> : null}
-      {addingGas ? <AddGas job={clock?.place.jobId ? { id: clock.place.jobId, name: clock.place.name } : null} onClose={(isSaved) => { setAddingGas(false); setGasSaved(isSaved); }} /> : null}
+      {addingGas ? <AddGas job={clock?.place.jobId ? { id: clock.place.jobId, name: clock.place.name } : null} jobs={[...todays, ...others].map((j) => ({ id: j.id, name: j.name }))} onClose={(isSaved) => { setAddingGas(false); setGasSaved(isSaved); }} /> : null}
       {waiting ? <div role="status" className="mt-2 text-[13px] font-extrabold text-[rgb(255,214,10)]">Saved on your phone. It sends when you have a signal.</div> : null}
       {message ? <div role="alert" className="mt-2 text-[13px] font-extrabold text-[rgb(255,170,170)]">{message}</div> : null}
 

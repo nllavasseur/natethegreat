@@ -14,6 +14,8 @@ create table if not exists public.vf_gas (
   job_id text null,
   created_at timestamptz not null default now()
 );
+-- A photo of the receipt, in the private job-files bucket.
+alter table public.vf_gas add column if not exists path text null unique check (starts_with(path, 'gas/'));
 create index if not exists vf_gas_idx on public.vf_gas (workspace_id, bought_on);
 
 create or replace function public.vf_stamp_gas()
@@ -32,7 +34,7 @@ create trigger vf_stamp_gas before insert on public.vf_gas for each row execute 
 alter table public.vf_gas enable row level security;
 revoke all on public.vf_gas from anon, authenticated;
 grant select, delete on public.vf_gas to authenticated;
-grant insert (amount, bought_on, job_id) on public.vf_gas to authenticated;
+grant insert (amount, bought_on, job_id, path) on public.vf_gas to authenticated;
 drop policy if exists "Office" on public.vf_gas;
 create policy "Office" on public.vf_gas for all to authenticated
   using ((select public.vf_is_office()) and workspace_id = (select public.vf_my_workspace()))

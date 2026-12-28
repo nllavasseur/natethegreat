@@ -3,6 +3,7 @@ import { textPdf, zip, type PdfLine } from "@/lib/fileBundle";
 import type { InstallPhoto } from "@/lib/installPhotos";
 import type { JobFile } from "@/lib/jobFiles";
 import { csv, howLong, jobSize, jobStyle, partHours, type jobMoney } from "@/lib/jobReport";
+import { gasPhoto, type Gas } from "@/lib/gas";
 import { money } from "@/lib/money";
 import type { JobTime } from "@/lib/officeTime";
 import { clockTime, dayName, dayOf, msOf } from "@/lib/timeMath";
@@ -10,7 +11,7 @@ import { clockTime, dayName, dayOf, msOf } from "@/lib/timeMath";
 const fileName = (s: string) => s.replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80).replace(/[. ]+$/, "") || "Job";
 const hours = (n: number) => n.toFixed(2);
 
-export type BundleJob = { id: string; name: string; draft: any; time: JobTime; money: ReturnType<typeof jobMoney>; files: JobFile[]; photos: InstallPhoto[] };
+export type BundleJob = { id: string; name: string; draft: any; time: JobTime; money: ReturnType<typeof jobMoney>; files: JobFile[]; photos: InstallPhoto[]; gas: Gas[] };
 
 function reportLines({ name, draft, time, money: m, files }: BundleJob): PdfLine[] {
   const size = jobSize(draft);
@@ -75,6 +76,7 @@ export async function jobBundle(job: BundleJob, onStep: (text: string) => void):
       src: f.src,
       path: f.kind === "receipt" ? `Receipts/${fileName([f.label || "Receipt", f.amount == null ? "" : money(f.amount)].filter(Boolean).join(" "))}` : f.kind === "contract" ? "Signed contract" : f.kind === "dig" ? `Dig ticket ${fileName(f.label)}` : `Other/${fileName(f.label || f.file_name.replace(/\.\w+$/, "") || "File")}`
     })),
+    ...(await Promise.all(job.gas.filter((g) => g.path).map(async (g) => ({ src: await gasPhoto(g.path!), path: `Receipts/Gas ${g.bought_on} ${money(g.amount)}` })))),
     ...[draft.projectPhotoUrl || draft.projectPhotoDataUrl].filter(Boolean).map((src: string) => ({ src, path: "Photos/Drawing" })),
     ...(Array.isArray(draft.preInstallPhotos) ? draft.preInstallPhotos : []).map((p: any) => String(typeof p === "string" ? p : p?.src || "")).filter(Boolean).map((src: string, i: number) => ({ src, path: `Photos/Before ${i + 1}` })),
     ...photos.map((p, i) => ({ src: p.src, path: `Photos/Install ${i + 1}` }))

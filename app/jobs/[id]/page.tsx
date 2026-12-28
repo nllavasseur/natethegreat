@@ -115,7 +115,7 @@ export default function JobFilePage() {
     setStep("Starting…");
     setMessage("");
     try {
-      setMade(await jobBundle({ id, name, draft, time: time!, money: m!, files: fileList, photos: photos! }, setStep));
+      setMade(await jobBundle({ id, name, draft, time: time!, money: m!, files: fileList, photos: photos!, gas }, setStep));
     } catch {
       setMessage("Couldn't make the file. Try again.");
     }
