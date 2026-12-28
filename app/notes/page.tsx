@@ -1,12 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import React from "react";
 import { createPortal } from "react-dom";
 import { canFinish, NoteForm, NoteMessage, OfficeNote, officeTargets } from "@/components/CrewNotes";
 import { SwipeAway, TrashButton, TrashPanel } from "@/components/NoteTrash";
 import PullToRefresh from "@/components/PullToRefresh";
-import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
+import SwipeBar from "@/components/SwipeBar";
+import { GlassCard } from "@/components/ui";
 import { deleteCrewNote, fetchAllNotes, fetchPeople, isFor, NOTES_CHANGED, notesChanged, noteTo, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { addDays, toKey } from "@/lib/schedule";
 import { pageScroller } from "@/lib/quotesPlace";
@@ -25,11 +25,8 @@ const KINDS = [
   { key: "done", label: "Done" }
 ] as const;
 type Kind = (typeof KINDS)[number]["key"];
-const PAGES = [
-  { key: "general", label: "General" },
-  { key: "daily", label: "Daily" }
-] as const;
-type Page = (typeof PAGES)[number]["key"];
+type Page = "general" | "daily";
+const CALENDAR = { href: "/calendar", label: "Calendar" };
 
 const longDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
 // Daily notes from today on are one list, however many months ahead they go. Sorts
@@ -79,7 +76,6 @@ export default function NotesPage() {
   const [trashOpen, setTrashOpen] = React.useState(false);
   const [meId, setMeId] = React.useState("");
   const [portalReady, setPortalReady] = React.useState(false);
-  const router = useRouter();
   const clearMessage = React.useCallback(() => setMessage(""), []);
 
   const load = React.useCallback(async () => {
@@ -200,26 +196,9 @@ export default function NotesPage() {
     <div className="vf-sharp space-y-3 pb-[calc(env(safe-area-inset-bottom)+136px)]">
       <PullToRefresh onRefresh={load} />
       <div className="flex min-h-11 items-center justify-between gap-3">
-        <h1 className="!text-xl font-black !normal-case !tracking-tight">Notes</h1>
+        <h1 className="!text-xl font-black !normal-case !tracking-tight">{page === "daily" ? "Daily notes" : "General notes"}</h1>
         {trash.ready ? <TrashButton count={inTrash.length} onOpen={() => setTrashOpen(true)} /> : null}
       </div>
-      <div className="grid grid-cols-2 gap-2" role="group" aria-label="Which notes">
-        {PAGES.map((p) => (
-          <button
-            key={p.key}
-            type="button"
-            aria-pressed={page === p.key}
-            onClick={() => {
-              setPage(p.key);
-              setMonthPicked("");
-            }}
-            className={"min-h-12 rounded-xl border text-[15px] font-black " + (page === p.key ? "border-[rgb(31,200,120)] bg-[rgb(31,77,58)]" : "border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.22)] text-[rgba(255,255,255,.85)]")}
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
-
       <input
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -279,11 +258,25 @@ export default function NotesPage() {
       {portalReady
         ? createPortal(
             <div className="vf-sharp fixed inset-x-0 bottom-0 z-50 px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]" aria-label="Notes actions">
-              <div className="mx-auto max-w-[980px] rounded-2xl border border-[var(--stroke)] bg-[rgb(31,36,27)] p-4 shadow-glass">
-                <div className="mx-auto grid max-w-[560px] grid-cols-2 gap-3">
-                  <SecondaryButton className="min-h-12" onClick={() => router.push("/calendar")}>Back to calendar</SecondaryButton>
-                  <PrimaryButton className="min-h-12" onClick={() => setWriting({ day: page === "daily" ? toKey(addDays(new Date(), 1)) : null })}>{page === "daily" ? "New daily note" : "New note"}</PrimaryButton>
-                </div>
+              <div className="mx-auto max-w-[980px]">
+                <SwipeBar page="/calendar" back={CALENDAR}>
+                  <div className="mx-auto grid w-full max-w-[560px] grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      aria-label={`${page === "daily" ? "Daily" : "General"} notes. Tap for ${page === "daily" ? "general" : "daily"}`}
+                      onClick={() => {
+                        setPage(page === "daily" ? "general" : "daily");
+                        setMonthPicked("");
+                        const scroller = pageScroller();
+                        if (scroller) scroller.scrollTop = 0;
+                      }}
+                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.10)] px-3 text-[15px] font-black"
+                    >
+                      {page === "daily" ? "Daily" : "General"} <span aria-hidden="true">⇄</span>
+                    </button>
+                    <button type="button" onClick={() => setWriting({ day: page === "daily" ? toKey(addDays(new Date(), 1)) : null })} className="min-h-12 rounded-2xl border border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.14)] px-3 text-[15px] font-black">{page === "daily" ? "New daily note" : "New note"}</button>
+                  </div>
+                </SwipeBar>
               </div>
             </div>,
             document.body

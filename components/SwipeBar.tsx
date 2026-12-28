@@ -14,11 +14,14 @@ const SWIPE_WIDTH_PX = 190;
 export default function SwipeBar({
   page,
   onLeave,
+  back,
   children
 }: {
   page: PageTabHref;
   // Runs before leaving. Return a message to stay on the page and show it.
   onLeave?: () => string | void;
+  // For a page that isn't a tab: a swipe either way goes here.
+  back?: { href: string; label: string };
   children?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -31,6 +34,7 @@ export default function SwipeBar({
   const [label, setLabel] = React.useState("");
   const [area] = React.useState(() => (el: HTMLElement | null) => (el ? keepSideways(el, () => Boolean(gestureRef.current)) : undefined));
   const index = PAGE_TABS.findIndex((t) => t.href === page);
+  const pageOn = (side: 1 | -1) => back ?? PAGE_TABS[index + side];
 
   React.useEffect(() => {
     // In full, so the next page opens without waiting on the network.
@@ -75,7 +79,7 @@ export default function SwipeBar({
     }
     const dx = e.clientX - g.x;
     g.dx = dx;
-    const next = PAGE_TABS[index + (dx < 0 ? 1 : -1)];
+    const next = pageOn(dx < 0 ? 1 : -1);
     setLabel(next ? (dx < 0 ? `${next.label}  ›` : `‹  ${next.label}`) : "");
     window.cancelAnimationFrame(frameRef.current);
     frameRef.current = window.requestAnimationFrame(() => moveContent(next ? dx : dx * 0.2, false));
@@ -96,7 +100,7 @@ export default function SwipeBar({
       moved: g.x + g.dx - g.x0,
       ms: e.timeStamp - g.t0
     });
-    const next = side ? PAGE_TABS[index + side] : undefined;
+    const next = side ? pageOn(side) : undefined;
     if (!side || !next) return reset();
 
     const blocked = onLeave?.();
