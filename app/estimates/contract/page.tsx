@@ -11,6 +11,7 @@ import { money } from "@/lib/money";
 import { NATHAN, useSalesperson } from "@/lib/salesperson";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
 import { DEFAULT_WORKSPACE_ID, fetchDraft, resolveWorkspaceId } from "@/lib/draftsStore";
+import { signedContracts } from "@/lib/signedContracts";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 import { buildContractFromDraft, formatContractDate, renderContractPdfFile, type ContractData, type ContractRow } from "@/lib/contractDoc";
 
@@ -176,8 +177,8 @@ export default function EstimateContractPage() {
     // Refreshes run often, so keep the same list unless it really changed.
     const showPhotos = async (...drafts: any[]) => {
       const request = ++photosRequestRef.current;
-      const [saved, installed] = await Promise.all([withoutMissingStyles(jobPhotos(...drafts)), fetchInstallPhotos(id)]);
-      const next = [...saved, ...asJobPhotos(installed)];
+      const [signed, saved, installed] = await Promise.all([new URLSearchParams(window.location.search).get("embed") === "1" ? [] : signedContracts(id), withoutMissingStyles(jobPhotos(...drafts)), fetchInstallPhotos(id)]);
+      const next = [...signed, ...saved, ...asJobPhotos(installed)];
       if (request !== photosRequestRef.current || isCancelled()) return;
       setPhotos((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     };
@@ -724,7 +725,7 @@ export default function EstimateContractPage() {
           : null)
         : null}
 
-      {portalReady && !embed && photos.length ? <ContractPhotos photos={photos} startAt={startAt} onRemove={removePhoto} /> : null}
+      {portalReady && !embed && photos.length ? <ContractPhotos photos={photos} startAt={startAt && startAt + photos.filter((p) => p.isSigned).length} onRemove={removePhoto} /> : null}
 
       <div className="printOuter">
         <div className="printPos">

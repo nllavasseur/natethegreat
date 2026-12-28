@@ -250,7 +250,9 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
                 padding: `calc(env(safe-area-inset-top) + 12px) 8px calc(env(safe-area-inset-bottom) + ${onClose ? 128 : 184}px)`
               }}
             >
-              {failed[p.src] ? (
+              {p.isPdf ? (
+                <a href={p.src} target="_blank" rel="noreferrer" style={{ padding: "14px 22px", borderRadius: 8, border: "1px solid rgba(255,255,255,.4)", background: "rgb(31,77,58)", color: "#fff", fontSize: 16, fontWeight: 700 }}>Open signed contract</a>
+              ) : failed[p.src] ? (
                 <div style={{ fontSize: 14 }}>This photo couldn&apos;t be loaded.</div>
               ) : Math.abs(i + 1 - current) <= 1 ? (
                 // eslint-disable-next-line @next/next/no-img-element
