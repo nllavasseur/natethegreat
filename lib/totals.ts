@@ -1,6 +1,7 @@
 import { QuoteItem, QuoteTotals } from "./types";
 
-export function computeMaterialsAndExpensesTotal(materialItems: QuoteItem[]): number {
+// markup: percent, like 25.
+export function computeMaterialsAndExpensesTotal(materialItems: QuoteItem[], markup: number): number {
   const feeNames = new Set(["disposal", "delivery", "equipment fees", "equipment fee"]);
   const isFeeName = (name: unknown) => {
     const n = String(name || "")
@@ -18,7 +19,7 @@ export function computeMaterialsAndExpensesTotal(materialItems: QuoteItem[]): nu
   const feesTotal = sum(safeItems.filter((i) => i.section === "materials" && isFeeName(i.name)));
   const materialsBase = sum(safeItems.filter((i) => i.section === "materials" && !isFeeName(i.name)));
 
-  const v = ((materialsBase * 1.08 + feesTotal) * 1.2);
+  const v = ((materialsBase * 1.08 + feesTotal) * (1 + markup / 100));
   return Math.round(v * 100) / 100;
 }
 
@@ -51,6 +52,7 @@ export function computeTotals(items: QuoteItem[], discount: number, tax: number,
 }
 
 export function computeGateAwareMaterialsBreakdown(params: {
+  markup: number;
   materialsDepositTotal: number;
   tenPercentDiscountEnabled?: boolean;
   materialItems: QuoteItem[];
@@ -551,7 +553,7 @@ export function computeGateAwareMaterialsBreakdown(params: {
     .reduce((a, b) => a + (Number(b.lineTotal) || 0), 0);
 
   const materialsBaseWithoutGates = Math.max(0, materialsBaseWithGates - totalGateRaw);
-  const undiscountedWithoutGates = round2((materialsBaseWithoutGates * 1.08 + feesTotal) * 1.2);
+  const undiscountedWithoutGates = round2((materialsBaseWithoutGates * 1.08 + feesTotal) * (1 + params.markup / 100));
   const discountWithoutGates = params.tenPercentDiscountEnabled ? round2(undiscountedWithoutGates * 0.1) : 0;
   const baseDepositWithoutGates = Math.min(depositTotal, round2(undiscountedWithoutGates - discountWithoutGates));
   const gateDepositTotal = Math.max(0, round2(depositTotal - baseDepositWithoutGates));

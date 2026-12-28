@@ -12,6 +12,7 @@ import { NATHAN, useSalesperson } from "@/lib/salesperson";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
 import { DEFAULT_WORKSPACE_ID, fetchDraft, resolveWorkspaceId } from "@/lib/draftsStore";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
+import { ratesOf } from "@/lib/rates";
 import { computeGateAwareMaterialsBreakdown, computeMaterialsAndExpensesTotal } from "@/lib/totals";
 import type { QuoteItem } from "@/lib/types";
 
@@ -135,7 +136,7 @@ function buildContractFromDraft(draftId: string, draft: any): ContractData {
       const lf = segments
         .filter((s) => Boolean((s as any)?.removal) || Boolean((s as any)?.removed))
         .reduce((sum, s) => sum + (Number((s as any)?.length) || 0), 0);
-      const v = lf > 0 ? lf * 5 : 0;
+      const v = lf > 0 ? lf * ratesOf(draft).removal : 0;
       return Math.round(v * 100) / 100;
     } catch {
       return 0;
@@ -235,7 +236,8 @@ function buildContractFromDraft(draftId: string, draft: any): ContractData {
               computeMaterialsAndExpensesTotal(
                 (takeoffMaterials?.length || 0) > 0
                   ? ([...takeoffMaterials, ...takeoffManualItems] as QuoteItem[])
-                  : ([...items, ...takeoffManualItems] as QuoteItem[])
+                  : ([...items, ...takeoffManualItems] as QuoteItem[]),
+                ratesOf(draft).markup
               )
             );
         const tenPercentDiscountEnabled = Boolean((draft as any)?.tenPercentDiscountEnabled);
@@ -273,6 +275,7 @@ function buildContractFromDraft(draftId: string, draft: any): ContractData {
         if (lf <= 0 || sLf <= 0) return 0;
 
         const { baseDepositWithoutGates, sharedSegmentGateDepositTotal } = computeGateAwareMaterialsBreakdown({
+          markup: ratesOf(draft).markup,
           materialsDepositTotal: totalsForBreakdown.depositTotalWithManual,
           tenPercentDiscountEnabled,
           materialItems: totalsForBreakdown.materialItemsForBreakdown,
@@ -322,7 +325,7 @@ function buildContractFromDraft(draftId: string, draft: any): ContractData {
                 return ids.length >= 2;
               })
               .reduce((sum: number, s: any) => sum + (Number(s.length) || 0), 0);
-            return sharedRemLf * 5;
+            return sharedRemLf * ratesOf(draft).removal;
           }
           return (Number(totalsForBreakdown.removalTotalRounded) || 0) * ratio;
         })();
@@ -501,6 +504,7 @@ function buildContractFromDraft(draftId: string, draft: any): ContractData {
         })();
 
         const { materialsCents } = computeGateAwareMaterialsBreakdown({
+          markup: ratesOf(draft).markup,
           materialsDepositTotal: totalsForBreakdown.depositTotalWithManual,
           tenPercentDiscountEnabled,
           materialItems: totalsForBreakdown.materialItemsForBreakdown,
@@ -640,14 +644,15 @@ function buildContractFromDraft(draftId: string, draft: any): ContractData {
 
   const materialsAndExpensesTotal = hasPersistedTotals
     ? round2(persistedMaterialsSubtotal)
-    : round2(computeMaterialsAndExpensesTotal((takeoffMaterials?.length || 0) > 0 ? takeoffMaterials : items));
+    : round2(computeMaterialsAndExpensesTotal((takeoffMaterials?.length || 0) > 0 ? takeoffMaterials : items, ratesOf(draft).markup));
   const materialsAndExpensesTotalWithManual = hasPersistedTotals
     ? round2(persistedMaterialsSubtotal)
     : round2(
         computeMaterialsAndExpensesTotal(
           (takeoffMaterials?.length || 0) > 0
             ? ([...takeoffMaterials, ...takeoffManualItems] as QuoteItem[])
-            : ([...items, ...takeoffManualItems] as QuoteItem[])
+            : ([...items, ...takeoffManualItems] as QuoteItem[]),
+          ratesOf(draft).markup
         )
       );
 

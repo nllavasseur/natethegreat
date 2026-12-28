@@ -8,7 +8,8 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 
 ## Working with Nate
 - Explain things in plain language. He pushes to `main` to deploy; ask before pushing.
-- Fence removal is $5/LF. Contracts should keep their current look and content.
+- The materials markup, day rate and fence removal per foot are on the Price Sheet (`lib/rates.ts`) and saved with each estimate in
+  `materialUnitPrices`. One without them was priced at 20%, $1300 and $5. A saved quote never changes price by itself. Contracts should keep their current look and content.
 
 ## Vinyl and aluminum prices
 - Weatherables retail. For a new price file: `node scripts/build-weatherables-catalog.mjs <file.csv> <YYYY-MM-DD>`

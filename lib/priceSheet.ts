@@ -1,4 +1,5 @@
 import { fetchDraft, upsertDraft } from "./draftsStore";
+import { DEFAULT_RATES } from "./rates";
 
 export const PRICE_SHEET_DOC_ID = "vf_price_sheet_v1";
 export const PRICE_SHEET_KIND = "price_sheet";
@@ -14,6 +15,7 @@ export type PriceSheet = {
  * stores overrides on top of these + the CSV catalogs.
  */
 export const DEFAULT_MATERIAL_UNIT_PRICES: Record<string, number> = {
+  ...DEFAULT_RATES,
   "4x4 x 8' Post": 11.28,
   "4x4 x 10' Post": 16.88,
   "4x4 x 12' Post": 20.48,
@@ -162,24 +164,18 @@ export async function fetchRemotePriceSheet(): Promise<PriceSheet | null> {
 
 export async function savePriceSheet(prices: Record<string, number>): Promise<number> {
   const now = Date.now();
-  try {
-    writeLocalPriceSheet({ prices, updatedAt: now });
-  } catch {
-    // ignore
-  }
-  try {
-    await upsertDraft({
+  // Online first: a price that's only on this phone is replaced by the saved one next time.
+  const res = await upsertDraft({
+    id: PRICE_SHEET_DOC_ID,
+    data: {
       id: PRICE_SHEET_DOC_ID,
-      data: {
-        id: PRICE_SHEET_DOC_ID,
-        kind: PRICE_SHEET_KIND,
-        prices,
-        updatedAt: now
-      }
-    });
-  } catch {
-    // ignore — local copy still saved; remote retries on next save.
-  }
+      kind: PRICE_SHEET_KIND,
+      prices,
+      updatedAt: now
+    }
+  });
+  if (!res.ok) throw new Error("not_saved");
+  writeLocalPriceSheet({ prices, updatedAt: now });
   try {
     window.dispatchEvent(new Event("vf-drafts-changed"));
   } catch {

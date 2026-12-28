@@ -9,6 +9,7 @@ import SwipeBar from "@/components/SwipeBar";
 import { useFollowUps } from "@/lib/followUps";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle, Input } from "@/components/ui";
 import { money } from "@/lib/money";
+import { ratesOf } from "@/lib/rates";
 import { computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
 import { DEFAULT_WORKSPACE_ID, fetchDraftIndex, fetchDrafts, fetchDraftsByIds, fetchQuotesEntries, fetchQuotesEntryIds, patchEntriesStatus, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
 import {
@@ -1596,7 +1597,8 @@ export default function QuotesPage() {
             computeMaterialsAndExpensesTotal(
               (Array.isArray(items) && items.length > 0
                 ? items
-                : ([...takeoffMaterials, ...takeoffManualItems] as QuoteItem[])) as QuoteItem[]
+                : ([...takeoffMaterials, ...takeoffManualItems] as QuoteItem[])) as QuoteItem[],
+              ratesOf(d).markup
             )
           );
 
@@ -1604,7 +1606,7 @@ export default function QuotesPage() {
       const removalLf = segments
         .filter((s: any) => Boolean((s as any).removed) || Boolean((s as any).removal))
         .reduce((sum: number, s: any) => sum + (Number(s.length) || 0), 0);
-      const removalTotal = round2(removalLf > 0 ? removalLf * 5 : 0);
+      const removalTotal = round2(removalLf > 0 ? removalLf * ratesOf(d).removal : 0);
 
       const laborBaseTotal = items
         .filter((i) => i.section === "labor" && String(i.name || "") === "Days labor")

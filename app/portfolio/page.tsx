@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { ActionMenu, DotsButton, type OpenMenu } from "@/components/ActionMenu";
+import { Panel } from "@/components/CrewNotes";
 import SwipeBar from "@/components/SwipeBar";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import {
@@ -11,11 +13,21 @@ import {
   savePriceSheet,
   writeLocalPriceSheet
 } from "@/lib/priceSheet";
+import { DAY_RATE, isRate, MARKUP, REMOVAL } from "@/lib/rates";
 import { searchMaterials } from "@/lib/search";
 import { VINYL_PRICES_DATE, vinylPriceList } from "@/lib/weatherables";
 
 // Vinyl alone has thousands of items; drawing them all would freeze a phone.
 const PAGE_ROWS = 100;
+
+const TOP_RATES = [
+  { key: MARKUP, label: "Materials & expenses", unit: "%", note: "Added on top of materials and fees" },
+  { key: DAY_RATE, label: "Day rate", unit: "$", note: "Labor, per day" },
+  { key: "Delivery", label: "Delivery", unit: "$", note: "Before the % is added" },
+  { key: "Disposal", label: "Disposal", unit: "$", note: "Before the % is added" },
+  { key: REMOVAL, label: "Fence removal", unit: "$", note: "Per foot" },
+  { key: "Equipment Fees", label: "Equipment", unit: "$", note: "Before the % is added" }
+];
 
 type SheetCat = "aluminum" | "vinyl" | "wood" | "misc";
 
@@ -101,6 +113,11 @@ export default function PriceSheetPage() {
   const [savedAt, setSavedAt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  // Prices typed but not saved yet.
+  const [edited, setEdited] = useState<Set<string>>(new Set());
+  const [savingKey, setSavingKey] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const isDirty = dirty || edited.size > 0;
 
   useEffect(() => {
     let cancelled = false;
@@ -228,7 +245,7 @@ export default function PriceSheetPage() {
   }, []);
 
   const filtered = useMemo(() => {
-    const inCategory = rows.filter((r) => cat === "all" || r.cat === cat);
+    const inCategory = rows.filter((r) => !isRate(r.key) && (cat === "all" || r.cat === cat));
     return searchMaterials(inCategory, query, (r) => r.name);
   }, [rows, query, cat]);
 
@@ -248,7 +265,8 @@ export default function PriceSheetPage() {
 
   function setRowPrice(key: string, price: string) {
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, price } : r)));
-    setDirty(true);
+    setEdited((prev) => new Set(prev).add(key));
+    setSaveError("");
   }
 
   function removeRow(key: string) {
@@ -272,15 +290,60 @@ export default function PriceSheetPage() {
     setDirty(true);
   }
 
+  // Which one was tapped in the menu. Anything typed but not saved is put back.
+  const [ratesOpen, setRatesOpen] = useState("");
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const closeRates = () => {
+    if (savingKey) return;
+    const left = TOP_RATES.map((t) => t.key).filter((k) => edited.has(k));
+    const saved = readLocalPriceSheet()?.prices ?? {};
+    if (left.length) setRows((prev) => prev.map((r) => (left.includes(r.key) ? { ...r, price: String(saved[r.key] ?? baseline[r.key]?.price ?? r.price) } : r)));
+    setEdited((prev) => new Set([...prev].filter((k) => !left.includes(k))));
+    setRatesOpen("");
+  };
+
+  const isValidPrice = (price: string) => price.trim() !== "" && Number(price) >= 0;
+
+  // Just this one, onto whatever is saved now.
+  async function saveRow(row: SheetRow) {
+    if (saving || savingKey) return;
+    setSavingKey(row.key);
+    setSaveError("");
+    try {
+      const prices = { ...((await fetchRemotePriceSheet()) ?? readLocalPriceSheet())?.prices };
+      const num = Number(row.price);
+      for (const k of new Set([row.key, row.name])) {
+        if (row.builtin && baseline[row.key]?.price === num) delete prices[k];
+        else prices[k] = num;
+      }
+      setSavedAt(await savePriceSheet(prices));
+      setEdited((prev) => new Set([...prev].filter((k) => k !== row.key)));
+    } catch {
+      setSaveError(row.key);
+    } finally {
+      setSavingKey("");
+    }
+  }
+
+  const saveButton = (row: SheetRow) =>
+    edited.has(row.key) ? (
+      <PrimaryButton className="min-h-10 shrink-0 !px-3" aria-label={`Save ${row.name}`} disabled={saving || Boolean(savingKey) || !isValidPrice(row.price)} onClick={() => void saveRow(row)}>
+        {savingKey === row.key ? "Saving…" : "Save"}
+      </PrimaryButton>
+    ) : null;
+
   async function save() {
     setSaving(true);
+    setSaveError("");
     try {
       // Store only overrides (vs baseline) + custom rows so catalog/default
       // updates aren't permanently shadowed by stale sheet values.
       const prices: Record<string, number> = {};
       for (const r of rows) {
-        const num = Number(String(r.price).trim());
-        if (!Number.isFinite(num)) continue;
+        // Left blank: back to the usual price.
+        if (!isValidPrice(r.price)) continue;
+        const num = Number(r.price);
         const base = baseline[r.key];
         if (r.builtin && base && num === base.price) continue;
         prices[r.key] = num;
@@ -289,16 +352,28 @@ export default function PriceSheetPage() {
       const ts = await savePriceSheet(prices);
       setSavedAt(ts);
       setDirty(false);
+      setEdited(new Set());
+    } catch {
+      setSaveError("all");
     } finally {
       setSaving(false);
     }
   }
 
   async function resetAll() {
-    setRows((prev) => prev.filter((r) => r.builtin).map((r) => ({ ...r, price: String(baseline[r.key]?.price ?? r.price) })));
-    const ts = await savePriceSheet({});
-    setSavedAt(ts);
-    setDirty(false);
+    if (!window.confirm("Put every price back to the original? This includes your day rate and percent.")) return;
+    setSaving(true);
+    setSaveError("");
+    try {
+      setSavedAt(await savePriceSheet({}));
+      setRows((prev) => prev.filter((r) => r.builtin).map((r) => ({ ...r, price: String(baseline[r.key]?.price ?? r.price) })));
+      setDirty(false);
+      setEdited(new Set());
+    } catch {
+      setSaveError("all");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -315,11 +390,24 @@ export default function PriceSheetPage() {
           <SecondaryButton onClick={resetAll} disabled={saving}>
             Reset
           </SecondaryButton>
-          <PrimaryButton onClick={() => void save()} disabled={saving || !dirty}>
+          <PrimaryButton onClick={() => void save()} disabled={saving || Boolean(savingKey) || !isDirty}>
             {saving ? "Saving…" : "Save"}
           </PrimaryButton>
+          {loaded ? (
+            <DotsButton
+              label="Rates and fees"
+              title="Rates and fees"
+              onOpen={setMenu}
+              actions={TOP_RATES.map(({ key, label, unit }) => {
+                const price = rows.find((r) => r.key === key)?.price ?? "";
+                return { label, note: unit === "%" ? `${price}%` : `$${price}${key === DAY_RATE ? " a day" : key === REMOVAL ? " a foot" : ""}`, onSelect: () => setRatesOpen(key) };
+              })}
+            />
+          ) : null}
         </div>
       </div>
+
+      {saveError === "all" ? <div role="alert" className="text-sm font-extrabold">That didn&apos;t save. Check your signal and try again.</div> : null}
 
       <GlassCard className="p-3">
         <input
@@ -410,6 +498,7 @@ export default function PriceSheetPage() {
                     {overridden ? (
                       <div className="text-[10px] text-[var(--muted)]">was ${base.price.toFixed(2)}</div>
                     ) : null}
+                    {saveError === r.key ? <div role="alert" className="text-[11px] font-extrabold text-[rgb(255,170,170)]">Didn&apos;t save. Try again.</div> : null}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <div className="flex items-center rounded-lg border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)]">
@@ -423,6 +512,7 @@ export default function PriceSheetPage() {
                         style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
                       />
                     </div>
+                    {saveButton(r)}
                     {!r.builtin ? (
                       <button
                         type="button"
@@ -445,11 +535,39 @@ export default function PriceSheetPage() {
         )}
       </GlassCard>
 
+      {ratesOpen ? (
+        <Panel label="Rates and fees" onClose={closeRates}>
+          <div className="text-lg font-black">Rates and fees</div>
+          <div className="mt-1 grid min-h-0 content-start overflow-y-auto overscroll-contain">
+            {TOP_RATES.map(({ key, label, unit, note }) => {
+              const row = rows.find((r) => r.key === key);
+              return row ? (
+                <div key={key} className="flex min-h-14 items-center gap-2 border-t border-[rgba(255,255,255,.16)] py-2">
+                  <label htmlFor={`rate-${key}`} className="min-w-0 flex-1">
+                    <span className="block text-sm font-extrabold">{label}</span>
+                    <span className="block text-[12px] text-[var(--muted)]">{note}</span>
+                    {saveError === key ? <span role="alert" className="block text-[12px] font-extrabold text-[rgb(255,170,170)]">That didn&apos;t save. Try again.</span> : null}
+                  </label>
+                  <div className="flex h-10 w-[104px] shrink-0 items-center rounded-lg border border-[rgba(255,255,255,.2)] bg-[rgba(0,0,0,.2)] px-2">
+                    {unit === "$" ? <span className="text-sm text-[var(--muted)]">$</span> : null}
+                    <input id={`rate-${key}`} autoFocus={ratesOpen === key} type="number" inputMode="decimal" min={0} value={row.price} onChange={(e) => setRowPrice(key, e.target.value)} className="min-w-0 flex-1 bg-transparent px-1 text-right text-[16px] font-bold outline-none" style={{ WebkitAppearance: "none", appearance: "none", background: "transparent", border: 0, boxShadow: "none" }} />
+                    {unit === "%" ? <span className="text-sm text-[var(--muted)]">%</span> : null}
+                  </div>
+                  {saveButton(row)}
+                </div>
+              ) : null;
+            })}
+          </div>
+          <div className="border-t border-[rgba(255,255,255,.16)] pt-2 text-[12px] text-[var(--muted)]">For new estimates. Ones you already saved keep their prices until you update them.</div>
+          <SecondaryButton className="mt-3 min-h-11" onClick={closeRates}>Close</SecondaryButton>
+        </Panel>
+      ) : null}
+      {menu ? <ActionMenu menu={menu} onClose={closeMenu} /> : null}
       {loaded
         ? createPortal(
           <div className="vf-sharp fixed bottom-0 left-0 right-0 z-50 isolate">
             <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
-              <SwipeBar page="/portfolio" onLeave={() => (dirty || saving ? "Save your price changes first" : undefined)} />
+              <SwipeBar page="/portfolio" onLeave={() => (isDirty || saving || savingKey ? "Save your price changes first" : undefined)} />
             </div>
           </div>,
           document.body

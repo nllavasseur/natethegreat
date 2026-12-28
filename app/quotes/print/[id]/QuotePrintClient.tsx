@@ -3,6 +3,7 @@
 import React from "react";
 import { money } from "@/lib/money";
 import { fetchDraft } from "@/lib/draftsStore";
+import { ratesOf } from "@/lib/rates";
 import { computeMaterialsAndExpensesTotal } from "@/lib/totals";
 import type { QuoteItem } from "@/lib/types";
 
@@ -138,16 +139,17 @@ export default function QuotePrintClient({ id, printCss }: { id: string; printCs
       computeMaterialsAndExpensesTotal(
         (Array.isArray(items) && items.length > 0
           ? items
-          : ([...takeoffMaterials, ...takeoffManualItems] as QuoteItem[])) as QuoteItem[]
+          : ([...takeoffMaterials, ...takeoffManualItems] as QuoteItem[])) as QuoteItem[],
+              ratesOf(draft).markup
       ),
-    [items, takeoffManualItems, takeoffMaterials]
+    [draft, items, takeoffManualItems, takeoffMaterials]
   );
 
   const segments = Array.isArray(draft?.segments) ? (draft!.segments as any[]) : [];
   const removalLf = segments
     .filter((s: any) => Boolean(s?.removed) || Boolean(s?.removal))
     .reduce((sum: number, s: any) => sum + (Number(s?.length) || 0), 0);
-  const removalTotal = Math.round(removalLf * 5 * 100) / 100;
+  const removalTotal = Math.round(removalLf * ratesOf(draft).removal * 100) / 100;
 
   const laborBaseTotal = items
     .filter((i) => i.section === "labor" && String(i.name || "") === "Days labor")

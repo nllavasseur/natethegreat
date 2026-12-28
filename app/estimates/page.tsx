@@ -45,6 +45,7 @@ import {
   type VinylTop
 } from "@/lib/weatherables";
 import { DEFAULT_MATERIALS_DETAILS, styleDefaults, woodStyleKind, type MaterialsDetails } from "@/lib/materialsDetails";
+import { isRate, ratesFrom, savedPrices } from "@/lib/rates";
 import { computeGateAwareMaterialsBreakdown, computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
 import { fetchDraft, upsertDraft, uploadDraftPhoto } from "@/lib/draftsStore";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
@@ -1921,7 +1922,9 @@ function EstimatesPageInner() {
     return out;
   };
 
+  const [todaysRates, setTodaysRates] = useState(() => ratesFrom(null));
   const rebuildMaterialUnitPrices = useCallback(() => {
+    setTodaysRates(ratesFrom(sheetPricesRef.current));
     setMaterialUnitPrices({
       ...DEFAULT_MATERIAL_UNIT_PRICES,
       ...expandMaterialPricePatch(csvPricesRef.current),
@@ -1930,6 +1933,15 @@ function EstimatesPageInner() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const rates = useMemo(() => ratesFrom(materialUnitPrices), [materialUnitPrices]);
+  // Saved before a rate changed. Sold and finished ones keep what they were sold for.
+  const [loadedStatus, setLoadedStatus] = useState("");
+  const hasOldRates = !["sold", "complete"].includes(loadedStatus) && (rates.markup !== todaysRates.markup || rates.dayRate !== todaysRates.dayRate || rates.removal !== todaysRates.removal);
+  const startWithTodaysPrices = useCallback(() => {
+    draftPricesRef.current = {};
+    rebuildMaterialUnitPrices();
+  }, [rebuildMaterialUnitPrices]);
 
   const applyPriceSheet = useCallback(
     (prices: Record<string, number> | null | undefined) => {
@@ -4113,31 +4125,26 @@ function EstimatesPageInner() {
     return out;
   }
 
-  // Unit-price edits on this estimate that differ from the price sheet.
-  const priceSheetPendingChanges = useMemo(() => {
-    const byKey = new Map<string, { sheetKey: string; name: string; price: number; was: number }>();
-    for (const m of Array.isArray(generatedMaterials) ? generatedMaterials : []) {
-      const override = Number((takeoffUnitPriceOverrides as any)[takeoffLineKeyForItem(m)]);
-      if (!Number.isFinite(override) || override < 0) continue;
-      const name = String((m as any).name || "").trim();
-      const priceKey = typeof (m as any).priceKey === "string" ? String((m as any).priceKey).trim() : "";
-      const sheetKey = priceKey || name;
-      if (!sheetKey) continue;
-      const was = (m as any).__vinyl?.base ?? getUnitPriceFromMap({ materialUnitPrices, name, priceKey: priceKey || undefined });
-      if (Math.abs(override - was) < 0.005) continue;
-      byKey.set(sheetKey, { sheetKey, name, price: override, was });
-    }
-    return Array.from(byKey.values());
-  }, [generatedMaterials, materialUnitPrices, takeoffUnitPriceOverrides]);
+  // A line whose price was changed here from the Price Sheet's, even while it's being typed.
+  function changedPrice(m: QuoteItem) {
+    const k = takeoffLineKeyForItem(m);
+    const typed = takeoffUnitPriceOverrideDrafts[k];
+    const price = typed === undefined ? Number((takeoffUnitPriceOverrides as any)[k]) : typed.trim() === "" ? NaN : Number(typed);
+    const name = String((m as any).name || "").trim();
+    const priceKey = typeof (m as any).priceKey === "string" ? String((m as any).priceKey).trim() : "";
+    const sheetKey = priceKey || name;
+    const was = (m as any).__vinyl?.base ?? getUnitPriceFromMap({ materialUnitPrices, name, priceKey: priceKey || undefined });
+    return { sheetKey, price, isChanged: Boolean(sheetKey) && Number.isFinite(price) && price >= 0 && Math.abs(price - was) >= 0.005 };
+  }
 
-  const [priceSheetSyncSaving, setPriceSheetSyncSaving] = useState(false);
-  const [priceSheetSyncNote, setPriceSheetSyncNote] = useState("");
+  const [priceSheetSyncSaving, setPriceSheetSyncSaving] = useState("");
+  const [priceSheetSyncNote, setPriceSheetSyncNote] = useState<{ sheetKey: string; text: string } | null>(null);
 
-  async function pushPriceChangesToSheet() {
-    const changes = priceSheetPendingChanges;
-    if (!changes.length || priceSheetSyncSaving) return;
-    setPriceSheetSyncSaving(true);
-    setPriceSheetSyncNote("");
+  async function savePriceToSheet(c: { sheetKey: string; price: number }) {
+    const changes = [c];
+    if (priceSheetSyncSaving) return;
+    setPriceSheetSyncSaving(c.sheetKey);
+    setPriceSheetSyncNote(null);
     try {
       const remote = await fetchRemotePriceSheet();
       const base = remote?.prices ?? readLocalPriceSheet()?.prices ?? {};
@@ -4159,11 +4166,11 @@ function EstimatesPageInner() {
       await savePriceSheet(merged);
       sheetPricesRef.current = { ...merged };
       rebuildMaterialUnitPrices();
-      setPriceSheetSyncNote(`Updated ${changes.length} price${changes.length === 1 ? "" : "s"} on the Price Sheet`);
+      setPriceSheetSyncNote({ sheetKey: c.sheetKey, text: "Saved to the Price Sheet" });
     } catch {
-      setPriceSheetSyncNote("Couldn't update the Price Sheet. Try again.");
+      setPriceSheetSyncNote({ sheetKey: c.sheetKey, text: "That didn't save. Try again." });
     } finally {
-      setPriceSheetSyncSaving(false);
+      setPriceSheetSyncSaving("");
     }
   }
 
@@ -5001,6 +5008,7 @@ function EstimatesPageInner() {
         })();
 
         const { materialsCents } = computeGateAwareMaterialsBreakdown({
+      markup: rates.markup,
           materialsDepositTotal,
           tenPercentDiscountEnabled,
           materialItems: takeoffMaterialsWithAdditional,
@@ -6157,8 +6165,8 @@ function EstimatesPageInner() {
   }, [takeoffMaterialsWithAdditional]);
 
   const takeoffMaterialsAndExpensesBaseTotal = useMemo(() => {
-    return computeMaterialsAndExpensesTotal(takeoffMaterialsWithAdditional);
-  }, [takeoffMaterialsWithAdditional]);
+    return computeMaterialsAndExpensesTotal(takeoffMaterialsWithAdditional, rates.markup);
+  }, [rates.markup, takeoffMaterialsWithAdditional]);
 
   const takeoffMaterialsAndExpensesTotal = useMemo(() => {
     const v = Number(takeoffMaterialsAndExpensesBaseTotal) || 0;
@@ -6187,9 +6195,9 @@ function EstimatesPageInner() {
     const lf = segments
       .filter((s: any) => Boolean((s as any).removal) || Boolean((s as any).removed))
       .reduce((sum: number, s: any) => sum + (Number(s.length) || 0), 0);
-    const v = lf > 0 ? lf * 5 : 0;
+    const v = lf > 0 ? lf * rates.removal : 0;
     return Math.round(v * 100) / 100;
-  }, [segments]);
+  }, [rates.removal, segments]);
 
   const removalLf = useMemo(() => {
     const lf = segments
@@ -6240,6 +6248,7 @@ function EstimatesPageInner() {
     if (lf <= 0 || sLf <= 0) return 0;
 
     const { baseDepositWithoutGates, sharedSegmentGateDepositTotal } = computeGateAwareMaterialsBreakdown({
+      markup: rates.markup,
       materialsDepositTotal,
       tenPercentDiscountEnabled,
       materialItems: takeoffMaterialsWithAdditional,
@@ -6289,13 +6298,15 @@ function EstimatesPageInner() {
             return ids.length >= 2;
           })
           .reduce((sum: number, s: any) => sum + (Number(s.length) || 0), 0);
-        return sharedRemLf * 5;
+        return sharedRemLf * rates.removal;
       }
       return (Number(removalTotal) || 0) * ratio;
     })();
 
     return Math.round((sharedMaterials + sharedLabor + sharedAdditional + sharedRemoval) * 100) / 100;
   }, [
+    rates.markup,
+    rates.removal,
     additionalFeesTotal,
     comboCards,
     items,
@@ -6318,7 +6329,6 @@ function EstimatesPageInner() {
     return Math.round((Number(materialsDepositTotal) || 0) * 100) / 100;
   }, [materialsDepositTotal]);
 
-  const laborRatePerHalfDay = 650;
   const laborItem = useMemo<QuoteItem>(() => {
     const manualDaysNum = Number(laborManualDays);
     const manualCostNum = Number(laborManualCost);
@@ -6327,7 +6337,7 @@ function EstimatesPageInner() {
     const useManual = manualDaysOk || manualCostOk;
 
     const autoQty = Number(laborDays) || 0;
-    const autoUnitPrice = laborRatePerHalfDay * 2;
+    const autoUnitPrice = rates.dayRate;
     const autoLineTotal = Math.round(autoQty * autoUnitPrice * 100) / 100;
 
     const qty = useManual ? (manualDaysOk ? manualDaysNum : autoQty) : autoQty;
@@ -6343,7 +6353,7 @@ function EstimatesPageInner() {
       unitPrice,
       lineTotal
     };
-  }, [laborDays, laborManualCost, laborManualDays]);
+  }, [laborDays, laborManualCost, laborManualDays, rates.dayRate]);
 
   const gradingItem = useMemo<QuoteItem>(() => {
     const unitPrice = Number(gradingPrice) || 0;
@@ -6643,6 +6653,8 @@ function EstimatesPageInner() {
     ]);
     setActiveComboCardId(nextComboCardId);
 
+    startWithTodaysPrices();
+    setLoadedStatus("");
     setTakeoffUnitPriceOverrides({});
     setTakeoffUnitPriceOverrideDrafts({});
 
@@ -6746,6 +6758,8 @@ function EstimatesPageInner() {
     ]);
     setActiveComboCardId(nextComboCardId);
 
+    startWithTodaysPrices();
+    setLoadedStatus("");
     setTakeoffUnitPriceOverrides({});
     setTakeoffUnitPriceOverrideDrafts({});
 
@@ -7278,15 +7292,16 @@ function EstimatesPageInner() {
         mansfieldBlankGatePost
       }));
     }
-    if (d.materialUnitPrices && typeof d.materialUnitPrices === "object") {
-      const incoming = d.materialUnitPrices as Record<string, any>;
+    setLoadedStatus(String(d.status || ""));
+    {
+      const incoming = savedPrices(d);
       const patch: Record<string, number> = {};
       for (const [k, v] of Object.entries(incoming)) {
         const n = Number(v);
         if (!Number.isFinite(n)) continue;
         // Prevent older drafts from wiping newer default prices.
         // If the incoming value is 0, only apply it when the current value is also 0/empty.
-        if (n === 0 && Number(materialUnitPrices[k] ?? 0) !== 0) continue;
+        if (n === 0 && !isRate(k) && Number(materialUnitPrices[k] ?? 0) !== 0) continue;
         patch[k] = n;
       }
       draftPricesRef.current = patch;
@@ -7520,7 +7535,7 @@ function EstimatesPageInner() {
 
   const searchMaterialPrices = (query: string) =>
     searchMaterials(
-      Object.entries(materialUnitPrices).sort((a, b) => a[0].localeCompare(b[0])),
+      Object.entries(materialUnitPrices).filter(([name]) => !isRate(name)).sort((a, b) => a[0].localeCompare(b[0])),
       query,
       ([name]) => name
     );
@@ -9205,6 +9220,8 @@ function EstimatesPageInner() {
                                     </div>
                                     <div className="col-span-6">
                                       <div className="text-[11px] text-[var(--muted)] mb-1">Unit price</div>
+                                      <div className="flex items-center gap-2">
+                                        <div className="min-w-0 flex-1">
                                       <Input
                                         type="tel"
                                         inputMode="decimal"
@@ -9255,37 +9272,21 @@ function EstimatesPageInner() {
                                           });
                                         }}
                                       />
+                                        </div>
+                                        {(() => {
+                                          const c = changedPrice(m);
+                                          return c.isChanged ? (
+                                            <PrimaryButton type="button" data-no-swipe="true" className="min-h-11 shrink-0 !px-3" aria-label={`Save ${m.name} price to the Price Sheet`} disabled={Boolean(priceSheetSyncSaving)} onClick={() => void savePriceToSheet(c)}>
+                                              {priceSheetSyncSaving === c.sheetKey ? "Saving…" : "Save"}
+                                            </PrimaryButton>
+                                          ) : null;
+                                        })()}
+                                      </div>
+                                      {priceSheetSyncNote && priceSheetSyncNote.sheetKey === changedPrice(m).sheetKey ? <div role="status" className="mt-1 text-[11px] font-extrabold">{priceSheetSyncNote.text}</div> : null}
                                     </div>
                                   </div>
                                 </div>
                               ))}
-
-                              {priceSheetPendingChanges.length ? (
-                                <div className="rounded-xl border border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.10)] px-3 py-2">
-                                  <div className="text-[12px] font-extrabold">
-                                    {priceSheetPendingChanges.length} price{priceSheetPendingChanges.length === 1 ? "" : "s"} changed from the Price Sheet
-                                  </div>
-                                  <div className="mt-1 grid gap-0.5">
-                                    {priceSheetPendingChanges.map((c) => (
-                                      <div key={c.sheetKey} className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted)] min-w-0">
-                                        <span className="truncate min-w-0">{c.name || c.sheetKey}</span>
-                                        <span className="shrink-0">{money(c.was)} → {money(c.price)}</span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                  <PrimaryButton
-                                    type="button"
-                                    data-no-swipe="true"
-                                    disabled={priceSheetSyncSaving}
-                                    onClick={() => void pushPriceChangesToSheet()}
-                                    className="mt-2 w-full"
-                                  >
-                                    {priceSheetSyncSaving ? "Updating…" : "Update Price Sheet"}
-                                  </PrimaryButton>
-                                </div>
-                              ) : priceSheetSyncNote ? (
-                                <div className="text-[11px] font-bold text-[rgba(31,200,120,.95)] px-1">{priceSheetSyncNote}</div>
-                              ) : null}
 
                               <div className="border-t border-[rgba(255,255,255,.30)] px-3 pt-3">
                                 <div className="flex items-center justify-between gap-2">
@@ -9310,7 +9311,7 @@ function EstimatesPageInner() {
                           <div>
                             <div className="text-sm font-extrabold">Fence removal</div>
                             <div className="text-[11px] text-[var(--muted)]">
-                              {removalLf > 0 ? `${removalLf.toFixed(0)} LF at $5/LF` : "$5/LF. Tap the trash can on a segment to include it."}
+                              {removalLf > 0 ? `${removalLf.toFixed(0)} LF at $${rates.removal}/LF` : `$${rates.removal}/LF. Tap the trash can on a segment to include it.`}
                             </div>
                           </div>
                           <div className="text-sm font-black">{money(removalTotal)}</div>
@@ -13428,6 +13429,14 @@ function EstimatesPageInner() {
             <span className="font-black">{money(grandTotal)}</span>
           </div>
         </div>
+
+        {hasOldRates ? (
+          <div className="mt-3 rounded-xl border border-[rgba(255,214,10,.5)] bg-[rgba(255,214,10,.10)] p-3 text-[13px]">
+            <div className="font-extrabold">Priced with your old rates</div>
+            <div>{rates.markup}% on materials, {money(rates.dayRate)} a day. Today&apos;s are {todaysRates.markup}% and {money(todaysRates.dayRate)}.</div>
+            <SecondaryButton type="button" data-no-swipe="true" className="mt-2 min-h-11 w-full" onClick={startWithTodaysPrices}>Use today&apos;s prices</SecondaryButton>
+          </div>
+        ) : null}
 
         <div className="mt-3">
           <button

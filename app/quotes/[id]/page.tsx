@@ -18,6 +18,7 @@ import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
 import type { QuoteItem } from "@/lib/types";
 import { openInMaps } from "@/lib/maps";
 import { money } from "@/lib/money";
+import { ratesOf } from "@/lib/rates";
 import { computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
 
 type DraftEntry = {
@@ -363,7 +364,7 @@ export default function QuoteDetailPage() {
   const removalLf = segments
     .filter((s: any) => Boolean((s as any).removed) || Boolean((s as any).removal))
     .reduce((sum, s) => sum + (Number((s as any).length) || 0), 0);
-  const removalTotalComputed = Math.round(removalLf * 5 * 100) / 100;
+  const removalTotalComputed = Math.round(removalLf * ratesOf(draft).removal * 100) / 100;
 
   const feeNames = new Set(["Disposal", "Delivery", "Equipment Fees"]);
   const materialsSubtotal = items.filter((i) => i.section === "materials").reduce((sum, i) => sum + (Number(i.lineTotal) || 0), 0);
@@ -388,7 +389,8 @@ export default function QuoteDetailPage() {
     : computeMaterialsAndExpensesTotal(
         (Array.isArray(items) && items.length > 0
           ? items
-          : ([...takeoffMaterials, ...takeoffManualItems] as QuoteItem[])) as QuoteItem[]
+          : ([...takeoffMaterials, ...takeoffManualItems] as QuoteItem[])) as QuoteItem[],
+              ratesOf(draft).markup
       );
 
   const laborBaseTotal = items
