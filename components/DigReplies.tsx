@@ -1,5 +1,6 @@
 import { openPhotos } from "@/components/PhotoHost";
 import { digPages, type DigTicket } from "@/lib/dig";
+import { senderName } from "@/lib/digMail";
 import { dayName, dayOf } from "@/lib/timeMath";
 import React from "react";
 
@@ -28,12 +29,12 @@ export default function DigReplies({ dig, isSlide }: { dig: DigTicket; isSlide?:
       </div>
       {warned.length ? (
         <div role="alert" className="rounded-xl border-2 border-[rgb(255,120,120)] bg-[rgb(120,28,26)] p-3 text-[14px] font-extrabold text-white">
-          High priority line. {[...new Set(warned.map((r) => r.utility))].join(" and ")} sent a warning. Read it before anyone digs.
+          High priority line. {[...new Set(warned.map((r) => senderName(r.utility)))].join(" and ")} sent a warning. Read it before anyone digs.
         </div>
       ) : null}
       {dig.replies.map((r) => (
         <details key={r.id} open={r.high || isSlide} className={"rounded-xl border p-3 " + (r.high ? "border-[rgb(255,120,120)]" : "border-[rgba(255,255,255,.22)]")}>
-          <summary className="min-h-8 cursor-pointer text-[14px] font-extrabold">{r.utility || "Utility"}<span className="font-normal"> · {dayName(dayOf(r.received_at))}</span></summary>
+          <summary className="min-h-8 cursor-pointer text-[14px] font-extrabold">{senderName(r.utility) || "Utility"}<span className="font-normal"> · {dayName(dayOf(r.received_at))}</span></summary>
           <div className="mt-1 whitespace-pre-wrap break-words text-[13px]">{r.body || r.subject}</div>
           {r.pdf_names.length && !isSlide ? <button type="button" disabled={opening === r.id} onClick={() => void open(r.id)} className="mt-1 min-h-11 text-[13px] font-extrabold underline underline-offset-2">{opening === r.id ? "Opening…" : "Open the PDF"}</button> : null}
         </details>
