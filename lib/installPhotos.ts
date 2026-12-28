@@ -78,13 +78,13 @@ export async function shrink(file: Blob): Promise<Blob> {
   }
 }
 
-export async function addInstallPhoto(jobId: string, userId: string, file: Blob) {
+export async function addInstallPhoto(jobId: string, userId: string, file: Blob, note = "") {
   const small = await shrink(file);
   const path = `${jobId}/${userId}/${crypto.randomUUID()}.jpg`;
   const bucket = supabase.storage.from(BUCKET);
   const { error } = await bucket.upload(path, small, { contentType: "image/jpeg" });
   if (error) throw error;
-  const saved = await supabase.from("vf_install_photos").insert({ job_id: jobId, path });
+  const saved = await supabase.from("vf_install_photos").insert({ job_id: jobId, path, ...(note ? { note } : {}) });
   if (saved.error) {
     await bucket.remove([path]).catch(() => null);
     throw saved.error;

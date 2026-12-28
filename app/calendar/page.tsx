@@ -34,7 +34,9 @@ import {
   type DraftEntry
 } from "@/lib/schedule";
 import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
-import { NoteForm, NoteMessage, canFinish, OfficeNote, officeTargets } from "@/components/CrewNotes";
+import DigTickets, { DigSetupLink } from "@/components/DigTickets";
+import WaitingDigs, { useDigAlerts, WaitingBar } from "@/components/WaitingDigs";
+import { NoteForm, NoteMessage, canFinish, OfficeNote, officeTargets, Panel } from "@/components/CrewNotes";
 import NotePhotos from "@/components/NotePhotos";
 import CopyAddress from "@/components/CopyAddress";
 import AddJobFile from "@/components/AddJobFile";
@@ -2143,6 +2145,9 @@ export default function CalendarPage() {
       setNoteMessage(`${added ? `${many(added)} added, but ${many(files.length - added)} didn't save.` : "That didn't save."} ${why}`);
     }
   };
+  const [digJob, setDigJobOpen] = React.useState<{ id: string; name: string } | null>(null);
+  const [digsOpen, setDigsOpen] = React.useState(false);
+  const digAlerts = useDigAlerts();
   const [losingDay, setLosingDay] = React.useState("");
   const [addingFile, setAddingFile] = React.useState<{ kind: FileKind; job: { id: string; name: string } } | null>(null);
   const [orderJob, setOrderJob] = React.useState<ToDoJob | null>(null);
@@ -3047,7 +3052,8 @@ export default function CalendarPage() {
             actions={[
               { label: "To do", note: "Tasks, notes and upcoming jobs", onSelect: () => setToDoOpen(true) },
               { label: "New note", note: "To one person, the crew or everyone", onSelect: () => setNoteForm({ day: null }) },
-              { label: "All notes", note: "Look back and see who's read them", onSelect: () => router.push("/notes") }
+              { label: "All notes", note: "Look back and see who's read them", onSelect: () => router.push("/notes") },
+              { label: "Dig tickets", note: digAlerts.waiting.length ? `${digAlerts.waiting.length} need a job picked` : "From your email", onSelect: () => setDigsOpen(true) }
             ]}
           />
         </div>
@@ -3755,6 +3761,7 @@ export default function CalendarPage() {
                           photoInputRef.current?.click();
                         }
                       },
+                      ...(isEstimate ? [] : [{ label: "Dig tickets", note: digAlerts.warned.has(String(j.id)) ? "High priority line. Read it" : "Answers from your email", onSelect: () => setDigJobOpen({ id: String(j.id), name: String(j.customerName || (j as any).title || "Job") }) }]),
                       ...(["receipt", "dig", "contract"] as const)
                         .filter((kind) => !isEstimate || kind === "contract")
                         .map((kind): MenuAction => ({ label: kind === "contract" ? "Add signed contract" : kind === "dig" ? "Add dig ticket #" : "Add expense", note: kind === "receipt" ? "Receipt photo is optional" : undefined, onSelect: () => setAddingFile({ kind, job: { id: String(j.id), name: String(j.customerName || (j as any).title || "Job") } }) })),
@@ -3818,6 +3825,7 @@ export default function CalendarPage() {
                             <div className="text-[11px] text-[var(--muted)] mt-1 truncate">
                               {j.title && j.customerName ? j.title : ""}
                             </div>
+                            {digAlerts.warned.has(String(j.id)) ? <div className="mt-1 text-[12px] font-black text-[rgb(255,150,150)]">High priority line. Read the dig ticket.</div> : null}
                             {isEstimate && address.trim() ? (
                               <CopyAddress address={address.trim()} />
                             ) : (
@@ -4125,6 +4133,17 @@ export default function CalendarPage() {
         }}
       />
       {losingDay ? <LostDayForm day={losingDay} moves={movesWithout(losingDay)} onClose={() => setLosingDay("")} onSave={(why) => { addBlockOut(losingDay, losingDay, why); setLosingDay(""); }} /> : null}
+      {digJob ? (
+        <Panel label="Dig tickets" onClose={() => setDigJobOpen(null)}>
+          <div className="text-lg font-black">Dig tickets</div>
+          <div className="break-words text-sm">{digJob.name}</div>
+          <div className="mt-3 min-h-0 overflow-y-auto overscroll-contain">
+            <DigTickets key={digJob.id} jobId={digJob.id} isOffice empty={<div className="text-sm">None yet. They show up here when a utility emails you or Cam about this address.<div><DigSetupLink /></div></div>} />
+          </div>
+          <SecondaryButton className="mt-3 min-h-11" onClick={() => setDigJobOpen(null)}>Close</SecondaryButton>
+        </Panel>
+      ) : null}
+      {digsOpen ? <WaitingDigs digs={digAlerts.waiting} known={draftsPatched} onClose={() => setDigsOpen(false)} /> : null}
       {addingFile ? <AddJobFile job={addingFile.job} kind={addingFile.kind} onClose={() => setAddingFile(null)} onDone={() => setAddingFile(null)} /> : null}
       {orderJob ? (
         <MaterialOrder
@@ -5161,6 +5180,7 @@ export default function CalendarPage() {
       ) : null}
       {timeOffError ? <div role="alert" className="px-1 text-sm font-extrabold">{timeOffError}</div> : null}
 
+      <WaitingBar count={digAlerts.waiting.length} onOpen={() => setDigsOpen(true)} />
       {toDoNow.count || toDoNow.upcoming.length ? (
         <button
           type="button"

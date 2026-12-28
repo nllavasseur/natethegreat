@@ -1,0 +1,81 @@
+import type { JobPhoto } from "@/lib/jobPhotos";
+import { pdfPages } from "@/lib/pdfPages";
+import { isNotSetUp } from "@/lib/staff";
+import { supabase } from "@/lib/supabaseClient";
+
+export type DigReply = { id: string; ticket: string; utility: string; subject: string; body: string; high: boolean; pdf_names: string[]; received_at: string };
+export type DigTicket = { ticket: string; address: string; place: string; quote_id: string | null; matched_by: string | null; dismissed: boolean; note: string; created_at: string; replies: DigReply[] };
+
+export const DIG_CHANGED = "vf-dig-changed";
+const changed = () => window.dispatchEvent(new Event(DIG_CHANGED));
+
+async function withReplies(tickets: any[]): Promise<DigTicket[] | null> {
+  if (!tickets.length) return [];
+  const { data, error } = await supabase.from("vf_dig_mails").select("id,ticket,utility,subject,body,high,pdf_names,received_at").in("ticket", tickets.map((t) => t.ticket)).order("received_at");
+  if (error) return null;
+  return tickets.map((t) => ({ ...t, replies: (data as DigReply[]).filter((m) => m.ticket === t.ticket) }));
+}
+
+const COLUMNS = "ticket,address,place,quote_id,matched_by,dismissed,note,created_at";
+// Null when it couldn't be read. "off" before scripts/supabase_dig.sql.
+export async function fetchDigs(jobId: string): Promise<DigTicket[] | "off" | null> {
+  const { data, error } = await supabase.from("vf_dig_tickets").select(COLUMNS).eq("quote_id", jobId).order("created_at");
+  if (error) return isNotSetUp(error) ? "off" : null;
+  return withReplies(data);
+}
+
+// For the calendar: tickets that need a job, and the jobs with a warning.
+export async function fetchDigAlerts(): Promise<{ waiting: DigTicket[]; warned: Set<string> } | null> {
+  const [open, high] = await Promise.all([
+    supabase.from("vf_dig_tickets").select(COLUMNS).is("quote_id", null).eq("dismissed", false).order("created_at"),
+    supabase.from("vf_dig_mails").select("ticket").eq("high", true)
+  ]);
+  if (open.error || high.error) return null;
+  const waiting = await withReplies(open.data);
+  const names = [...new Set((high.data as Array<{ ticket: string }>).map((m) => m.ticket))];
+  const jobs = names.length ? await supabase.from("vf_dig_tickets").select("quote_id").in("ticket", names) : { data: [], error: null };
+  if (!waiting || jobs.error) return null;
+  return { waiting, warned: new Set((jobs.data as Array<{ quote_id: string | null }>).map((t) => t.quote_id ?? "").filter(Boolean)) };
+}
+
+async function call(name: string, args: Record<string, unknown>) {
+  const { error } = await supabase.rpc(name, args);
+  if (error) throw error;
+  changed();
+}
+export const setDigJob = (ticket: string, jobId: string | null) => call("vf_set_dig_job", { p_ticket: ticket, p_job: jobId });
+export const setDigNote = (ticket: string, note: string) => call("vf_set_dig_note", { p_ticket: ticket, p_note: note });
+
+const made = new Map<string, Promise<string[]>>();
+async function readPages(id: string) {
+  const { data, error } = await supabase.from("vf_dig_mails").select("pdfs").eq("id", id).limit(1);
+  if (error) throw error;
+  const pages: string[] = [];
+  for (const p of (data[0]?.pdfs ?? []) as Array<{ data: string }>) pages.push(...(await pdfPages(Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0)))));
+  return pages;
+}
+// One that failed is tried again.
+export function digPages(replyId: string) {
+  const pages = made.get(replyId) ?? readPages(replyId);
+  made.set(replyId, pages);
+  pages.catch(() => made.delete(replyId));
+  return pages;
+}
+
+// To swipe through after the contract: each ticket, then its PDFs.
+export async function digSlides(jobId: string): Promise<JobPhoto[]> {
+  const digs = await fetchDigs(jobId).catch(() => null);
+  if (!Array.isArray(digs)) return [];
+  const all = await Promise.all(
+    digs.map(async (dig): Promise<JobPhoto[]> => {
+      const pages = await Promise.all(
+        dig.replies.filter((r) => r.pdf_names.length).map(async (r) => {
+          const list = await Promise.race([digPages(r.id), new Promise<string[]>((resolve) => window.setTimeout(() => resolve([]), 15_000))]).catch(() => []);
+          return list.map((src) => ({ src, note: `Dig ticket ${dig.ticket}: ${r.utility}`, isFront: true }));
+        })
+      );
+      return [{ src: `dig:${dig.ticket}`, note: "", isFront: true, dig }, ...pages.flat()];
+    })
+  );
+  return all.flat();
+}

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import React from "react";
 import { createPortal } from "react-dom";
+import DigTickets from "@/components/DigTickets";
 import AddJobFile, { FILE_KINDS, fileTitle } from "@/components/AddJobFile";
 import { PaymentsCard } from "@/components/Payments";
 import PullToRefresh from "@/components/PullToRefresh";
@@ -262,6 +263,8 @@ export default function JobFilePage() {
               <Link href="/totals?view=times" className="mt-2 inline-block py-2 text-[13px] font-extrabold underline underline-offset-2">Totals and analytics for every job</Link>
             </GlassCard>
           ) : null}
+
+          <DigTickets jobId={id} isOffice frame={(list) => <GlassCard className="p-4"><div className="mb-2 text-base font-black">Dig tickets</div>{list}</GlassCard>} />
 
           <GlassCard className="p-4">
             <div className="text-base font-black">Save it all</div>

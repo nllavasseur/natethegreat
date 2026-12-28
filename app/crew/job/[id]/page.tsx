@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import React from "react";
 import ContractPhotos from "@/components/ContractPhotos";
+import DigTickets from "@/components/DigTickets";
 import { NoteForm, NoteMessage, OFFICE_TARGET } from "@/components/CrewNotes";
 import PullToRefresh from "@/components/PullToRefresh";
 import ContactButtons from "@/components/crew/ContactButtons";
@@ -210,6 +211,8 @@ export default function CrewJobPage() {
         />
       ) : null}
       {noteMessage ? <NoteMessage text={noteMessage} onClose={clearNoteMessage} /> : null}
+
+      <DigTickets jobId={jobId} isOffice={false} canAdd={canAdd} frame={(list) => <Section title="Dig tickets">{list}</Section>} />
 
       <GlassCard className="grid gap-3 p-4">
         {([["Address", job.projectAddress], ["Phone", job.phoneNumber], ["Email", job.email]] as const).map(([label, value]) =>

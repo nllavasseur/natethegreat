@@ -1,7 +1,8 @@
+import type { DigTicket } from "./dig";
 import type { InstallPhoto } from "./installPhotos";
 import { combinePreInstall } from "./preInstallPhotos";
 
-export type JobPhoto = { src: string; note: string; isStyle?: boolean; isInstall?: boolean; install?: InstallPhoto; isSigned?: boolean; isPdf?: boolean };
+export type JobPhoto = { src: string; note: string; isStyle?: boolean; isInstall?: boolean; install?: InstallPhoto; isFront?: boolean; dig?: DigTicket; isPdf?: boolean };
 
 function projectPhoto(d: any): JobPhoto[] {
   const src = String(d?.projectPhotoUrl || d?.projectPhotoDataUrl || "");

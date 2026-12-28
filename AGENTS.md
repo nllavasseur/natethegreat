@@ -29,6 +29,11 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - A script in Nate's Gmail sends Hibu's form emails to `/api/hibu-lead`. `/leads` shows if it's still connected and makes
   a new script. Nothing links to it, at Nate's request.
 
+## Dig tickets
+- Ohio 811, not Michigan's MISS DIG. A script in each person's Gmail (`/leads/dig`, one key each; Cam calls in most of them) sends
+  utilities' answers to `/api/dig-mail`. `scripts/supabase_dig.sql` matches them to a job by address, only when exactly one fits.
+- Never have the app say it's safe to dig. Show the utilities' own words.
+
 ## App restarts
 - `/restarts` lists when and why the app reloaded on that device. Nothing links to it, at Nate's request.
 
