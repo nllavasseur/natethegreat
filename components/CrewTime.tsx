@@ -12,11 +12,13 @@ import { adpFile, DEFAULT_ADP, entriesIn, exportProblems, payLines, type AdpSett
 import { readLast, recall, saveLast } from "@/lib/lastSeen";
 import { approveTime, deleteTime, fetchAdp, fetchEdits, fetchJobOptions, fetchOpenEntries, fetchPay, jobSpot, milesBetween, recordExport, saveAdp, savePay, saveInPayroll, saveTime, saveWorkTasks, saveTimeSettings, timeError, type JobOption, type Pay, type TimeEdit, type TimeExport } from "@/lib/officeTime";
 import { fetchStaff, readSavedMe, type StaffRow } from "@/lib/staff";
-import { CLOCK_CHANGED, fetchTime, fetchTimeSettings, TIME_COLUMNS } from "@/lib/timeClock";
+import { CLOCK_CHANGED, fetchTime, fetchTimeSettings, saveClock, TIME_COLUMNS, waitingPunches } from "@/lib/timeClock";
 import { byDay, clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, momentOf, msOf, placeName, shiftDay, timeOf, unpaidDrives, weekOf, workFor, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
 import { isOffOn, type TimeOff } from "@/lib/timeOff";
 
 const OWNERS = ["nathan@vasseurfencing.com", "cameron@vasseurfencing.com"];
+// Kept in the history when no reason is typed.
+const BAD_PUNCH = "Bad punch";
 const FAR_MILES = 0.5;
 // "7:00am", to fit a day on one line.
 const shortTime = (at: string) => clockTime(at).replace(/\s?([AP])M/i, (_, x) => `${x.toLowerCase()}m`);
@@ -28,8 +30,11 @@ const PICKER = { WebkitAppearance: "none", appearance: "none" } as const;
 
 type Editing = { entry: TimeEntry | null; userId: string; name: string; day: string };
 
-function EditForm({ editing, jobs, tasks, isOffice, onDone, onClose }: { editing: Editing; jobs: JobOption[]; tasks: string[]; isOffice: boolean; onDone: () => void; onClose: () => void }) {
+function EditForm({ editing, jobs, tasks, isOffice, onDone, onDeleted, onClose }: { editing: Editing; jobs: JobOption[]; tasks: string[]; isOffice: boolean; onDone: () => void; onDeleted: (e: TimeEntry) => void; onClose: () => void }) {
   const e = editing.entry;
+  const [asking, setAsking] = React.useState(false);
+  // It opens at the bottom, below what fits on a phone.
+  const askRef = React.useCallback((el: HTMLDivElement | null) => el?.scrollIntoView({ block: "nearest" }), []);
   const [place, setPlace] = React.useState(e ? (e.kind === "job" ? `job:${e.job_id}` : e.kind) : "");
   const [task, setTask] = React.useState(e?.task ?? "");
   const [inDay, setInDay] = React.useState(e ? dayOf(e.in_at) : editing.day);
@@ -91,7 +96,17 @@ function EditForm({ editing, jobs, tasks, isOffice, onDone, onClose }: { editing
           <SecondaryButton type="button" className="min-h-11" disabled={busy} onClick={onClose}>Cancel</SecondaryButton>
           <PrimaryButton type="submit" className="min-h-11" disabled={busy || !place || !reason.trim()}>{busy ? "Saving…" : "Save"}</PrimaryButton>
         </div>
-        {e ? <button type="button" disabled={busy || !reason.trim()} onClick={() => window.confirm("Delete this time?") && void run(() => deleteTime(e.id, reason))} className="min-h-11 text-[13px] font-extrabold text-[rgb(255,170,170)] underline underline-offset-2 disabled:opacity-50">Delete it instead</button> : null}
+        {e && !asking ? <button type="button" disabled={busy} onClick={() => setAsking(true)} className="min-h-11 rounded-xl border border-[rgba(255,120,120,.6)] text-[15px] font-extrabold text-[rgb(255,170,170)]">Delete this punch</button> : null}
+        {e && asking ? (
+          <div ref={askRef} role="alertdialog" aria-label="Delete this punch?" className="rounded-xl border border-[rgba(255,120,120,.6)] bg-[rgb(82,34,30)] p-3">
+            <div className="text-[15px] font-extrabold">Delete this punch?</div>
+            <div className="text-[13px]">{placeName(e)}, {dayName(dayOf(e.in_at))}, {shortTime(e.in_at)}{e.out_at ? ` – ${shortTime(e.out_at)}` : ""}. {e.out_at ? "It won't count toward pay or the job." : "It also takes them off the clock."}</div>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <SecondaryButton type="button" className="min-h-11" disabled={busy} onClick={() => setAsking(false)}>No</SecondaryButton>
+              <SecondaryButton type="button" className="min-h-11 !border-[rgb(255,140,140)]" disabled={busy} onClick={() => void run(() => deleteTime(e.id, reason.trim() || BAD_PUNCH).then(() => onDeleted(e)))}>{busy ? "Deleting…" : "Yes"}</SecondaryButton>
+            </div>
+          </div>
+        ) : null}
       </form>
     </Panel>
   );
@@ -718,6 +733,8 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
           tasks={settings.tasks}
           isOffice={isOffice(editing.userId)}
           onClose={() => setEditing(null)}
+          // Your own clock at the top shouldn't keep running.
+          onDeleted={(e) => e.user_id === meId && !e.out_at && !waitingPunches(meId) && saveClock(meId, open.filter((x) => x.id !== e.id))}
           onDone={() => {
             setEditing(null);
             void load();
