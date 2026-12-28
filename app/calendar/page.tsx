@@ -3474,7 +3474,7 @@ export default function CalendarPage() {
     },
     {
       label: "Daily note",
-      note: startOfDay(day).getTime() < today0.getTime() ? "Pick today or later" : sameDay(day, today0) ? "Notifies them right away" : "Notifies them at 7 AM that day",
+      note: startOfDay(day).getTime() < today0.getTime() ? "Pick today or later" : sameDay(day, today0) && new Date().getHours() >= 7 ? "Notifies them right away" : "Notifies them at 7 AM that day",
       disabled: startOfDay(day).getTime() < today0.getTime(),
       onSelect: () => setNoteForm({ day: toKey(day) })
     },

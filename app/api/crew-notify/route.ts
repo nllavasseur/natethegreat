@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { canSendPush, morningTokenHash, pushNote, todayInOhio, type Phone } from "@/lib/sendPush";
+import { canSendPush, morningTokenHash, pushNote, waitsForMorning, type Phone } from "@/lib/sendPush";
 
 export const maxDuration = 30;
 
@@ -19,14 +19,15 @@ export async function POST(req: Request) {
     if (typeof noteId !== "string") return fail("bad_request", 400);
     // Empty unless this person wrote the note.
     const [note, phones] = await Promise.all([
-      db.from("vf_crew_notes").select("id,day,body,posted_by_name,job_name").eq("id", noteId).maybeSingle(),
+      db.from("vf_crew_notes").select("id,day,body,posted_by_name,job_name,created_at").eq("id", noteId).maybeSingle(),
       db.rpc("vf_note_phones", { p_note: noteId })
     ]);
     if (note.error || phones.error) return fail("not_allowed", 403);
     if (!note.data) return fail("no_note", 404);
     if (!canSendPush()) return fail("not_configured", 503);
     // Goes out that morning instead, from /api/morning-notes.
-    if (note.data.day && note.data.day > todayInOhio()) {
+    // By when it was written, the same way the database decides.
+    if (note.data.day && waitsForMorning(note.data.day, note.data.created_at)) {
       const { error } = await db.rpc("vf_set_morning_sender", { p_hash: morningTokenHash() });
       return error ? fail("not_configured", 503) : NextResponse.json({ ok: true, phones: 0 });
     }

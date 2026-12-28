@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { canSendPush, morningToken, pushNote, sendToPhones, todayInOhio, type Phone } from "@/lib/sendPush";
+import { canSendPush, MORNING_TTL_SECONDS, morningToken, pushNote, sendToPhones, todayInOhio, type Phone } from "@/lib/sendPush";
 import { dueTasks, taskMessage, type AlertInputs } from "@/lib/taskAlerts";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ async function sendTaskAlerts(db: SupabaseClient) {
     const sent = await Promise.all(
       ((data ?? []) as Array<AlertInputs & { phones: Phone[] }>).map(async (office) => {
         const due = dueTasks(office, today);
-        return due.length ? (await sendToPhones(office.phones, () => taskMessage(due, today))).size : 0;
+        return due.length ? (await sendToPhones(office.phones, () => taskMessage(due, today), undefined, MORNING_TTL_SECONDS)).size : 0;
       })
     );
     return sent.reduce((n, x) => n + x, 0);
@@ -40,7 +40,7 @@ async function sendReviewReminders(db: SupabaseClient) {
             title: names.length === 1 ? `Ask ${names[0]} for a review` : `${names.length} customers to ask for a review`,
             body: names.length === 1 ? "Their fence was finished a week ago. Tap to send a thank-you." : names.join(", ").slice(0, 600),
             url: "/quotes?followup=1"
-          }))
+          }), undefined, MORNING_TTL_SECONDS)
         ).size
       )
     );
@@ -68,7 +68,7 @@ export async function GET() {
     const byNote = new Map<string, Due[]>();
     for (const row of data as Due[]) byNote.set(row.note_id, [...(byNote.get(row.note_id) ?? []), row]);
     const sent = await Promise.all(
-      [...byNote].map(([id, rows]) => pushNote({ id, daily: true, body: rows[0].body, posted_by_name: rows[0].posted_by_name, job_name: rows[0].job_name }, rows))
+      [...byNote].map(([id, rows]) => pushNote({ id, daily: true, body: rows[0].body, posted_by_name: rows[0].posted_by_name, job_name: rows[0].job_name }, rows, undefined, MORNING_TTL_SECONDS))
     );
     return NextResponse.json({ ok: true, sent: sent.reduce((n, who) => n + who.size, 0), tasks, reviews });
   } catch (e: any) {

@@ -1,6 +1,7 @@
 import { createHmac, createHash } from "crypto";
 import { sendNotification } from "web-push";
 import { PUSH_PUBLIC_KEY } from "@/lib/crewNotes";
+import { dayOf, timeOf } from "@/lib/timeMath";
 
 // Server only: uses the private notification key.
 export type Phone = { endpoint: string; user_id: string; role: string; p256dh: string; auth: string };
@@ -19,6 +20,15 @@ export const morningToken = () => createHmac("sha256", privateKey()).update("vf-
 export const morningTokenHash = () => createHash("sha256").update(morningToken()).digest("hex");
 
 export const todayInOhio = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
+
+// A daily note written before 7 that morning goes out at 7, not in the middle of the night.
+export function waitsForMorning(day: string, createdAt: string) {
+  const at = new Date(createdAt);
+  const written = `${dayOf(createdAt)} ${timeOf(createdAt)}`;
+  return Number.isFinite(at.getTime()) && written < `${day} 07:00`;
+}
+// A phone that was off gets it until evening, not that night.
+export const MORNING_TTL_SECONDS = 12 * 3600;
 
 // Returns who was reached. onGone: the app was deleted from that phone, or
 // notifications were turned off.
@@ -41,7 +51,7 @@ export async function sendToPhones(phones: Phone[], messageFor: (role: string) =
   return reached;
 }
 
-export const pushNote = (note: Note, phones: Phone[], onGone?: (endpoint: string) => PromiseLike<unknown>) =>
+export const pushNote = (note: Note, phones: Phone[], onGone?: (endpoint: string) => PromiseLike<unknown>, ttlSeconds?: number) =>
   sendToPhones(
     phones,
     (role) => ({
@@ -51,5 +61,6 @@ export const pushNote = (note: Note, phones: Phone[], onGone?: (endpoint: string
       body: `${note.job_name ? `${note.job_name}: ` : ""}${note.body || "Sent a picture"}`.slice(0, 300),
       url: role === "crew" ? "/crew" : "/calendar"
     }),
-    onGone
+    onGone,
+    ttlSeconds
   );

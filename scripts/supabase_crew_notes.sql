@@ -221,8 +221,8 @@ begin
     with due as (
       update public.vf_crew_notes n set notified_at = now()
       where n.day = here::date and n.notified_at is null and n.done_at is null
-        -- One written that same day already went out.
-        and (n.created_at at time zone 'America/New_York')::date < n.day
+        -- One written that day after 7 already went out.
+        and (n.created_at at time zone 'America/New_York') < n.day + time '07:00'
       returning n.*
     )
     select d.id, d.body, d.posted_by_name, d.job_name, p.endpoint, p.user_id, s.role, p.p256dh, p.auth
