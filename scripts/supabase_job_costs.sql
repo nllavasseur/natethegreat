@@ -167,7 +167,86 @@ begin
   ), '[]'::jsonb);
 end $$;
 
-revoke all on function public.vf_set_job_cost(text, text, numeric), public.vf_leave_out_job(text, boolean), public.vf_keep_job_wages(), public.vf_stamp_job_file(), public.vf_job_times() from public, anon, authenticated;
-grant execute on function public.vf_set_job_cost(text, text, numeric), public.vf_leave_out_job(text, boolean), public.vf_job_times() to authenticated;
+-- Every finished, sold and pending job in one list: what was charged, what it cost, its hours and its size.
+-- The overtime and drive rules match lib/jobCost.ts and lib/timeMath.ts.
+create or replace function public.vf_job_numbers()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  ws uuid := public.vf_my_workspace();
+begin
+  if not public.vf_is_office() then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  return coalesce((
+    with rules as (
+      select coalesce(max(t.week_start), 0) as week_start, coalesce(max(t.overtime_after), 40) as overtime_after, coalesce(max(t.drive_paid), 'between') as drive_paid
+      from public.vf_time_settings t where t.workspace_id = ws
+    ), shifts as (
+      select e.*, (e.in_at at time zone 'America/New_York')::date as day, extract(epoch from e.out_at - e.in_at)::numeric / 3600 as hours
+      from public.vf_time_entries e
+      where e.workspace_id = ws and e.out_at is not null
+        and not exists (select 1 from public.vf_pay_settings p where p.user_id = e.user_id and not p.in_payroll)
+    ), stops as (
+      select s.*, min(s.in_at) filter (where s.kind <> 'drive') over d as first_stop, max(s.in_at) filter (where s.kind <> 'drive') over d as last_stop
+      from shifts s window d as (partition by s.user_id, s.day)
+    ), paid_time as (
+      select s.*, sum(s.hours) over (partition by s.user_id, s.day - ((extract(dow from s.day)::int - r.week_start + 7) % 7) order by s.in_at, s.id) as so_far, r.overtime_after
+      from stops s cross join rules r
+      where not (r.drive_paid = 'between' and s.kind = 'drive' and s.first_stop is not null and (s.in_at < s.first_stop or s.in_at > s.last_stop))
+    ), costed as (
+      select t.job_id, t.task, t.user_id, t.name, t.day, t.hours,
+        case when f.role = 'crew' then least(t.hours, greatest(0, t.so_far - t.overtime_after)) else 0 end as overtime,
+        coalesce((c.wages ->> t.user_id::text)::numeric, p.hourly_cost) as wage
+      from paid_time t
+      left join public.vf_staff f on f.user_id = t.user_id
+      left join public.vf_pay_settings p on p.user_id = t.user_id
+      left join public.vf_job_costs c on c.workspace_id = ws and c.quote_id = t.job_id
+      where t.job_id is not null
+    ), worked as (
+      select w.job_id, sum(w.hours) as hours, sum((w.hours + w.overtime * 0.5) * w.wage) as wages, max(w.day) as last_day,
+        count(distinct w.user_id) as people, count(distinct w.user_id) filter (where w.wage is null) as no_wage
+      from costed w group by w.job_id
+    ), parts as (
+      select x.job_id, jsonb_object_agg(x.part, x.hours) as parts
+      from (select w.job_id, coalesce(w.task, '') as part, sum(w.hours) as hours from costed w group by 1, 2) x group by x.job_id
+    ), receipts as (
+      select x.quote_id, jsonb_object_agg(x.cost_kind, x.amount) as receipts
+      from (select f.quote_id, f.cost_kind, sum(f.amount) as amount from public.vf_job_files f where f.workspace_id = ws and f.cost_kind is not null and f.amount is not null group by 1, 2) x group by x.quote_id
+    )
+    select jsonb_agg(jsonb_build_object(
+      'id', q.id,
+      'name', coalesce(nullif(trim(q.customer_name), ''), nullif(trim(q.title), ''), q.project_address, 'Job'),
+      'address', coalesce(q.project_address, ''),
+      'status', q.status,
+      -- The last day worked for a finished one, or when it's set to start. Blank without a date.
+      'day', coalesce(case when q.status = 'complete' then w.last_day::text end, case when q.status <> 'pending' then coalesce(j.start_date::text, nullif(left(q.data ->> 'startDate', 10), ''), nullif(left(q.data ->> 'installDate', 10), '')) end,
+        case when q.status = 'complete' then (q.updated_at at time zone 'America/New_York')::date::text end, ''),
+      'left_out', coalesce(c.left_out, false),
+      'hours', coalesce(w.hours, 0), 'wages', coalesce(w.wages, 0), 'people', coalesce(w.people, 0), 'no_wage', coalesce(w.no_wage, 0),
+      'parts', coalesce(t.parts, '{}'), 'paid', coalesce(c.paid, '{}'), 'receipts', coalesce(r.receipts, '{}'),
+      'job', jsonb_build_object(
+        'totals', q.totals,
+        'tenPercentDiscountEnabled', q.data -> 'tenPercentDiscountEnabled',
+        'materialUnitPrices', jsonb_build_object('Materials & expenses markup %', q.data -> 'materialUnitPrices' -> 'Materials & expenses markup %'),
+        'selectedStyle', jsonb_build_object('name', q.selected_style -> 'name'),
+        'comboCards', (select jsonb_agg(jsonb_build_object('selectedStyle', jsonb_build_object('name', k -> 'selectedStyle' -> 'name'))) from jsonb_array_elements(public.vf_list(q.data -> 'comboCards')) k),
+        'segments', (select jsonb_agg(jsonb_build_object('length', g -> 'length', 'removal', g -> 'removal', 'removed', g -> 'removed', 'gate', g -> 'gate', 'gateType', g -> 'gateType')) from jsonb_array_elements(public.vf_list(q.data -> 'segments')) g),
+        'items', (select jsonb_agg(jsonb_build_object('section', 'materials', 'name', i -> 'name', 'qty', i -> 'qty', 'lineTotal', i -> 'lineTotal')) from jsonb_array_elements(public.vf_list(q.data -> 'items')) i
+          where i ->> 'section' = 'materials' and jsonb_array_length(public.vf_list(q.data -> 'takeoffMaterials')) = 0),
+        'takeoffMaterials', (select jsonb_agg(jsonb_build_object('section', i -> 'section', 'name', i -> 'name', 'qty', i -> 'qty', 'lineTotal', i -> 'lineTotal')) from jsonb_array_elements(public.vf_list(q.data -> 'takeoffMaterials')) i),
+        'takeoffManualItems', (select jsonb_agg(jsonb_build_object('section', i -> 'section', 'name', i -> 'name', 'qty', i -> 'qty', 'lineTotal', i -> 'lineTotal')) from jsonb_array_elements(public.vf_list(q.data -> 'takeoffManualItems')) i))
+    ))
+    from public.vf_quotes q
+    left join public.vf_jobs j on j.workspace_id = q.workspace_id and j.quote_id = q.id
+    left join worked w on w.job_id = q.id
+    left join parts t on t.job_id = q.id
+    left join receipts r on r.quote_id = q.id
+    left join public.vf_job_costs c on c.workspace_id = ws and c.quote_id = q.id
+    where q.workspace_id = ws and q.status in ('complete', 'sold', 'pending') and not starts_with(q.id, 'vf_')
+  ), '[]'::jsonb);
+end $$;
+
+revoke all on function public.vf_set_job_cost(text, text, numeric), public.vf_leave_out_job(text, boolean), public.vf_keep_job_wages(), public.vf_stamp_job_file(), public.vf_job_times(), public.vf_job_numbers() from public, anon, authenticated;
+grant execute on function public.vf_set_job_cost(text, text, numeric), public.vf_leave_out_job(text, boolean), public.vf_job_times(), public.vf_job_numbers() to authenticated;
 
 commit;

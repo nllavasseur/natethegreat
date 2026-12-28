@@ -18,8 +18,8 @@ import { clockTime, dayName, dayOf, duration, msOf } from "@/lib/timeMath";
 
 const LINE = "border-t border-[rgba(255,255,255,.2)]";
 
-function CostRow({ c, receipts, onSave }: { c: ReturnType<typeof jobMoney>["costs"][number]; receipts: number; onSave: (amount: number | null) => Promise<string> }) {
-  const shown = c.isPaid ? String(c.cost) : "";
+function CostRow({ c, saved, store, onSave }: { saved: number | null; store: number; c: ReturnType<typeof jobMoney>["costs"][number]; onSave: (amount: number | null) => Promise<string> }) {
+  const shown = c.from === "typed" ? String(c.cost) : "";
   const [typed, setTyped] = React.useState(shown);
   const [state, setState] = React.useState("");
   const amount = typed.trim() ? Number(typed) : null;
@@ -33,15 +33,20 @@ function CostRow({ c, receipts, onSave }: { c: ReturnType<typeof jobMoney>["cost
       <div className="flex items-center gap-2">
         <label htmlFor={`cost-${c.kind}`} className="min-w-0 flex-1">
           <span className="block text-sm font-extrabold">{c.label}</span>
-          <span className="block text-[12px] text-[var(--muted)]">{c.isPaid ? "What you paid" : c.quoted ? `${money(c.quoted)} from the quote` : "None on the quote"}</span>
+          <span className="block text-[12px] text-[var(--muted)]">{{ typed: "What you paid", store: "Store price from the quote, for now", receipts: "From your receipts", none: "Nothing yet" }[c.from]}</span>
         </label>
         <div className="flex h-10 w-[112px] shrink-0 items-center rounded-lg border border-[rgba(255,255,255,.2)] bg-[rgba(0,0,0,.2)] px-2">
           <span className="text-sm text-[var(--muted)]">$</span>
-          <input id={`cost-${c.kind}`} type="number" inputMode="decimal" min={0} step="any" value={typed} placeholder={c.quoted.toFixed(2)} onChange={(e) => setTyped(e.target.value)} className="min-w-0 flex-1 px-1 text-right text-[16px] font-bold outline-none" style={{ WebkitAppearance: "none", appearance: "none", background: "transparent", border: 0, boxShadow: "none" }} />
+          <input id={`cost-${c.kind}`} type="number" inputMode="decimal" min={0} step="any" value={typed} placeholder={c.cost.toFixed(2)} onChange={(e) => setTyped(e.target.value)} className="min-w-0 flex-1 px-1 text-right text-[16px] font-bold outline-none" style={{ WebkitAppearance: "none", appearance: "none", background: "transparent", border: 0, boxShadow: "none" }} />
         </div>
         {typed !== shown ? <PrimaryButton className="min-h-10 shrink-0 !px-3" aria-label={`Save ${c.label}`} disabled={!isValid || state === "saving"} onClick={() => void save(amount)}>{state === "saving" ? "Saving…" : "Save"}</PrimaryButton> : null}
       </div>
-      {receipts && receipts !== c.cost ? <button type="button" disabled={state === "saving"} onClick={() => void save(receipts)} className="min-h-10 text-[13px] font-extrabold underline underline-offset-2">Receipts add up to {money(receipts)}. Use that</button> : null}
+      {saved == null ? null : (
+        <div className={"mt-1 text-[13px] font-extrabold " + (saved < 0 ? "text-[rgb(255,214,10)]" : "text-[rgb(150,240,190)]")}>
+          {saved < 0 ? `${money(-saved)} over` : `You saved ${money(saved)} off`} the {money(store)} store price{store > 0 ? ` (${Math.abs((saved / store) * 100).toFixed(1)}%)` : ""}
+        </div>
+      )}
+      {c.receipt && c.receipt !== c.cost ? <button type="button" disabled={state === "saving"} onClick={() => void save(c.receipt)} className="min-h-10 text-[13px] font-extrabold underline underline-offset-2">Receipts add up to {money(c.receipt)}. Use that</button> : null}
       {state && state !== "saving" ? <div role="alert" className="text-[12px] font-extrabold text-[rgb(255,170,170)]">{state}</div> : null}
     </div>
   );
@@ -78,10 +83,12 @@ export default function JobFilePage() {
   const name = String(draft?.customerName || draft?.title || draft?.projectAddress || "Job").trim();
   const fileList = Array.isArray(files) ? files : [];
   const isReady = Boolean(draft && time && files && photos);
-  const m = draft && time ? jobMoney({ draft, paid: costs?.paid ?? {}, rows: time.rows }) : null;
+  const receipts: Partial<Record<CostKind, number>> = {};
+  for (const f of fileList) if (f.cost_kind && f.amount != null) receipts[f.cost_kind] = (receipts[f.cost_kind] ?? 0) + f.amount;
+  const noWage = (time?.rows ?? []).filter((r) => r.cost == null).map((r) => r.name);
+  const m = draft && time ? jobMoney({ draft, paid: costs?.paid ?? {}, receipts, wages: time.rows.reduce((n, r) => n + (r.cost ?? 0), 0), hours: time.rows.reduce((n, r) => n + r.hours, 0), noWage: noWage.length > 0 }) : null;
   const size = jobSize(draft);
   const days = [...new Set((time?.entries ?? []).map((e) => dayOf(e.in_at)))];
-  const receiptsFor = (kind: CostKind) => Math.round(fileList.filter((f) => f.cost_kind === kind).reduce((n, f) => n + (f.amount ?? 0), 0) * 100) / 100;
   const isDone = draft?.status === "complete";
 
   const make = async () => {
@@ -146,14 +153,15 @@ export default function JobFilePage() {
           {m && time ? (
             <GlassCard className="p-4">
               <div className="text-base font-black">Money{isDone ? "" : " so far"}</div>
+              <div className="mt-1 text-[13px] font-extrabold">What you charged</div>
               <div className="mt-2 grid gap-1 text-sm">
-                {m.charged.filter(([, v]) => v).map(([l, v]) => <div key={l} className="flex justify-between gap-3"><span>{l}</span><span className="tabular-nums">{money(v)}</span></div>)}
+                {m.charged.filter(([, v]) => v).map(([l, v]) => <div key={l} className="flex justify-between gap-3"><span>{l}</span><span className="shrink-0 tabular-nums">{v < 0 ? `-${money(-v)}` : money(v)}</span></div>)}
                 <div className={"flex justify-between gap-3 pt-2 text-base font-black " + LINE}><span>Customer price</span><span className="tabular-nums">{money(m.price)}</span></div>
               </div>
               <div className="mt-4 text-[13px] font-extrabold">What it cost you</div>
-              {files === "off" || !costs ? null : <div className="text-[12px] text-[var(--muted)]">These start from the quote before your markup, with tax on materials. Type in what you really paid.</div>}
+              {files === "off" || !costs ? null : <div className="text-[12px] text-[var(--muted)]">Your markup isn&apos;t in here. Type in what you really paid for materials, after your discount. The rest is $0 until you add a cost or a receipt.</div>}
               <div className="mt-2">
-                {m.costs.map((c) => <CostRow key={`${c.kind} ${c.isPaid} ${c.cost}`} c={c} receipts={receiptsFor(c.kind)} onSave={(v) => saveJobCost(id, c.kind, v).then(async () => (await load(), ""), fileError)} />)}
+                {m.costs.map((c) => <CostRow key={`${c.kind} ${c.from} ${c.cost}`} c={c} store={m.store} saved={c.kind === "materials" ? m.saved : null} onSave={(v) => saveJobCost(id, c.kind, v).then(async () => (await load(), ""), fileError)} />)}
                 <div className={"flex justify-between gap-3 py-3 text-sm " + LINE}>
                   <div className="min-w-0"><span className="font-extrabold">Wages</span><span className="block text-[12px] text-[var(--muted)]">{m.hours ? `${howLong(m.hours)} on the clock` : "No one clocked in to this job"}</span></div>
                   <div className="font-extrabold tabular-nums">{money(m.wages)}</div>
@@ -164,7 +172,8 @@ export default function JobFilePage() {
                 <span className={"tabular-nums " + (m.profit < 0 ? "text-[rgb(255,140,140)]" : "text-[rgb(150,240,190)]")}>{money(m.profit)}</span>
               </div>
               <div className="flex justify-between gap-3 text-[13px]"><span>{m.margin.toFixed(1)}% of the price</span><span>{m.hours ? `${money(m.profit / m.hours)} for each man-hour` : ""}</span></div>
-              {!m.hours || m.noWage.length ? <div className="mt-2 text-[13px] font-extrabold text-[rgb(255,214,10)]">{!m.hours ? "This is too high: no labor is counted yet." : `This is too high: ${m.noWage.join(" and ")} ${m.noWage.length === 1 ? "has" : "have"} no hourly wage in Payroll setup.`}</div> : null}
+              {!m.hours || noWage.length ? <div className="mt-2 text-[13px] font-extrabold text-[rgb(255,214,10)]">{!m.hours ? "This is too high: no labor is counted yet." : `This is too high: ${noWage.join(" and ")} ${noWage.length === 1 ? "has" : "have"} no hourly wage in Payroll setup.`}</div> : null}
+              {m.costs[0].from === "store" ? <div className="mt-2 text-[13px] font-extrabold text-[rgb(255,214,10)]">Materials are at store price until you type in what you paid.</div> : null}
               <div className="mt-2 text-[12px] text-[var(--muted)]">Before payroll taxes, insurance, gas and other overhead.</div>
             </GlassCard>
           ) : null}
@@ -217,7 +226,7 @@ export default function JobFilePage() {
                   ) : null}
                 </>
               ) : <div className="mt-1 text-sm">No one has clocked in to this job.</div>}
-              <Link href="/job-times" className="mt-2 inline-block py-2 text-[13px] font-extrabold underline underline-offset-2">Averages for every style</Link>
+              <Link href="/totals?view=times" className="mt-2 inline-block py-2 text-[13px] font-extrabold underline underline-offset-2">Averages and totals for every job</Link>
             </GlassCard>
           ) : null}
 

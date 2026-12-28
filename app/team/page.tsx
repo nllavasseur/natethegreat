@@ -48,7 +48,7 @@ export default function CrewPage() {
         setTasksOpen(true);
       }
     },
-    { label: "Job times", note: "How long each part takes, by style", onSelect: () => router.push("/job-times") },
+    { label: "Totals and job times", note: "Profit and hours for finished jobs", onSelect: () => router.push("/totals") },
     { label: "Employees", note: "Add someone or shut off their access", onSelect: () => setSection("people") },
     { label: "See what they see", note: "The crew app, without prices", divider: true, onSelect: () => router.push("/crew") }
   ];

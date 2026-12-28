@@ -16,6 +16,7 @@ function reportLines({ name, draft, time, money: m, files }: BundleJob): PdfLine
   const size = jobSize(draft);
   const row = (left: string, right: string, x: Partial<PdfLine> = {}): PdfLine => ({ left, right, ...x });
   const head = (left: string): PdfLine => ({ left, bold: true, size: 13, gap: 16 });
+  const noWage = time.rows.filter((r) => r.cost == null).map((r) => r.name);
   const tickets = files.filter((f) => f.kind === "dig" && f.label);
   return [
     { left: name, bold: true, size: 20 },
@@ -25,8 +26,9 @@ function reportLines({ name, draft, time, money: m, files }: BundleJob): PdfLine
     head("Money"),
     ...m.charged.filter(([, v]) => v).map(([l, v]) => row(l, money(v))),
     row("Customer price", money(m.price), { bold: true, rule: true, gap: 4 }),
-    ...m.costs.filter((c) => c.cost).map((c) => row(`${c.label}${c.isPaid ? "" : " (from the quote)"}`, `-${money(c.cost)}`, { gap: c === m.costs[0] ? 6 : 0 })),
-    row(`Wages, ${hours(m.hours)} hours${m.noWage.length ? ` (not counting ${m.noWage.join(", ")})` : ""}`, `-${money(m.wages)}`),
+    ...m.costs.filter((c) => c.cost).map((c) => row(`${c.label}${c.from === "store" ? " (store price)" : ""}`, `-${money(c.cost)}`, { gap: c === m.costs[0] ? 6 : 0 })),
+    ...(m.saved == null ? [] : [row(m.saved < 0 ? "Materials over store price" : "Saved off store price", money(Math.abs(m.saved)), { size: 8 })]),
+    row(`Wages, ${hours(m.hours)} hours${noWage.length ? ` (not counting ${noWage.join(", ")})` : ""}`, `-${money(m.wages)}`),
     row("Left over", `${money(m.profit)} (${m.margin.toFixed(1)}%)`, { bold: true, size: 12, rule: true, gap: 4 }),
     { left: "Before payroll taxes, insurance, gas and other overhead.", size: 8 },
     head("Time by part of the job"),

@@ -1,4 +1,5 @@
 import type { JobHours } from "@/lib/jobCost";
+import { ratesOf } from "@/lib/rates";
 
 const TAX = 1.08;
 export const COSTS = { materials: "Materials", delivery: "Delivery", disposal: "Disposal", equipment: "Equipment", other: "Other" } as const;
@@ -38,28 +39,48 @@ export function perFor(task: string): Per | null {
   return { size: (s) => s.feet / 100, label: "per 100 ft" };
 }
 
-export function jobMoney({ draft, paid, rows }: { draft: any; paid: Partial<Record<CostKind, number>>; rows: JobHours[] }) {
+type Amounts = Partial<Record<CostKind, number>>;
+// charged: what the customer paid for, with the markup on its own line. costs: only
+// real ones. Materials stand at store price until what was paid is typed in; anything
+// else is nothing until there's an amount or a receipt.
+export function jobMoney({ draft, paid, receipts, wages, hours, noWage }: { draft: any; paid: Amounts; receipts: Amounts; wages: number; hours: number; noWage: boolean }) {
   const t = draft?.totals ?? {};
+  const isMaterial = (i: any) => i.section === "materials";
+  const takeoff = list(draft?.takeoffMaterials).filter(isMaterial);
+  let store = 0;
+  const fees: Record<string, number> = { delivery: 0, disposal: 0, equipment: 0 };
+  for (const i of [...(takeoff.length ? takeoff : list(draft?.items).filter(isMaterial)), ...list(draft?.takeoffManualItems).filter(isMaterial)]) {
+    const fee = FEE_KIND[String(i.name || "").trim().toLowerCase()];
+    if (fee) fees[fee] += Number(i.lineTotal) || 0;
+    else store += Number(i.lineTotal) || 0;
+  }
+  const storeTaxed = round2(store * TAX);
+  const materialsSold = Number(t.materialsSubtotal) || 0;
+  // The rest of what was charged, so the lines always add up to the price.
+  const discount = Number(t.discount) || (draft?.tenPercentDiscountEnabled ? round2(materialsSold / 9) : 0);
+  const markup = round2(materialsSold + discount - storeTaxed - fees.delivery - fees.disposal - fees.equipment);
   const charged = [
-    ["Materials & expenses", Number(t.materialsSubtotal) || 0],
+    ["Materials at store price, with tax", storeTaxed],
+    ["Delivery", round2(fees.delivery)],
+    ["Disposal", round2(fees.disposal)],
+    ["Equipment", round2(fees.equipment)],
+    [`Your markup (${ratesOf(draft).markup}%)`, markup],
+    ["10% discount", -discount],
     ["Labor", Number(t.laborSubtotal) || 0],
     ["Additional fees", Number(t.additionalSubtotal) || 0],
     ["Fence removal", Number(t.removalTotal) || 0]
   ] as Array<[string, number]>;
   const price = Number(t.total) || round2(charged.reduce((n, [, v]) => n + v, 0));
-  const quoted: Record<CostKind, number> = { materials: 0, delivery: 0, disposal: 0, equipment: 0, other: 0 };
-  const isMaterial = (i: any) => i.section === "materials";
-  const takeoff = list(draft?.takeoffMaterials).filter(isMaterial);
-  for (const i of [...(takeoff.length ? takeoff : list(draft?.items).filter(isMaterial)), ...list(draft?.takeoffManualItems).filter(isMaterial)]) {
-    const fee = FEE_KIND[String(i.name || "").trim().toLowerCase()];
-    quoted[fee ?? "materials"] += (Number(i.lineTotal) || 0) * (fee ? 1 : TAX);
-  }
-  const costs = (Object.keys(COSTS) as CostKind[]).map((kind) => ({ kind, label: COSTS[kind], quoted: round2(quoted[kind]), cost: round2(paid[kind] ?? quoted[kind]), isPaid: paid[kind] != null }));
-  const wages = round2(rows.reduce((n, r) => n + (r.cost ?? 0), 0));
-  const hours = rows.reduce((n, r) => n + r.hours, 0);
+  const costs = (Object.keys(COSTS) as CostKind[]).map((kind) => {
+    const typed = paid[kind];
+    const receipt = round2(Number(receipts[kind]) || 0);
+    // One materials receipt is rarely all of them, so those wait to be used on purpose.
+    const cost = typed ?? (kind === "materials" ? storeTaxed : receipt);
+    return { kind, label: COSTS[kind], cost: round2(Number(cost)), receipt, from: typed != null ? ("typed" as const) : kind === "materials" ? ("store" as const) : receipt ? ("receipts" as const) : ("none" as const) };
+  });
   const spent = round2(costs.reduce((n, c) => n + c.cost, 0) + wages);
   const profit = round2(price - spent);
-  return { charged, price, costs, wages, hours, spent, profit, margin: price > 0 ? (profit / price) * 100 : 0, noWage: rows.filter((r) => r.cost == null).map((r) => r.name) };
+  return { charged, price, markup, store: storeTaxed, saved: paid.materials == null ? null : round2(storeTaxed - Number(paid.materials)), costs, wages: round2(wages), hours, spent, profit, margin: price > 0 ? (profit / price) * 100 : 0, isReal: paid.materials != null && hours > 0 && !noWage };
 }
 
 export function partHours(rows: JobHours[]) {
@@ -69,9 +90,33 @@ export function partHours(rows: JobHours[]) {
   return [...parts].sort(([a, x], [b, y]) => Number(!a) - Number(!b) || y - x);
 }
 
-export type JobTimes = { id: string; name: string; last_day: string; left_out: boolean; people: number; parts: Record<string, number>; job: any };
+// A job, as the database adds it up. day is blank when there isn't a date yet.
+export type JobNumbers = { id: string; status: "complete" | "sold" | "pending"; name: string; address: string; day: string; left_out: boolean; hours: number; wages: number; people: number; no_wage: number; parts: Record<string, number>; paid: Amounts; receipts: Amounts; job: any };
+export const moneyOf = (j: JobNumbers) => jobMoney({ draft: j.job, paid: j.paid, receipts: j.receipts, wages: Number(j.wages), hours: Number(j.hours), noWage: j.no_wage > 0 });
+
+export function addUp(jobs: JobNumbers[]) {
+  const sum = { jobs: jobs.length, feet: 0, price: 0, materials: 0, other: 0, wages: 0, hours: 0, profit: 0, beforeLabor: 0, laborCharged: 0, markup: 0, saved: 0, noHours: 0, storePrice: 0 };
+  for (const j of jobs) {
+    const m = moneyOf(j);
+    sum.feet += jobSize(j.job).feet;
+    sum.price += m.price;
+    sum.materials += m.costs[0].cost;
+    sum.other += m.costs.slice(1).reduce((n, c) => n + c.cost, 0);
+    sum.wages += m.wages;
+    sum.hours += m.hours;
+    sum.profit += m.profit;
+    sum.beforeLabor += m.profit + m.wages;
+    sum.laborCharged += Number(j.job?.totals?.laborSubtotal) || 0;
+    sum.markup += m.markup;
+    sum.saved += m.saved ?? 0;
+    if (!m.hours || j.no_wage) sum.noHours++;
+    if (m.costs[0].from === "store") sum.storePrice++;
+  }
+  return { ...sum, margin: sum.price > 0 ? (sum.profit / sum.price) * 100 : 0 };
+}
+
 export type PartAverage = { task: string; jobs: number; perJob: number; rate: number | null; rateLabel: string; rateJobs: number };
-export function averages(jobs: JobTimes[]): PartAverage[] {
+export function averages(jobs: JobNumbers[]): PartAverage[] {
   const tasks = [...new Set(jobs.flatMap((j) => Object.keys(j.parts)))].filter(Boolean);
   return tasks
     .map((task) => {

@@ -1,5 +1,5 @@
 import { photoLinks, shrink } from "@/lib/installPhotos";
-import type { CostKind, JobTimes } from "@/lib/jobReport";
+import type { CostKind, JobNumbers } from "@/lib/jobReport";
 import { isNotSetUp } from "@/lib/staff";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -52,7 +52,7 @@ async function call(name: string, args: Record<string, unknown>) {
 }
 export const saveJobCost = (jobId: string, kind: CostKind, amount: number | null) => call("vf_set_job_cost", { p_job: jobId, p_kind: kind, p_amount: amount });
 export const leaveOutJob = (jobId: string, isOut: boolean) => call("vf_leave_out_job", { p_job: jobId, p_out: isOut });
-export const fetchJobTimes = async () => (await call("vf_job_times", {})) as JobTimes[];
+export const fetchJobNumbers = async () => (await call("vf_job_numbers", {})) as JobNumbers[];
 
 export function fileError(e: any) {
   const raw = `${e?.code ?? ""} ${e?.message ?? ""}`;
