@@ -309,7 +309,7 @@ export default function TotalsPage() {
       {error ? <div role="alert" className="text-sm font-extrabold">{error}</div> : null}
 
       {!jobs && !error && view === "monthly" ? <Placeholder /> : null}
-      {jobs && view === "monthly" ? <MonthlyMoney jobs={all} weekly={weekly} year={year} since={firstDay} today={today} refreshKey={loads} /> : null}
+      {jobs && view === "monthly" ? <MonthlyMoney jobs={all} weekly={weekly} year={year} since={firstDay} today={today} refreshKey={loads} onChanged={() => void load()} /> : null}
       {(jobs || !error) && view !== "monthly" ? (
         <>
           <GlassCard className="grid grid-cols-[minmax(0,1fr)] gap-2 p-3">
