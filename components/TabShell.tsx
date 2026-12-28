@@ -34,10 +34,10 @@ function DaysOffBadge() {
   return <TabBadge count={(list ?? []).filter((t) => t.status === "pending").length} label="day-off request" />;
 }
 
-// The crew app has its own header, tabs and sign-in.
+// The crew app has its own header, tabs and sign-in. Customers open invoices without one.
 export default function TabShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  return pathname === "/crew" || pathname?.startsWith("/crew/") ? <>{children}</> : <OfficeShell>{children}</OfficeShell>;
+  return pathname === "/crew" || pathname?.startsWith("/crew/") || pathname?.startsWith("/invoice/") ? <>{children}</> : <OfficeShell>{children}</OfficeShell>;
 }
 
 function OfficeShell({ children }: { children: React.ReactNode }) {

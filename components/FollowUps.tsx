@@ -4,12 +4,14 @@ import Link from "next/link";
 import React from "react";
 import { Panel } from "@/components/CrewNotes";
 import { SwipeAway } from "@/components/NoteTrash";
+import { AddPayment, InvoiceButtons } from "@/components/Payments";
 import { SecondaryButton } from "@/components/ui";
 import { followUpText, FOR_GOOD_DAYS, GIVE_UP_DAYS, QUIET_DAYS, type useFollowUps, type Waiting } from "@/lib/followUps";
 import { money } from "@/lib/money";
 import { readSavedMe } from "@/lib/staff";
 
 const GROUPS = [
+  { title: "Collect payment", note: "Finished, and they still owe you", has: (q: Waiting) => q.why === "pay" },
   { title: "Waiting on an answer", note: `Pending, with no changes in ${QUIET_DAYS} days`, has: (q: Waiting) => q.why === "answer" },
   { title: "Estimates to schedule or finish", note: "No appointment coming up", has: (q: Waiting) => q.why === "book" || q.why === "quote" },
   { title: "Thank them and ask for a review", note: `Jobs finished ${QUIET_DAYS} days ago or more`, has: (q: Waiting) => q.why === "review" }
@@ -70,7 +72,8 @@ function HiddenRow({ name, note, busy, onPutBack, onRemove }: { name: string; no
 }
 
 export default function FollowUps({ list, onClose }: { list: ReturnType<typeof useFollowUps>; onClose: () => void }) {
-  const { waiting, hidden, done, canSave, state, save } = list;
+  const { waiting, hidden, done, canSave, state, save, reload } = list;
+  const [paying, setPaying] = React.useState<{ id: string; name: string } | null>(null);
   const [busy, setBusy] = React.useState("");
   const [error, setError] = React.useState("");
   // Whoever was just called or texted, to ask how it went.
@@ -92,38 +95,46 @@ export default function FollowUps({ list, onClose }: { list: ReturnType<typeof u
     const number = q.phoneNumber.replace(/[^0-9+]/g, "");
     const name = q.customerName || q.phoneNumber;
     const body = (
-      <div key={q.id} data-follow-up={q.id} className="rounded-xl border border-[rgba(255,255,255,.18)] bg-[rgba(255,255,255,.06)] p-3">
-        <Link href={q.why === "answer" || q.why === "review" ? `/estimates/contract?draft=${encodeURIComponent(q.id)}` : `/estimates?draft=${encodeURIComponent(q.id)}`} className="block">
+      <div key={q.key} data-follow-up={q.key} className="rounded-xl border border-[rgba(255,255,255,.18)] bg-[rgba(255,255,255,.06)] p-3">
+        <Link href={q.why === "pay" ? `/jobs/${encodeURIComponent(q.id)}` : q.why === "answer" || q.why === "review" ? `/estimates/contract?draft=${encodeURIComponent(q.id)}` : `/estimates?draft=${encodeURIComponent(q.id)}`} className="block">
           <span className="flex items-baseline justify-between gap-3">
             <span className="min-w-0 break-words text-[15px] font-extrabold underline underline-offset-2">{name}</span>
             <span className="shrink-0 text-sm font-extrabold">{q.total ? money(q.total) : ""}</span>
           </span>
           <span className="mt-0.5 block break-words text-[13px]">
-            {q.why === "review" ? `Finished about ${ago(q.days)}` : q.why === "quote" ? `Appointment was ${day(q.scheduledAt)}, still an estimate` : q.why === "book" ? `Not scheduled. Last changed ${ago(q.days)}` : `Last changed ${ago(q.days)}`}
+            {q.why === "pay" ? `Owes ${money(q.total)}. Finished about ${ago(q.days)}` : q.why === "review" ? `Finished about ${ago(q.days)}` : q.why === "quote" ? `Appointment was ${day(q.scheduledAt)}, still an estimate` : q.why === "book" ? `Not scheduled. Last changed ${ago(q.days)}` : `Last changed ${ago(q.days)}`}
           </span>
           {q.projectAddress ? <span className="block break-words text-[12px] text-[var(--muted)]">{q.projectAddress}</span> : null}
         </Link>
-        {number ? (
+        {q.balance ? (
+          <div className="mt-2">
+            <InvoiceButtons balance={q.balance} onSent={() => setReached(q.key)} />
+            <div className="mt-1 grid grid-cols-2 gap-2">
+              {number ? <a href={`tel:${number}`} onClick={() => setReached(q.key)} className={BUTTON + "border-[rgba(255,255,255,.2)] bg-[rgba(255,255,255,.1)]"}>Call</a> : <span />}
+              <button type="button" onClick={() => setPaying({ id: q.id, name })} className={BUTTON + "border-[rgba(255,214,10,.6)] bg-[rgba(255,214,10,.16)]"}>They paid</button>
+            </div>
+          </div>
+        ) : number ? (
           <div className="mt-2 grid grid-cols-2 gap-2">
-            <a href={`tel:${number}`} onClick={() => setReached(q.id)} className={BUTTON + "border-[rgba(255,255,255,.2)] bg-[rgba(255,255,255,.1)]"}>Call</a>
-            <a href={`sms:${number}?&body=${encodeURIComponent(followUpText(q, readSavedMe()?.name ?? ""))}`} onClick={() => setReached(q.id)} className={BUTTON + "border-[rgba(31,200,120,.5)] bg-[rgb(31,77,58)]"}>Text</a>
+            <a href={`tel:${number}`} onClick={() => setReached(q.key)} className={BUTTON + "border-[rgba(255,255,255,.2)] bg-[rgba(255,255,255,.1)]"}>Call</a>
+            <a href={`sms:${number}?&body=${encodeURIComponent(followUpText(q, readSavedMe()?.name ?? ""))}`} onClick={() => setReached(q.key)} className={BUTTON + "border-[rgba(31,200,120,.5)] bg-[rgb(31,77,58)]"}>Text</a>
           </div>
         ) : <div className="mt-2 text-[13px] font-extrabold text-[rgb(255,214,10)]">No phone number</div>}
         {canSave ? (
-          <div className={"mt-2 flex items-center justify-between gap-3 text-[13px] font-extrabold " + (reached === q.id ? "rounded-xl bg-[rgba(255,214,10,.16)] px-3" : "")}>
-            <button type="button" disabled={busy === q.key} onClick={() => void mark(q.key, QUIET_DAYS)} className={LINK}>{busy === q.key ? "Saving…" : reached === q.id && q.why !== "review" ? `Reached out? Hide ${QUIET_DAYS} days` : `Hide for ${QUIET_DAYS} days`}</button>
-            <button type="button" disabled={busy === q.key} onClick={() => void mark(q.key, null)} className={LINK}>{q.why === "review" ? (reached === q.id ? "Sent it? Done" : "Done") : "Stop reminding"}</button>
+          <div className={"mt-2 flex items-center justify-between gap-3 text-[13px] font-extrabold " + (reached === q.key ? "rounded-xl bg-[rgba(255,214,10,.16)] px-3" : "")}>
+            <button type="button" disabled={busy === q.key} onClick={() => void mark(q.key, QUIET_DAYS)} className={LINK}>{busy === q.key ? "Saving…" : reached === q.key && q.why !== "review" ? `Reached out? Hide ${QUIET_DAYS} days` : `Hide for ${QUIET_DAYS} days`}</button>
+            <button type="button" disabled={busy === q.key} onClick={() => void mark(q.key, null)} className={LINK}>{q.why === "review" ? (reached === q.key ? "Sent it? Done" : "Done") : "Stop reminding"}</button>
           </div>
         ) : null}
       </div>
     );
-    return canSave ? <SwipeAway key={q.id} onAway={() => void mark(q.key, null)}>{body}</SwipeAway> : body;
+    return canSave ? <SwipeAway key={q.key} onAway={() => void mark(q.key, q.why === "pay" ? QUIET_DAYS : null)}>{body}</SwipeAway> : body;
   };
 
   return (
     <Panel label="Follow up" onClose={onClose}>
       <div className="text-lg font-black">Follow up</div>
-      {canSave && waiting.length ? <div className="text-[13px]">Swipe away anyone you don&apos;t want to reach back out to.</div> : null}
+      {canSave && waiting.length ? <div className="text-[13px]">Swipe away anyone you don&apos;t want to reach back out to. Anyone who owes you comes back in {QUIET_DAYS} days.</div> : null}
       {error ? <div role="alert" className="mt-1 text-sm font-extrabold text-[rgb(255,170,170)]">{error}</div> : null}
       <div className="mt-2 grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain">
         {GROUPS.map(({ title, note, has }) => {
@@ -159,6 +170,7 @@ export default function FollowUps({ list, onClose }: { list: ReturnType<typeof u
       </div>
       <div className="mt-2 text-[12px] text-[var(--muted)]">Quotes with no changes in {GIVE_UP_DAYS} days aren&apos;t listed.</div>
       <SecondaryButton className="mt-2 min-h-11" onClick={onClose}>Close</SecondaryButton>
+      {paying ? <AddPayment job={paying} onClose={() => setPaying(null)} onDone={() => { setPaying(null); void reload(); }} /> : null}
     </Panel>
   );
 }

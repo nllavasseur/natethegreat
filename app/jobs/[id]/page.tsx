@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import React from "react";
 import { createPortal } from "react-dom";
 import AddJobFile, { FILE_KINDS } from "@/components/AddJobFile";
+import { PaymentsCard } from "@/components/Payments";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
@@ -163,6 +164,8 @@ export default function JobFilePage() {
               </>
             )}
           </GlassCard>
+
+          <PaymentsCard job={{ id, name }} refreshKey={draft} />
 
           {m && time ? (
             <GlassCard className="p-4">

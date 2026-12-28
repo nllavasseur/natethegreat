@@ -1,4 +1,5 @@
 import { moneyOf, type JobNumbers } from "@/lib/jobReport";
+import type { Balances } from "@/lib/payments";
 import { isNotSetUp } from "@/lib/staff";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -19,11 +20,13 @@ export function isDue(b: Bill, month: string) {
 }
 
 export type MoneyRow = { month: string; in: number; materials: number; crew: number; owners: number; bills: number; out: number; left: number; jobs: number; hours: number };
-// What came in and went out in each month. A job counts in the month it was finished,
-// and wages in the month they were earned.
-export function monthlyMoney({ months, jobs, wages, bills, weekly, since, today }: { months: string[]; jobs: JobNumbers[]; wages: MonthWages; bills: Bill[]; weekly: number; since: string; today: string }): MoneyRow[] {
+// What came in and went out in each month. Payments count the day they came in; a job
+// from before those were tracked counts its price in the month it was finished.
+export function monthlyMoney({ months, jobs, wages, bills, balances, weekly, since, today }: { balances: Balances | null; months: string[]; jobs: JobNumbers[]; wages: MonthWages; bills: Bill[]; weekly: number; since: string; today: string }): MoneyRow[] {
+  const tracked = new Set((balances?.jobs ?? []).filter((b) => !b.settled).map((b) => b.id));
   return months.map((month) => {
-    const mine = jobs.filter((j) => j.day.startsWith(month)).map(moneyOf);
+    const finished = jobs.filter((j) => j.day.startsWith(month));
+    const mine = finished.map(moneyOf);
     const first = `${month}-01`;
     const last = new Date(Date.parse(`${monthAfter(month, 1)}-01T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
     const from = since > first ? since : first;
@@ -31,7 +34,7 @@ export function monthlyMoney({ months, jobs, wages, bills, weekly, since, today 
     const days = Math.max(0, (Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000 + 1);
     const row = {
       month,
-      in: mine.reduce((n, m) => n + m.price, 0),
+      in: finished.reduce((n, j, i) => n + (tracked.has(j.id) ? 0 : mine[i].price), 0) + (balances?.payments ?? []).filter((p) => p.paid_on.startsWith(month)).reduce((n, p) => n + Number(p.amount), 0),
       materials: mine.reduce((n, m) => n + m.costs.reduce((q, c) => q + c.cost, 0), 0),
       crew: Number(wages[month]?.wages) || 0,
       owners: (days / 7) * weekly,

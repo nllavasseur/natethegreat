@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React from "react";
 import { Panel } from "@/components/CrewNotes";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
@@ -7,6 +8,7 @@ import { saveFile } from "@/lib/fileBundle";
 import { csv, type JobNumbers } from "@/lib/jobReport";
 import { money } from "@/lib/money";
 import { endBill, EVERY, fetchBills, fetchMonthWages, isDue, monthAfter, monthlyMoney, saveBill, type Bill, type MoneyRow, type MonthWages } from "@/lib/monthly";
+import { fetchBalances, owedOn, type Balances } from "@/lib/payments";
 import { isNotSetUp } from "@/lib/staff";
 
 const LINE = "border-t border-[rgba(255,255,255,.2)]";
@@ -162,14 +164,16 @@ function BillForm({ bill, thisMonth, onDone, onClose }: { bill: Bill | null; thi
 export default function MonthlyMoney({ jobs, weekly, year, since, today, refreshKey }: { jobs: JobNumbers[]; weekly: number; year: string; since: string; today: string; refreshKey: number }) {
   const [bills, setBills] = React.useState<Bill[] | "off" | null>(null);
   const [wages, setWages] = React.useState<MonthWages | null>(null);
+  const [balances, setBalances] = React.useState<Balances | "off" | null>(null);
   const [failed, setFailed] = React.useState(false);
   const [picked, setPicked] = React.useState("");
   const [editing, setEditing] = React.useState<Bill | "new" | null>(null);
   const load = React.useCallback(async () => {
-    const [b, w] = await Promise.all([fetchBills(), fetchMonthWages().catch(() => null)]);
+    const [b, w, p] = await Promise.all([fetchBills(), fetchMonthWages().catch(() => null), fetchBalances()]);
+    if (p) setBalances(p);
     if (b) setBills(b);
     if (w) setWages(w);
-    setFailed(!b || (b !== "off" && !w));
+    setFailed(!b || !p || (b !== "off" && !w));
   }, []);
   React.useEffect(() => {
     const t = window.setTimeout(() => void load(), 0);
@@ -179,9 +183,11 @@ export default function MonthlyMoney({ jobs, weekly, year, since, today, refresh
   const thisMonth = today.slice(0, 7);
   const isAll = year === "all";
   const list = Array.isArray(bills) ? bills : [];
+  const paid = balances === "off" ? null : balances;
+  const owing = (paid?.jobs ?? []).filter((b) => b.status === "complete" && owedOn(b) > 0).sort((a, b) => owedOn(b) - owedOn(a));
   // Only up to now: what hasn't happened would look like money lost.
   const span = (y: string) => [...Array(12).keys()].map((n) => `${y}-${String(n + 1).padStart(2, "0")}`);
-  const rowsFor = (y: string) => monthlyMoney({ months: span(y).filter((m) => m <= thisMonth), jobs, wages: wages ?? {}, bills: list, weekly, since, today });
+  const rowsFor = (y: string) => monthlyMoney({ months: span(y).filter((m) => m <= thisMonth), jobs, wages: wages ?? {}, bills: list, balances: paid, weekly, since, today });
   const addRows = (rows: MoneyRow[], month: string): MoneyRow => rows.reduce((sum, r) => ({ ...sum, in: sum.in + r.in, materials: sum.materials + r.materials, crew: sum.crew + r.crew, owners: sum.owners + r.owners, bills: sum.bills + r.bills, out: sum.out + r.out, left: sum.left + r.left, jobs: sum.jobs + r.jobs, hours: sum.hours + r.hours }), { month, in: 0, materials: 0, crew: 0, owners: 0, bills: 0, out: 0, left: 0, jobs: 0, hours: 0 });
   const years = [...Array(Number(today.slice(0, 4)) - Number(since.slice(0, 4)) + 1).keys()].map((n) => String(Number(since.slice(0, 4)) + n));
   const past = isAll ? years.map((y) => addRows(rowsFor(y), y)) : rowsFor(year);
@@ -216,7 +222,7 @@ export default function MonthlyMoney({ jobs, weekly, year, since, today, refresh
   return (
     <>
       {failed ? <div role="alert" className="text-sm font-extrabold">Couldn&apos;t load your bills and wages. Check your signal and pull down to try again.</div> : null}
-      {!bills || !wages ? failed ? null : <div className="text-sm">Loading…</div> : (
+      {!bills || !wages || !balances ? failed ? null : <div className="text-sm">Loading…</div> : (
         <>
           <GlassCard className="p-4">
             <div className="flex items-baseline justify-between gap-3"><div className="text-base font-black">Money in and out</div><div className={"text-[15px] font-black tabular-nums " + tone(total.left)}>{signed(total.left)}</div></div>
@@ -243,10 +249,16 @@ export default function MonthlyMoney({ jobs, weekly, year, since, today, refresh
             {active.map(billRow)}
             {old.length ? <details className="mt-3"><summary className="min-h-10 cursor-pointer text-[13px] font-extrabold">Stopped and past, {old.length}</summary>{old.map(billRow)}</details> : null}
           </GlassCard>
+          {owing.length ? (
+            <GlassCard className="p-4">
+              <div className="flex items-baseline justify-between gap-3"><div className="text-base font-black">Customers owe you</div><div className="text-[15px] font-black tabular-nums text-[rgb(255,214,10)]">{money(owing.reduce((n, b) => n + owedOn(b), 0))}</div></div>
+              {owing.map((b) => <Link key={b.id} href={`/jobs/${encodeURIComponent(b.id)}`} className={"mt-2 flex min-h-11 items-start justify-between gap-3 pt-2 text-sm " + LINE}><span className="min-w-0 break-words font-extrabold underline underline-offset-2">{b.name}</span><span className="shrink-0 font-extrabold tabular-nums">{money(owedOn(b))}</span></Link>)}
+            </GlassCard>
+          ) : null}
           {past.length > 1 ? (
             <GlassCard className="p-4"><div className="text-base font-black">{isAll ? "All years" : `All of ${year}${year === today.slice(0, 4) ? " so far" : ""}`}</div>{detail(total)}</GlassCard>
           ) : null}
-          <div className="px-1 text-[12px]">Money in counts a job&apos;s full price in the month it was finished, not when they paid.{noHours ? " Some months have finished jobs but no crew hours, so those look better than they were." : ""}</div>
+          <div className="px-1 text-[12px]">{paid ? "Money in is by the day you were paid. Jobs finished before you tracked payments count in the month they were finished. Materials count in the month the job was finished." : "Money in counts a job's full price in the month it was finished, not when they paid."}{noHours ? " Some months have finished jobs but no crew hours, so those look better than they were." : ""}</div>
           {past.length ? <SecondaryButton className="min-h-12 w-full" onClick={download}>Download as a spreadsheet</SecondaryButton> : null}
         </>
       )}

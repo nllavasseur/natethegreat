@@ -38,6 +38,7 @@ import { NoteForm, NoteMessage, canFinish, OfficeNote, officeTargets } from "@/c
 import NotePhotos from "@/components/NotePhotos";
 import CopyAddress from "@/components/CopyAddress";
 import AddJobFile from "@/components/AddJobFile";
+import { AddPayment } from "@/components/Payments";
 import MaterialOrder from "@/components/MaterialOrder";
 import type { FileKind } from "@/lib/jobFiles";
 import PushCard from "@/components/PushCard";
@@ -2109,6 +2110,7 @@ export default function CalendarPage() {
   const [toDoOpen, setToDoOpen] = React.useState(false);
   const [toDoFocus, setToDoFocus] = React.useState("");
   const [tasksJob, setTasksJob] = React.useState<ToDoJob | null>(null);
+  const [payingJob, setPayingJob] = React.useState<{ id: string; name: string } | null>(null);
   const [addingFile, setAddingFile] = React.useState<{ kind: FileKind; job: { id: string; name: string } } | null>(null);
   const [orderJob, setOrderJob] = React.useState<ToDoJob | null>(null);
   const [taskReturn, setTaskReturn] = React.useState(readTaskReturn);
@@ -3695,6 +3697,7 @@ export default function CalendarPage() {
                       ...(["receipt", "dig", "contract"] as const)
                         .filter((kind) => !isEstimate || kind === "contract")
                         .map((kind, i): MenuAction => ({ label: kind === "contract" ? "Add signed contract" : kind === "dig" ? "Add dig ticket #" : "Add receipt", divider: i === 0, onSelect: () => setAddingFile({ kind, job: { id: String(j.id), name: String(j.customerName || (j as any).title || "Job") } }) })),
+                      ...(isEstimate ? [] : [{ label: "Add payment", onSelect: () => setPayingJob({ id: String(j.id), name: String(j.customerName || (j as any).title || "Job") }) }]),
                       { label: "Job file", note: isEstimate ? "" : "Receipts, hours and profit", onSelect: () => {
                           const box = document.querySelector(`.vf-day-track > :not([inert]) [data-job-id="${CSS.escape(String(j.id))}"]`);
                           const card = box?.closest(".vf-day-track > *");
@@ -4045,6 +4048,7 @@ export default function CalendarPage() {
         }} />
       ) : null}
       {tasksJob ? <JobTasksPanel job={tasksJob} tasks={jobTasks} todayKey={todayKey} quiet={!isNextUp(tasksJob.id)} onAct={actOnTask} onClose={() => setTasksJob(null)} /> : null}
+      {payingJob ? <AddPayment job={payingJob} onClose={() => setPayingJob(null)} onDone={() => setPayingJob(null)} /> : null}
       {addingFile ? <AddJobFile job={addingFile.job} kind={addingFile.kind} onClose={() => setAddingFile(null)} onDone={() => setAddingFile(null)} /> : null}
       {orderJob ? (
         <MaterialOrder

@@ -5,6 +5,7 @@ import { customerFirstName } from "@/lib/contractEmail";
 import { fetchQuotesEntries } from "@/lib/draftsStore";
 import { isPastEstimateAppointment } from "@/lib/quotesRange";
 import { readLast, recall, saveLast } from "@/lib/lastSeen";
+import { fetchBalances, owedOn, type Balance } from "@/lib/payments";
 import { isNotSetUp, readSavedMe } from "@/lib/staff";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
@@ -22,7 +23,7 @@ export type FollowUp = { quote_id: string; until: string | null; by_name: string
 // answer: sent a quote. book: needs an appointment. quote: been there, no quote yet.
 // review: the job's done. key: what it's hidden by, since passing on a quote that later
 // sells shouldn't skip its review.
-export type Waiting = Quote & { why: "answer" | "book" | "quote" | "review"; days: number; key: string };
+export type Waiting = Quote & { why: "answer" | "book" | "quote" | "review" | "pay"; days: number; key: string; balance?: Balance };
 
 // Longest wait first.
 export function waitingOn(quotes: Quote[], leadIds: Set<string>, now: number): Waiting[] {
@@ -40,9 +41,17 @@ export function waitingOn(quotes: Quote[], leadIds: Set<string>, now: number): W
     .sort((a, b) => b.days - a.days);
 }
 
+// Finished and not paid off, however long ago.
+const owing = (list: Balance[], now: number): Waiting[] =>
+  list
+    .filter((b) => b.status === "complete" && owedOn(b) > 0)
+    .map((b): Waiting => ({ ...toQuote({ id: b.id, status: b.status, customerName: b.name, projectAddress: b.address, phoneNumber: b.phone, totals: { total: owedOn(b) }, updatedAt: Date.parse(b.updated_at) }), why: "pay", days: Math.max(0, Math.floor((now - Date.parse(b.updated_at)) / DAY_MS)), key: `${b.id}:pay`, balance: b }))
+    .sort((a, b) => b.days - a.days);
+
 export function followUpText(q: Waiting, sender: string) {
   const first = customerFirstName(q.customerName);
   const ask = {
+    pay: "I'm checking in on the balance for your fence.",
     answer: "I'm checking in on your fence quote. Do you have any questions I can answer?",
     book: "I'd like to set up a time to come out and look at your fence project. What day and time work best for you?",
     quote: "I'm following up on your fence estimate. Is there anything else you'd like me to include?",
@@ -62,7 +71,7 @@ async function fetchFollowUps(): Promise<FollowUp[] | "off" | null> {
   }
 }
 
-type Last = { quotes: any[]; marks: FollowUp[]; canSave: boolean };
+type Last = { quotes: any[]; marks: FollowUp[]; canSave: boolean; owed?: Balance[] };
 const LAST_KEY = "vf_last_follow_ups_v1";
 const byQuote = (marks: FollowUp[]) => new Map(marks.map((m) => [m.quote_id, m]));
 
@@ -81,12 +90,14 @@ export function useFollowUps(known: any[], leadIds: Set<string>) {
   const [canSave, setCanSave] = React.useState(Boolean(start?.canSave));
   const [state, setState] = React.useState<"loading" | "ok" | "failed">(start ? "ok" : "loading");
   const [now, setNow] = React.useState(() => (start ? Date.now() : 0));
+  const [owed, setOwed] = React.useState<Balance[]>(start?.owed ?? []);
   const savingRef = React.useRef(0);
 
   const load = React.useCallback(async () => {
     if (!supabaseConfigured) return setState("failed");
     const params = { limit: 4000, sinceMs: Date.now() - (GIVE_UP_DAYS + 1) * DAY_MS };
-    const [quotes, entries, marks] = await Promise.all([fetchCanonicalQuoteSummaries(params), fetchQuotesEntries(params), fetchFollowUps()]);
+    const [quotes, entries, marks, balances] = await Promise.all([fetchCanonicalQuoteSummaries(params), fetchQuotesEntries(params), fetchFollowUps(), fetchBalances()]);
+    if (balances) setOwed(balances === "off" ? [] : balances.jobs.filter((b) => b.status === "complete" && owedOn(b) > 0));
     const ok = (quotes.ok || entries.ok) && marks !== null;
     if (quotes.ok || entries.ok) setLoaded([...quotes.quotes, ...entries.drafts]);
     // Not while a tap is still saving: these could be from before it.
@@ -103,6 +114,7 @@ export function useFollowUps(known: any[], leadIds: Set<string>) {
         setLoaded(last.quotes);
         setDone(byQuote(last.marks));
         setCanSave(last.canSave);
+        setOwed(last.owed ?? []);
         setNow(Date.now());
         setState("ok");
       }
@@ -118,10 +130,10 @@ export function useFollowUps(known: any[], leadIds: Set<string>) {
   }, [load]);
   // Also after a swipe, so it's still gone next time.
   React.useEffect(() => {
-    if (state === "ok") saveLast(LAST_KEY, { quotes: slim(loaded, now), marks: [...done.values()], canSave } satisfies Last);
-  }, [canSave, done, loaded, now, state]);
+    if (state === "ok") saveLast(LAST_KEY, { quotes: slim(loaded, now), marks: [...done.values()], canSave, owed } satisfies Last);
+  }, [canSave, done, loaded, now, owed, state]);
 
-  const all = React.useMemo(() => (state === "ok" ? waitingOn(newestQuotes([known, loaded]).map(toQuote), leadIds, now) : []), [known, leadIds, loaded, now, state]);
+  const all = React.useMemo(() => (state === "ok" ? [...owing(owed, now), ...waitingOn(newestQuotes([known, loaded]).map(toQuote), leadIds, now)] : []), [known, leadIds, loaded, now, owed, state]);
   const isDone = (q: Waiting) => {
     const mark = done.get(q.key);
     return Boolean(mark && (!mark.until || Date.parse(mark.until) > now));
@@ -149,5 +161,5 @@ export function useFollowUps(known: any[], leadIds: Set<string>) {
       savingRef.current -= 1;
     }
   };
-  return { waiting: all.filter((q) => !isDone(q)), hidden: all.filter((q) => isDone(q) && !(Date.parse(done.get(q.key)?.until ?? "") - now > (FOR_GOOD_DAYS / 2) * DAY_MS)), done, canSave, state, save };
+  return { waiting: all.filter((q) => !isDone(q)), hidden: all.filter((q) => isDone(q) && !(Date.parse(done.get(q.key)?.until ?? "") - now > (FOR_GOOD_DAYS / 2) * DAY_MS)), done, canSave, state, save, reload: load };
 }
