@@ -34,8 +34,8 @@ export type Per = { size: (s: JobSize) => number; label: string };
 export function perFor(task: string): Per | null {
   const t = task.toLowerCase();
   if (!t || /clean|layout|lay out|load|set ?up/.test(t)) return null;
-  if (/hole/.test(t)) return { size: (s) => s.posts, label: "a hole" };
-  if (/post/.test(t)) return { size: (s) => s.posts, label: "a post" };
+  if (/hole|dig|auger/.test(t)) return { size: (s) => s.posts, label: "a hole" };
+  if (/post|concrete|cement|footer/.test(t)) return { size: (s) => s.posts, label: "a post" };
   if (/gate/.test(t)) return { size: (s) => s.gates, label: "a gate" };
   if (isTearOut(t)) return { size: (s) => s.removal, label: "a foot torn out" };
   return { size: (s) => s.feet, label: "a foot" };
