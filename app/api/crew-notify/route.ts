@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     if (typeof noteId !== "string") return fail("bad_request", 400);
     // Empty unless this person wrote the note.
     const [note, phones] = await Promise.all([
-      db.from("vf_crew_notes").select("id,day,body,posted_by_name,job_name,created_at").eq("id", noteId).maybeSingle(),
+      db.from("vf_crew_notes").select("id,day,body,posted_by_name,job_name,created_at,high").eq("id", noteId).maybeSingle(),
       db.rpc("vf_note_phones", { p_note: noteId })
     ]);
     if (note.error || phones.error) return fail("not_allowed", 403);

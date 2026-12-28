@@ -10,7 +10,8 @@ import { noteTime, type CrewNote } from "@/lib/crewNotes";
 export default function NotePopup({ note, title, left, onRead }: { note: CrewNote; title: string; left: number; onRead: () => void }) {
   return createPortal(
     <div className="vf-sharp fixed inset-0 z-[96] grid grid-cols-[minmax(0,1fr)] place-items-center bg-black/70 p-4" role="alertdialog" aria-modal="true" aria-labelledby="note-title" aria-describedby="note-body">
-      <div className="flex max-h-[80dvh] w-full max-w-[460px] flex-col rounded-3xl border-2 border-[rgb(255,214,10)] bg-[rgb(31,45,28)] p-4">
+      <div className={"flex max-h-[80dvh] w-full max-w-[460px] flex-col rounded-3xl border-2 p-4 " + (note.high ? "border-[rgb(255,90,90)] bg-[rgb(62,24,22)]" : "border-[rgb(255,214,10)] bg-[rgb(31,45,28)]")}>
+        {note.high ? <div className="text-[15px] font-black text-[rgb(255,130,130)]">High priority</div> : null}
         <div id="note-title" className="text-lg font-black text-[rgb(255,214,10)]">{title}</div>
         <div className="text-[12px] text-[var(--muted)]">{note.posted_by_name}, {noteTime(note.created_at)}</div>
         {note.job_name ? <div className="mt-1 break-words text-sm font-extrabold">About {note.job_name}</div> : null}

@@ -19,6 +19,7 @@ export type CrewNote = {
   body: string;
   // Missing until the database has a place for them.
   photos?: string[];
+  high?: boolean;
   posted_by: string;
   posted_by_name: string;
   job_id: string | null;
@@ -35,7 +36,7 @@ export const NOTE_MAX = 1000;
 // The database returns an employee only what they may see, and only their own
 // reads. Null when it couldn't be read.
 const NOTE_COLUMNS_BEFORE_PHOTOS = "id,audience,to_user,to_name,day,body,posted_by,posted_by_name,job_id,job_name,done_by_name,done_at,created_at";
-let noteColumns = `${NOTE_COLUMNS_BEFORE_PHOTOS},photos`;
+let noteColumns = `${NOTE_COLUMNS_BEFORE_PHOTOS},photos,high`;
 
 // Notes keep working before the photo update in scripts/supabase_crew_notes.sql.
 async function selectNotes<T extends { error: { code?: string } | null }>(run: (columns: string) => PromiseLike<T>) {
@@ -96,16 +97,21 @@ export async function fetchPeople(): Promise<Person[] | null> {
   }
 }
 
-export type NewNote = { audience: Audience; toUser?: string | null; body: string; day?: string | null; jobId?: string | null; photos?: string[] };
+export type NewNote = { audience: Audience; toUser?: string | null; body: string; day?: string | null; jobId?: string | null; photos?: string[]; high?: boolean };
 
-export async function postCrewNote({ audience, toUser = null, body, day = null, jobId = null, photos = [] }: NewNote) {
-  const { data, error } = await supabase.from("vf_crew_notes").insert({ audience, to_user: toUser, body: body.trim(), day, job_id: jobId, ...(photos.length ? { photos } : {}) }).select("id").single();
+export async function postCrewNote({ audience, toUser = null, body, day = null, jobId = null, photos = [], high = false }: NewNote) {
+  const { data, error } = await supabase.from("vf_crew_notes").insert({ audience, to_user: toUser, body: body.trim(), day, job_id: jobId, ...(photos.length ? { photos } : {}), ...(high ? { high } : {}) }).select("id").single();
   if (error) throw error;
   return String(data.id);
 }
 
 export async function finishNote(id: string, done: boolean) {
   const { error } = await supabase.rpc("vf_finish_note", { p_note: id, p_done: done });
+  if (error) throw error;
+}
+
+export async function setNoteHigh(id: string, high: boolean) {
+  const { error } = await supabase.rpc("vf_set_note_high", { p_note: id, p_high: high });
   if (error) throw error;
 }
 
@@ -185,6 +191,21 @@ export function unreadNotes(notes: CrewNote[], reads: NoteRead[], me: { id: stri
       isFor(n, me) && !n.done_at && !read.has(n.id) && (!n.day || n.day === today) &&
       (n.posted_by !== me.id || (Boolean(n.day) && localDay(new Date(n.created_at)) < n.day!))
   );
+}
+
+// High priority notes still waiting on something, for someone in the office. One asked of
+// the office stays until it's checked off. Any other stays until it's been read: by you if
+// it's to you, or by everyone it's for if you sent it.
+export function highNotes(notes: CrewNote[], reads: NoteRead[], people: Person[], me: { id: string; role: Role }) {
+  const today = localDay(new Date());
+  const read = new Set(reads.map((r) => `${r.note_id} ${r.user_id}`));
+  for (const id of Object.keys(pendingReads())) read.add(`${id} ${me.id}`);
+  return notes.filter((n) => {
+    if (!n.high || n.done_at || (n.day && n.day > today)) return false;
+    const isMine = n.posted_by === me.id;
+    if (n.audience === "office" || people.some((p) => p.id === n.to_user && p.role === "office")) return isMine || isFor(n, me);
+    return isMine ? people.some((p) => p.id !== me.id && isFor(n, p) && !read.has(`${n.id} ${p.id}`)) : isFor(n, me) && !read.has(`${n.id} ${me.id}`);
+  });
 }
 
 export const forgetPendingReads = () => savePending({});

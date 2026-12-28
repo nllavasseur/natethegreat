@@ -205,8 +205,27 @@ begin
   on conflict (id) do update set token_hash = excluded.token_hash;
 end $$;
 
-create or replace function public.vf_take_morning_notes(p_token text)
-returns table (note_id uuid, body text, posted_by_name text, job_name text, endpoint text, user_id uuid, role text, p256dh text, auth text)
+-- High priority: whoever writes it can mark it, and the office can turn it on or off later.
+alter table public.vf_crew_notes add column if not exists high boolean not null default false;
+grant insert (high) on public.vf_crew_notes to authenticated;
+create or replace function public.vf_set_note_high(p_note uuid, p_high boolean)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.vf_is_office() then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  update public.vf_crew_notes n set high = p_high
+  where n.id = p_note and n.workspace_id = (select s.workspace_id from public.vf_staff s where s.user_id = auth.uid() and s.active);
+  if not found then
+    raise exception 'note_gone';
+  end if;
+end $$;
+revoke all on function public.vf_set_note_high(uuid, boolean) from public, anon, authenticated;
+grant execute on function public.vf_set_note_high(uuid, boolean) to authenticated;
+
+drop function if exists public.vf_take_morning_notes(text);
+create function public.vf_take_morning_notes(p_token text)
+returns table (high boolean, note_id uuid, body text, posted_by_name text, job_name text, endpoint text, user_id uuid, role text, p256dh text, auth text)
 language plpgsql security definer set search_path = '' as $$
 declare
   here timestamp := now() at time zone 'America/New_York';
@@ -225,7 +244,7 @@ begin
         and (n.created_at at time zone 'America/New_York') < n.day + time '07:00'
       returning n.*
     )
-    select d.id, d.body, d.posted_by_name, d.job_name, p.endpoint, p.user_id, s.role, p.p256dh, p.auth
+    select d.high, d.id, d.body, d.posted_by_name, d.job_name, p.endpoint, p.user_id, s.role, p.p256dh, p.auth
     from due d -- to everyone it's for, whoever wrote it and whether or not they've read it
     join public.vf_staff s on s.workspace_id = d.workspace_id and s.active
       and public.vf_note_is_for(d.audience, d.to_user, s.user_id, s.role)

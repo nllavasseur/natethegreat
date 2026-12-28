@@ -5,7 +5,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import NotePhotos from "@/components/NotePhotos";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
-import { finishNote, isFor, NOTE_MAX, notesChanged, noteTime, noteTo, notifyCrew, postCrewNote, type Audience, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
+import { finishNote, isFor, NOTE_MAX, notesChanged, noteTime, noteTo, notifyCrew, postCrewNote, setNoteHigh, type Audience, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { MAX_NOTE_PHOTOS, removeNotePhotos, uploadNotePhotos } from "@/lib/notePhotos";
 import { toKey } from "@/lib/schedule";
 
@@ -47,6 +47,8 @@ export function NoteReaders({ note, reads, people }: { note: CrewNote; reads: No
   );
 }
 
+export const HighLabel = () => <div className="mb-1 text-[12px] font-black text-[rgb(255,130,130)]">High priority</div>;
+
 // Only what's asked of someone in the office gets checked off.
 export const canFinish = (n: CrewNote, people: Person[]) => n.audience === "office" || people.some((p) => p.id === n.to_user && p.role === "office");
 
@@ -65,6 +67,18 @@ export function OfficeNote({ note, reads, people, onError, children }: React.Pro
       onError("That didn't save. Check your signal and try again.");
     }
   };
+  const [high, setHigh] = React.useState<boolean | null>(null);
+  const isHigh = high ?? Boolean(note.high);
+  const toggleHigh = async () => {
+    setHigh(!isHigh);
+    try {
+      await setNoteHigh(note.id, !isHigh);
+      notesChanged();
+    } catch {
+      setHigh(null);
+      onError("That didn't save. Check your signal and try again.");
+    }
+  };
   return (
     <div className="flex items-start gap-2">
       {canFinish(note, people) ? (
@@ -73,6 +87,7 @@ export function OfficeNote({ note, reads, people, onError, children }: React.Pro
         </button>
       ) : null}
       <div className="min-w-0 flex-1">
+        {isHigh ? <HighLabel /> : null}
         <div className={"whitespace-pre-wrap break-words text-[15px]" + (done ? " text-[var(--muted)] line-through" : "")}>{note.body}</div>
         <NotePhotos paths={note.photos} />
         <div className="mt-1 break-words text-[12px] text-[var(--muted)]">
@@ -82,6 +97,11 @@ export function OfficeNote({ note, reads, people, onError, children }: React.Pro
         {done && note.done_by_name ? <div className="text-[12px] text-[rgb(120,225,170)]">Done by {note.done_by_name}</div> : null}
         <div className="mt-1.5"><NoteReaders note={note} reads={reads} people={people} /></div>
       </div>
+      {note.high === undefined ? null : (
+        <button type="button" data-no-swipe="true" aria-pressed={isHigh} aria-label="High priority" onClick={() => void toggleHigh()} className="-mr-1 -mt-1 grid h-11 w-11 shrink-0 place-items-center">
+          <span className={"grid h-8 w-8 place-items-center rounded-full border-2 text-lg font-black leading-none " + (isHigh ? "border-[rgb(255,90,90)] bg-[rgb(230,50,50)] text-white" : "border-[rgba(255,255,255,.45)] text-[rgba(255,255,255,.7)]")}>!</span>
+        </button>
+      )}
       {children}
     </div>
   );
@@ -111,6 +131,7 @@ export function NoteForm({ title, targets, day = null, dayField, dayInfo, job, o
   const [picked, setPicked] = React.useState(targets.length === 1 ? targets[0].key : "");
   const to = targets.find((t) => t.key === picked);
   const [photos, setPhotos] = React.useState<Array<{ file: File; src: string }>>([]);
+  const [high, setHigh] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const isEmpty = !body.trim() && !photos.length;
 
@@ -128,7 +149,7 @@ export function NoteForm({ title, targets, day = null, dayField, dayInfo, job, o
     let id = "";
     try {
       paths = await uploadNotePhotos(photos.map((p) => p.file));
-      id = await postCrewNote({ audience: to.audience, toUser: to.toUser, body, day, jobId: job?.id, photos: paths });
+      id = await postCrewNote({ audience: to.audience, toUser: to.toUser, body, day, jobId: job?.id, photos: paths, high });
       notesChanged();
       const sent = await notifyCrew(id);
       if (day && (day !== toKey(new Date()) || isBeforeSeven())) return onPosted(sent.ok ? "Note saved. They get a notification that morning." : "Note saved. It pops up when they open the app that day.");
@@ -146,7 +167,7 @@ export function NoteForm({ title, targets, day = null, dayField, dayInfo, job, o
       setBusy(false);
       if (/bucket not found/i.test(String(e?.message)) || e?.code === "PGRST204") return setError("Pictures aren't set up in Supabase yet.");
       if (e?.name === "EncodingError" || e?.message === "photo_unreadable") return setError("One of those pictures couldn't be read. Take it off and try another.");
-      setError(e?.code === "PGRST205" || e?.code === "42P01" ? "Notes aren't set up in Supabase yet." : "That didn't send. Check your signal and try again.");
+      setError(e?.code === "PGRST205" || e?.code === "42P01" || e?.code === "PGRST204" ? "Notes aren't set up in Supabase yet." : "That didn't send. Check your signal and try again.");
     }
   };
 
@@ -172,6 +193,10 @@ export function NoteForm({ title, targets, day = null, dayField, dayInfo, job, o
       {dayInfo}
       <div className="mt-2 text-[13px] text-[var(--muted)]">{to?.help ?? "Pick who it's for."}</div>
       <textarea autoFocus rows={5} maxLength={NOTE_MAX} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Note" placeholder="Write your note…" className="mt-3 w-full resize-none rounded-xl border px-3 py-2.5 text-[16px] outline-none" />
+      <button type="button" aria-pressed={high} disabled={busy} onClick={() => setHigh((v) => !v)} className={"mt-2 flex min-h-11 items-center justify-center gap-2 rounded-xl border text-[15px] font-extrabold " + (high ? "border-[rgb(255,120,120)] bg-[rgb(150,32,30)]" : "border-[rgba(255,255,255,.25)] bg-[rgba(255,255,255,.06)]")}>
+        <span aria-hidden="true" className={"grid h-6 w-6 place-items-center rounded-full border-2 text-sm font-black leading-none " + (high ? "border-white bg-white text-[rgb(170,30,30)]" : "border-[rgba(255,255,255,.6)]")}>!</span>
+        High priority
+      </button>
       <div className="mt-2 flex flex-wrap gap-2">
         {photos.map((p, i) => (
           <div key={p.src} className="relative h-16 w-16">

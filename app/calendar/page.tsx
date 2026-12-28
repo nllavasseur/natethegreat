@@ -53,7 +53,8 @@ import { readLast, saveLast } from "@/lib/lastSeen";
 import { leadScheduled } from "@/lib/leads";
 import { addVisit, changeVisit, fetchVisits, removeVisit, visitError, type NewVisit, type SiteVisit } from "@/lib/siteVisits";
 import { useJobTasks } from "@/lib/useJobTasks";
-import { deleteCrewNote, fetchCrewNotes, fetchPeople, noteTo, NOTES_CHANGED, notesChanged, unreadNotes, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
+import { useNoteTrash } from "@/lib/useNoteTrash";
+import { deleteCrewNote, fetchCrewNotes, fetchPeople, noteTo, NOTES_CHANGED, highNotes, notesChanged, unreadNotes, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { readSavedMe } from "@/lib/staff";
 import QuotePicker, { type PickedQuote, type PickerKind } from "@/components/QuotePicker";
 import SiteVisitForm from "@/components/SiteVisitForm";
@@ -2111,7 +2112,14 @@ export default function CalendarPage() {
   const meId = readSavedMe()?.id ?? "";
   // Notes to you, or to the whole office, that no one has checked off.
   const toDo = crewNotes.notes.filter((n) => canFinish(n, people) && (n.audience === "office" || n.to_user === meId) && !n.done_at && (!n.day || n.day <= toKey(new Date())));
-  const unreadCount = meId ? unreadNotes(crewNotes.notes, crewNotes.reads, { id: meId, role: "office" }).length : 0;
+  const { hidden: hiddenNotes, load: loadHiddenNotes } = useNoteTrash();
+  React.useEffect(() => {
+    window.addEventListener(NOTES_CHANGED, loadHiddenNotes);
+    return () => window.removeEventListener(NOTES_CHANGED, loadHiddenNotes);
+  }, [loadHiddenNotes]);
+  const high = meId ? highNotes(crewNotes.notes, crewNotes.reads, people, { id: meId, role: "office" }).filter((n) => !hiddenNotes.has(n.id)) : [];
+  // The high ones have their own mark.
+  const unreadCount = meId ? unreadNotes(crewNotes.notes, crewNotes.reads, { id: meId, role: "office" }).filter((n) => !high.includes(n)).length : 0;
   const [toDoOpen, setToDoOpen] = React.useState(false);
   const [toDoFocus, setToDoFocus] = React.useState("");
   const [tasksJob, setTasksJob] = React.useState<ToDoJob | null>(null);
@@ -4671,10 +4679,11 @@ export default function CalendarPage() {
                       type="button"
                       onClick={() => router.push("/notes")}
                       className="rounded-2xl border border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.10)] min-h-12 px-3 text-[15px] font-black"
-                      aria-label={unreadCount ? `Notes, ${unreadCount} unread` : "Notes"}
+                      aria-label={["Notes", high.length ? `${high.length} high priority` : "", unreadCount ? `${unreadCount} unread` : ""].filter(Boolean).join(", ")}
                     >
                       <span className="inline-flex items-center gap-2">
                         <span>Notes</span>
+                        {high.length ? <span className="inline-flex items-center gap-1 rounded-full border-2 border-white bg-[rgb(230,50,50)] px-2 py-[3px] text-[13px] font-black leading-none text-white"><span aria-hidden="true">!</span>{high.length}</span> : null}
                         {unreadCount ? <span className="rounded-full bg-[rgb(230,50,50)] px-2 py-[3px] text-[11px] font-black leading-none text-white">{unreadCount}</span> : null}
                       </span>
                     </button>

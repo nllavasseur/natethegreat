@@ -6,7 +6,7 @@ import { dayOf, timeOf } from "@/lib/timeMath";
 // Server only: uses the private notification key.
 export type Phone = { endpoint: string; user_id: string; role: string; p256dh: string; auth: string };
 type PushMessage = { id: string; title: string; body: string; url: string };
-type Note = { id: string; daily: boolean; body: string; posted_by_name: string; job_name: string | null };
+type Note = { id: string; daily: boolean; high?: boolean; body: string; posted_by_name: string; job_name: string | null };
 
 // Only the phone companies' own services, so a made-up address can't be used to
 // make this server call somewhere else.
@@ -57,7 +57,7 @@ export const pushNote = (note: Note, phones: Phone[], onGone?: (endpoint: string
     (role) => ({
       id: note.id,
       // Not "from": iPhones put "from" and the app's name right after this.
-      title: note.daily ? `${note.posted_by_name}'s note for today` : `${note.posted_by_name} sent a note`,
+      title: `${note.high ? "High priority: " : ""}${note.posted_by_name}${note.daily ? "'s note for today" : " sent a note"}`,
       body: `${note.job_name ? `${note.job_name}: ` : ""}${note.body || "Sent a picture"}`.slice(0, 300),
       url: role === "crew" ? "/crew" : "/calendar"
     }),
