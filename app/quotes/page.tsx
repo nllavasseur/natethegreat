@@ -2704,10 +2704,7 @@ export default function QuotesPage() {
           void setStatusFromQuotes({ id: lead.draft_id, status: "void", draftSnapshot: { id: lead.draft_id, status: "estimate", customerName: lead.name, phoneNumber: lead.phone, email: lead.email } as any });
         }}
       />
-      <div className="flex items-center justify-between gap-3">
-        <SectionTitle title="Recent quotes" />
-        <Link href="/totals" className="py-2 text-[13px] font-extrabold underline underline-offset-2">Job totals</Link>
-      </div>
+      <SectionTitle title="Recent quotes" />
       <GlassCard className="p-4">
         <div className="mb-3 grid gap-2">
           <div className="flex items-center gap-2">

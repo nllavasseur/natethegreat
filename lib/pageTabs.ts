@@ -1,11 +1,12 @@
 // Left to right, as shown in the top navigation. Swiping the bottom bar moves
 // through them in this order.
 export const PAGE_TABS = [
-  { href: "/portfolio", label: "Price Sheet" },
+  { href: "/portfolio", label: "Prices" },
   { href: "/estimates", label: "Estimates" },
   { href: "/quotes", label: "Quotes" },
   { href: "/calendar", label: "Calendar" },
-  { href: "/team", label: "Crew" }
+  { href: "/team", label: "Crew" },
+  { href: "/totals", label: "Totals" }
 ] as const;
 
 export type PageTabHref = (typeof PAGE_TABS)[number]["href"];

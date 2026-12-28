@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import React from "react";
+import { createPortal } from "react-dom";
 import PullToRefresh from "@/components/PullToRefresh";
+import SwipeBar from "@/components/SwipeBar";
 import { GlassCard, SecondaryButton } from "@/components/ui";
 import { saveFile } from "@/lib/fileBundle";
 import { fetchJobNumbers, fileError } from "@/lib/jobFiles";
@@ -55,6 +57,7 @@ export default function TotalsPage() {
   const [withPending, setWithPending] = React.useState(false);
   const [rows, setRows] = React.useState(FIRST_JOBS);
   const today = dayOf(Date.now());
+  const [portalReady, setPortalReady] = React.useState(false);
 
   const load = React.useCallback(async () => {
     try {
@@ -67,6 +70,7 @@ export default function TotalsPage() {
   }, []);
   React.useEffect(() => {
     const t = window.setTimeout(() => {
+      setPortalReady(true);
       if (new URLSearchParams(window.location.search).get("view") === "times") setView("times");
       void load();
     }, 0);
@@ -152,35 +156,11 @@ export default function TotalsPage() {
   );
 
   return (
-    <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+40px)]">
+    <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+136px)]">
       <PullToRefresh onRefresh={load} />
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="!text-xl font-black !normal-case !tracking-tight">Totals</h1>
-          <div className="text-[13px]">{{ done: "Completed jobs, added up.", ahead: "A guess at what's sold but not done.", times: "How long each part takes." }[view]}</div>
-        </div>
-        <SecondaryButton className="min-h-11 shrink-0" onClick={() => window.history.back()}>Back</SecondaryButton>
-      </div>
-      <div className="grid grid-cols-3 gap-2" role="group" aria-label="Show">
-        {(Object.keys(VIEWS) as View[]).map((v) => (
-          <button
-            key={v}
-            type="button"
-            aria-pressed={v === view}
-            onClick={() => {
-              setView(v);
-              setRows(FIRST_JOBS);
-              // These don't mean the same thing looking ahead and looking back.
-              if ((v === "ahead") !== isAhead) {
-                setPeriod("all");
-                setStyle("");
-              }
-            }}
-            className={"min-h-12 rounded-xl border px-1 text-[15px] font-black " + (v === view ? "border-[rgba(185,135,255,.80)] bg-[rgba(150,80,255,.42)]" : "border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.22)]")}
-          >
-            {VIEWS[v]}
-          </button>
-        ))}
+      <div>
+        <h1 className="!text-xl font-black !normal-case !tracking-tight">{VIEWS[view]}</h1>
+        <div className="text-[13px]">{{ done: "Completed jobs, added up.", ahead: "A guess at what's sold but not done.", times: "How long each part takes on completed jobs." }[view]}</div>
       </div>
       {error ? <div role="alert" className="text-sm font-extrabold">{error}</div> : null}
       {!jobs && !error ? <div className="text-sm">Loading…</div> : null}
@@ -299,6 +279,40 @@ export default function TotalsPage() {
           ) : null}
         </>
       ) : null}
+      {portalReady
+        ? createPortal(
+            <div className="vf-sharp fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate" aria-label="Totals pages">
+              <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
+                <SwipeBar page="/totals">
+                  <div className="mx-auto grid w-full max-w-[560px] grid-cols-3 gap-2" role="group" aria-label="Show">
+                    {(Object.keys(VIEWS) as View[]).map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        aria-pressed={v === view}
+                        onClick={() => {
+                          setView(v);
+                          setRows(FIRST_JOBS);
+                          window.scrollTo(0, 0);
+                          document.body.scrollTop = 0;
+                          // These don't mean the same thing looking ahead and looking back.
+                          if ((v === "ahead") !== isAhead) {
+                            setPeriod("all");
+                            setStyle("");
+                          }
+                        }}
+                        className={"min-h-12 rounded-2xl border px-1 text-[15px] font-black " + (v === view ? "border-[rgb(31,200,120)] bg-[rgb(31,77,58)]" : "border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.10)]")}
+                      >
+                        {VIEWS[v]}
+                      </button>
+                    ))}
+                  </div>
+                </SwipeBar>
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   );
 }

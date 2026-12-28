@@ -42,6 +42,15 @@ export function IconCrew(props: P) {
   );
 }
 
+export function IconTotals(props: P) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" {...props}>
+      <path d="M4 4v16h16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M8.5 16v-4M13 16V8M17.5 16v-6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function IconClock(props: P) {
   return (
     <svg viewBox="0 0 24 24" fill="none" {...props}>

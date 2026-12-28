@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import React from "react";
-import { IconCalendar, IconCrew, IconDoc, IconPortfolio, IconQuote } from "./icons";
+import { IconCalendar, IconCrew, IconDoc, IconPortfolio, IconQuote, IconTotals } from "./icons";
 import { LeadBadge } from "./Leads";
 import OfficeNotePopup from "./OfficeNotePopup";
 import TabBadge from "./TabBadge";
@@ -23,7 +23,8 @@ const TAB_ICONS = {
   "/estimates": IconDoc,
   "/quotes": IconQuote,
   "/calendar": IconCalendar,
-  "/team": IconCrew
+  "/team": IconCrew,
+  "/totals": IconTotals
 };
 const tabs = PAGE_TABS.map((t) => ({ ...t, icon: TAB_ICONS[t.href] }));
 
@@ -42,7 +43,7 @@ export default function TabShell({ children }: { children: React.ReactNode }) {
 function OfficeShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const active = tabs.find(t => pathname?.startsWith(t.href))?.href ?? (pathname?.startsWith("/notes") ? "/calendar" : pathname?.startsWith("/job-times") || pathname?.startsWith("/time") || pathname?.startsWith("/restarts") ? "/team" : pathname?.startsWith("/leads") || pathname?.startsWith("/jobs") || pathname?.startsWith("/totals") ? "/quotes" : "/estimates");
+  const active = tabs.find(t => pathname?.startsWith(t.href))?.href ?? (pathname?.startsWith("/notes") ? "/calendar" : pathname?.startsWith("/time") || pathname?.startsWith("/restarts") ? "/team" : pathname?.startsWith("/leads") || pathname?.startsWith("/jobs") ? "/quotes" : "/estimates");
 
   const hideChrome = pathname?.startsWith("/estimates/contract") || pathname?.startsWith("/auth");
 
@@ -449,7 +450,7 @@ function OfficeShell({ children }: { children: React.ReactNode }) {
                         }
                       }}
                       className={clsx(
-                        "flex flex-col items-center justify-center gap-1 px-2 sm:px-3 py-2 rounded-xl transition touch-manipulation",
+                        "flex flex-col items-center justify-center gap-1 px-1 sm:px-3 py-2 rounded-xl transition touch-manipulation",
                         isActive ? "bg-[rgba(255,255,255,.10)]" : "opacity-80 hover:opacity-100"
                       )}
                     >
