@@ -4,7 +4,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import ContractPhotos from "@/components/ContractPhotos";
 import { markCalendarReturn } from "@/lib/calendarPlace";
-import { asJobPhotos, fetchInstallPhotos } from "@/lib/installPhotos";
+import { asJobPhotos, fetchInstallPhotos, removeInstallPhoto } from "@/lib/installPhotos";
 import { jobPhotos, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 import { contractEmailUrl } from "@/lib/contractEmail";
 import { money } from "@/lib/money";
@@ -131,6 +131,13 @@ export default function EstimateContractPage() {
   const [startAt, setStartAt] = React.useState(0);
   const photosRequestRef = React.useRef(0);
   const [draftId, setDraftId] = React.useState<string>("");
+  const removePhoto = React.useCallback(async (photo: JobPhoto) => {
+    if (!photo.install) return;
+    await removeInstallPhoto(photo.install);
+    // Anything still loading was asked for before it was removed.
+    photosRequestRef.current++;
+    setPhotos((prev) => prev.filter((p) => p !== photo));
+  }, []);
 
   const setDataFromDraft = React.useCallback((id: string, draft: any) => {
     try {
@@ -717,7 +724,7 @@ export default function EstimateContractPage() {
           : null)
         : null}
 
-      {portalReady && !embed && photos.length ? <ContractPhotos photos={photos} startAt={startAt} /> : null}
+      {portalReady && !embed && photos.length ? <ContractPhotos photos={photos} startAt={startAt} onRemove={removePhoto} /> : null}
 
       <div className="printOuter">
         <div className="printPos">

@@ -40,6 +40,7 @@ import CopyAddress from "@/components/CopyAddress";
 import AddJobFile from "@/components/AddJobFile";
 import { DayField, DayJobNames, useDayJobs } from "@/components/DayPicker";
 import { LostDayForm, type Move } from "@/components/LostDays";
+import { addInstallPhoto } from "@/lib/installPhotos";
 import { lostReason } from "@/lib/lostDays";
 import { AddPayment } from "@/components/Payments";
 import MaterialOrder from "@/components/MaterialOrder";
@@ -2115,6 +2116,25 @@ export default function CalendarPage() {
   const [toDoFocus, setToDoFocus] = React.useState("");
   const [tasksJob, setTasksJob] = React.useState<ToDoJob | null>(null);
   const [payingJob, setPayingJob] = React.useState<{ id: string; name: string } | null>(null);
+  const photoInputRef = React.useRef<HTMLInputElement | null>(null);
+  const photoJobRef = React.useRef<{ id: string; name: string } | null>(null);
+  const addPhotos = async (job: { id: string; name: string }, files: File[]) => {
+    const many = (n: number) => `${n} photo${n === 1 ? "" : "s"}`;
+    setNoteMessage(`Adding ${many(files.length)}…`);
+    let added = 0;
+    try {
+      const me = (await supabase.auth.getSession()).data.session?.user.id;
+      if (!me) throw new Error("signed_out");
+      for (const file of files) {
+        await addInstallPhoto(job.id, me, file);
+        added++;
+      }
+      setNoteMessage(`${many(added)} added to ${job.name}.`);
+    } catch (e: any) {
+      const why = e?.name === "EncodingError" || e?.message === "photo_unreadable" ? "One couldn't be opened. Try taking it again." : "Check your signal and try again.";
+      setNoteMessage(`${added ? `${many(added)} added, but ${many(files.length - added)} didn't save.` : "That didn't save."} ${why}`);
+    }
+  };
   const [losingDay, setLosingDay] = React.useState("");
   const [addingFile, setAddingFile] = React.useState<{ kind: FileKind; job: { id: string; name: string } } | null>(null);
   const [orderJob, setOrderJob] = React.useState<ToDoJob | null>(null);
@@ -3718,9 +3738,18 @@ export default function CalendarPage() {
                         }
                       },
                       { label: "Navigate", disabled: !address, onSelect: () => openInMaps(address) },
+                      {
+                        label: "Add photo",
+                        note: "Swipe the contract to see it",
+                        divider: true,
+                        onSelect: () => {
+                          photoJobRef.current = { id: String(j.id), name: String(j.customerName || (j as any).title || "the job") };
+                          photoInputRef.current?.click();
+                        }
+                      },
                       ...(["receipt", "dig", "contract"] as const)
                         .filter((kind) => !isEstimate || kind === "contract")
-                        .map((kind, i): MenuAction => ({ label: kind === "contract" ? "Add signed contract" : kind === "dig" ? "Add dig ticket #" : "Add receipt", divider: i === 0, onSelect: () => setAddingFile({ kind, job: { id: String(j.id), name: String(j.customerName || (j as any).title || "Job") } }) })),
+                        .map((kind): MenuAction => ({ label: kind === "contract" ? "Add signed contract" : kind === "dig" ? "Add dig ticket #" : "Add receipt", onSelect: () => setAddingFile({ kind, job: { id: String(j.id), name: String(j.customerName || (j as any).title || "Job") } }) })),
                       ...(isEstimate ? [] : [{ label: "Add payment", onSelect: () => setPayingJob({ id: String(j.id), name: String(j.customerName || (j as any).title || "Job") }) }]),
                       { label: "Job file", note: isEstimate ? "" : "Receipts, hours and profit", onSelect: () => {
                           const box = document.querySelector(`.vf-day-track > :not([inert]) [data-job-id="${CSS.escape(String(j.id))}"]`);
@@ -4073,6 +4102,20 @@ export default function CalendarPage() {
       ) : null}
       {tasksJob ? <JobTasksPanel job={tasksJob} tasks={jobTasks} todayKey={todayKey} quiet={!isNextUp(tasksJob.id)} onAct={actOnTask} onClose={() => setTasksJob(null)} /> : null}
       {payingJob ? <AddPayment job={payingJob} onClose={() => setPayingJob(null)} onDone={() => setPayingJob(null)} /> : null}
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        aria-label="Add photo"
+        className="sr-only"
+        tabIndex={-1}
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = "";
+          if (files.length && photoJobRef.current) void addPhotos(photoJobRef.current, files);
+        }}
+      />
       {losingDay ? <LostDayForm day={losingDay} moves={movesWithout(losingDay)} onClose={() => setLosingDay("")} onSave={(why) => { addBlockOut(losingDay, losingDay, why); setLosingDay(""); }} /> : null}
       {addingFile ? <AddJobFile job={addingFile.job} kind={addingFile.kind} onClose={() => setAddingFile(null)} onDone={() => setAddingFile(null)} /> : null}
       {orderJob ? (

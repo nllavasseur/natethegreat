@@ -57,7 +57,7 @@ export function installPhotoCaption(p: InstallPhoto) {
   return [`${p.addedByName}, ${day}`, p.note].filter(Boolean).join(": ");
 }
 
-export const asJobPhotos = (list: InstallPhoto[] | null): JobPhoto[] => (list ?? []).map((p) => ({ src: p.src, note: installPhotoCaption(p), isInstall: true }));
+export const asJobPhotos = (list: InstallPhoto[] | null): JobPhoto[] => (list ?? []).map((p) => ({ src: p.src, note: installPhotoCaption(p), isInstall: true, install: p }));
 
 export async function shrink(file: Blob): Promise<Blob> {
   const url = URL.createObjectURL(file);

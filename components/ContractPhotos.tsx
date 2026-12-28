@@ -96,12 +96,27 @@ function createPhotoZoom() {
 // affects how it prints.
 //
 // With onClose there is no contract: only the photos, and a button to leave.
-export default function ContractPhotos({ photos, startAt = 0, onClose, onTop }: { photos: JobPhoto[]; startAt?: number; onTop?: boolean; onClose?: () => void }) {
+// onRemove: for photos added to the job from a phone, not the estimate's own.
+export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, onRemove }: { photos: JobPhoto[]; onRemove?: (photo: JobPhoto) => Promise<void>; startAt?: number; onTop?: boolean; onClose?: () => void }) {
   const firstPage = onClose ? 1 : 0;
   const [page, setPage] = React.useState(startAt);
   const [failed, setFailed] = React.useState<Record<string, boolean>>({});
   const trackRef = React.useRef<HTMLDivElement | null>(null);
   const current = Math.min(page, photos.length);
+  const shown = photos[current - 1];
+  const [removing, setRemoving] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const remove = async () => {
+    if (!onRemove || !shown || !window.confirm("Remove this photo from the job? It can't be brought back.")) return;
+    setRemoving(true);
+    setError("");
+    try {
+      await onRemove(shown);
+    } catch {
+      setError("That didn't remove. Check your signal and try again.");
+    }
+    setRemoving(false);
+  };
 
   const place = (x: number, transition = "none") => {
     for (const el of [trackRef.current, contractEl()]) {
@@ -272,6 +287,14 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop }: 
           ))}
         </div>
       </div>
+      {onRemove && shown?.install ? (
+        <div className="noPrint" style={{ position: "fixed", right: 16, top: "calc(env(safe-area-inset-top) + 12px)", zIndex: 46, display: "grid", justifyItems: "end", gap: 6 }}>
+          <button type="button" disabled={removing} onClick={() => void remove()} style={{ minHeight: 44, padding: "0 16px", borderRadius: 8, border: "1px solid rgb(255,140,140)", background: "rgb(120,32,28)", color: "#fff", fontSize: 14, fontWeight: 700 }}>
+            {removing ? "Removing…" : "Remove photo"}
+          </button>
+          {error ? <div role="alert" style={{ maxWidth: 240, padding: "6px 10px", borderRadius: 6, background: "#0c0f09", color: "#fff", fontSize: 13, fontWeight: 700 }}>{error}</div> : null}
+        </div>
+      ) : null}
       {onClose ? (
         <button
           type="button"
