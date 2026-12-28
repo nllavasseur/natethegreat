@@ -1,4 +1,4 @@
--- Reminds whoever's going an hour before an estimate or a site revisit. Run once, after
+-- Reminds whoever's going 90 minutes before an estimate or a site revisit. Run once, after
 -- scripts/supabase_crew_notes.sql and scripts/supabase_visits.sql. Safe to run again.
 
 begin;
@@ -13,7 +13,7 @@ create table if not exists public.vf_visit_reminders (
 alter table public.vf_visit_reminders enable row level security;
 revoke all on public.vf_visit_reminders from anon, authenticated;
 
--- Each appointment in the next hour, once, with the phones it goes to: the person
+-- Each appointment in the next 90 minutes, once, with the phones it goes to: the person
 -- assigned, or both when no one is. Same proof as the morning notes.
 create or replace function public.vf_take_visit_reminders(p_token text)
 returns table (ref text, kind text, at timestamptz, name text, address text, phone text, who text, endpoint text, user_id uuid, role text, p256dh text, auth text)
@@ -39,7 +39,7 @@ begin
       left join public.vf_quotes q on q.workspace_id = v.workspace_id and q.id = v.quote_id
     ), sent as (
       insert into public.vf_visit_reminders (ref, at)
-      select a.ref, a.at from appointments a where a.at > now() and a.at <= now() + interval '1 hour'
+      select a.ref, a.at from appointments a where a.at > now() and a.at <= now() + interval '90 minutes'
       on conflict do nothing
       returning ref, at
     )

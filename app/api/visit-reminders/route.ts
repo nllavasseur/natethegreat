@@ -9,7 +9,7 @@ export const maxDuration = 30;
 type Due = Phone & { ref: string; kind: "estimate" | "visit"; at: string; name: string | null; address: string | null; phone: string | null; who: string };
 
 // Run every 5 minutes by scripts/supabase_visit_timer.sql. The database hands over
-// each appointment once, in the hour before it, so an extra visit does nothing.
+// each appointment once, in the 90 minutes before it, so an extra visit does nothing.
 export async function GET() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -33,7 +33,7 @@ export async function GET() {
           }),
           undefined,
           // No use to a phone that was off until after the appointment.
-          3600
+          90 * 60
         )
       )
     );
