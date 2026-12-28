@@ -254,4 +254,23 @@ begin
 end $$;
 grant execute on function public.vf_add_dig_mail(text, text, jsonb) to anon;
 
+-- Ohio 811's emails also have the caller's own address, which was taken for the job's at
+-- first. This puts the right one back and looks for its job again.
+with right_one as (
+  select distinct on (m.workspace_id, m.ticket) m.workspace_id, m.ticket, trim(replace(substring(m.body from '(?i)address/street\s*:[ \t]*([^\n]+)'), '*', '')) as address
+  from public.vf_dig_mails m where m.body ~* 'address/street\s*:[ \t]*\*?\d' order by m.workspace_id, m.ticket, m.received_at desc
+)
+update public.vf_dig_tickets t set address = r.address,
+  quote_id = case when t.matched_by = 'address' then null else t.quote_id end,
+  matched_by = case when t.matched_by = 'address' then null else t.matched_by end
+from right_one r
+where r.workspace_id = t.workspace_id and r.ticket = t.ticket and r.address <> '' and not public.vf_same_street(r.address, t.address);
+do $$
+declare w uuid;
+begin
+  for w in select distinct t.workspace_id from public.vf_dig_tickets t loop
+    perform public.vf_match_digs(w);
+  end loop;
+end $$;
+
 commit;

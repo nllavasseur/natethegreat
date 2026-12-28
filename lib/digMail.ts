@@ -23,7 +23,8 @@ export function readDigMail({ subject, plain, from, sentAt, pdfText = "" }: { su
   const named = (isSummary ? OHIO_811 : "") || subject.match(/-\s*(.+?)\s+response for 811/i)?.[1] || line(/message is from ([^\n]+?)\.?\s*$/im) || (/\bAT&T\b/i.test(body) ? "AT&T" : "") || (isUsic ? "USIC" : "");
   const out: DigMail = {
     tickets,
-    address: tickets.length === 1 ? line(/^\s*(?:ticket |work |dig ?site )?address(?:\/street)?\s*:[ \t]*([^\n]+)/im) : "",
+    // Ohio 811 calls the job "Address/Street". Its plain "Address" is whoever called it in.
+    address: tickets.length === 1 ? line(/\baddress\/street\s*:[ \t]*([^\n]+)/i) || (isSummary ? "" : line(/^\s*(?:ticket |work |dig ?site )?address\s*:[ \t]*([^\n]+)/im)) : "",
     place: tickets.length === 1 ? line(/\bplace\s*:[ \t]*([^\n]+)/i) : "",
     utility: named || from.replace(/<.*$/, "").replace(/"/g, "").trim(),
     high: /high[\s-]+(priority|profile)/i.test(`${subject}\n${body}\n${pdfText}`),
@@ -41,3 +42,41 @@ export function readDigMail({ subject, plain, from, sentAt, pdfText = "" }: { su
 
 // Some came in before the app knew who this sender was.
 export const senderName = (utility: string) => (/centerlogix/i.test(utility) ? OHIO_811 : utility);
+
+export type DigMember = { member: string; name: string; kind: string };
+export type DigAnswer = DigMember & { code: string; at: string; status: string; says: string };
+
+// The list at the bottom of Ohio 811's summary, like "- CGWP - COLUMBIA GAS (RECONN)
+// 002 - GAS - 12/10/26 11:25:19 - Marked - Underground facilities...". isAll: false when
+// there are more answers in it than could be read.
+export function digAnswers(body: string): { list: DigAnswer[]; isAll: boolean } {
+  const at = body.search(/^[\s*]*members[\s*:]*$/im);
+  const flat = (at < 0 ? body : body.slice(at)).replace(/\*/g, "").replace(/\s+/g, " ");
+  const answer = /-\s?([A-Z0-9]{2,10}) - ((?:(?!\s\d{3} - ).)+?) (\d{3}) - ([A-Z][A-Z ,/&]*?) - (?:(\d{1,2}\/\d{1,2}\/\d{2,4} \d{1,2}:\d{2}(?::\d{2})?) - )?([^-]+?) - (.+?)(?=\s-\s?[A-Z0-9]{2,10} - (?:(?!\s\d{3} - ).)+? \d{3} - [A-Z]|$)/g;
+  const list = [...flat.matchAll(answer)].map((m) => ({ member: m[1], code: m[3], name: m[2].replace(/^[\s-]+|[\s-]+$/g, ""), kind: m[4], at: m[5] ?? "", status: m[6].trim(), says: m[7].trim() }));
+  return { list, isAll: list.length === (flat.match(/\s\d{3} - [A-Z]/g) ?? []).length };
+}
+
+// Who Ohio 811 told about the dig, from its first email.
+export function digMembers(body: string): DigMember[] {
+  const at = body.search(/^[\s*]*members[\s*:]*$/im);
+  if (at < 0) return [];
+  const flat = body.slice(at).replace(/\*/g, "").replace(/\s+/g, " ");
+  return [...flat.matchAll(/Code: ?([A-Z0-9]{2,10}) Name: ?(.+?) Type: ?([A-Z][A-Z ,/&]*)(?= |$)/g)].map((m) => ({ member: m[1], name: m[2].trim(), kind: m[3].trim() }));
+}
+const plainName = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+export const notOnList = (told: DigMember[], answered: DigAnswer[]) =>
+  told.filter((t) => !/^info only$/i.test(t.kind) && !answered.some((a) => a.member === t.member || plainName(a.name) === plainName(t.name)));
+
+// From Ohio 811's emails, in Ohio time: when digging can start, and the last day to start by.
+export function digDates(body: string) {
+  const read = (label: string) => {
+    const m = body.replace(/\*/g, "").match(new RegExp(`${label}\\s*:\\s*(\\d{1,2})/(\\d{1,2})/(\\d{2}) (\\d{2}:\\d{2})`, "i"));
+    return m ? { day: `20${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`, time: m[4] } : null;
+  };
+  return { from: read("Work Date"), by: read("Start by Date") };
+}
+
+// Everything but "No Conflict" and "Marked" needs someone to read it.
+export const needsLook = (a: DigAnswer) => !((a.code === "001" && /^no conflict$/i.test(a.status)) || (a.code === "002" && /^marked$/i.test(a.status)));
+export const isInfoOnly = (a: DigAnswer) => /^info only$/i.test(a.kind);
