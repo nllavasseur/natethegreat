@@ -62,6 +62,9 @@ create table if not exists public.vf_pay_settings (
   hourly_cost numeric(8, 2) null check (hourly_cost >= 0)
 );
 
+-- False for a login that's only for testing: it can clock in, but is never paid.
+alter table public.vf_pay_settings add column if not exists in_payroll boolean not null default true;
+
 create table if not exists public.vf_time_settings (
   workspace_id uuid primary key,
   pay_frequency text not null default 'weekly' check (pay_frequency in ('weekly', 'biweekly', 'semimonthly', 'monthly')),
@@ -348,6 +351,20 @@ begin
   end if;
 end $$;
 
+create or replace function public.vf_set_in_payroll(p_user uuid, p_in boolean)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.vf_is_office() then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  insert into public.vf_pay_settings (user_id, workspace_id, in_payroll)
+  select s.user_id, s.workspace_id, p_in from public.vf_staff s where s.user_id = p_user and s.workspace_id = public.vf_my_workspace()
+  on conflict (user_id) do update set in_payroll = excluded.in_payroll;
+  if not found then
+    raise exception 'no_such_person';
+  end if;
+end $$;
+
 drop function if exists public.vf_set_time_settings(text, int, numeric);
 create or replace function public.vf_set_time_settings(p_pay_frequency text, p_week_start int, p_overtime_after numeric, p_drive_paid text default null)
 returns void language plpgsql security definer set search_path = '' as $$
@@ -409,6 +426,7 @@ begin
   from public.vf_time_entries e
   join public.vf_staff s on s.user_id = e.user_id and s.role = 'crew'
   where e.workspace_id = me.workspace_id
+    and not exists (select 1 from public.vf_pay_settings p where p.user_id = e.user_id and not p.in_payroll)
     and (e.in_at at time zone 'America/New_York')::date <= p_last
     and (coalesce(e.out_at, now()) at time zone 'America/New_York')::date >= p_first;
   if total <> ready or total <> p_entries then
@@ -466,7 +484,7 @@ begin
     select p.oid::regprocedure as sig, p.proname as name from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.proname in (
       'vf_my_workspace', 'vf_mark_export_changed', 'vf_punch', 'vf_edit_time', 'vf_delete_time', 'vf_approve_time', 'vf_set_pay',
-      'vf_set_time_settings', 'vf_set_work_tasks', 'vf_set_adp', 'vf_record_export', 'vf_job_hours', 'vf_take_clock_reminders')
+      'vf_set_time_settings', 'vf_set_work_tasks', 'vf_set_in_payroll', 'vf_set_adp', 'vf_record_export', 'vf_job_hours', 'vf_take_clock_reminders')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.name = 'vf_take_clock_reminders' then

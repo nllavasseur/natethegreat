@@ -10,7 +10,7 @@ import TimeClock from "@/components/crew/TimeClock";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { adpFile, DEFAULT_ADP, entriesIn, exportProblems, payLines, type AdpSettings, type PayLine } from "@/lib/adpExport";
 import { readLast, recall, saveLast } from "@/lib/lastSeen";
-import { approveTime, deleteTime, fetchAdp, fetchEdits, fetchJobOptions, fetchOpenEntries, fetchPay, jobSpot, milesBetween, recordExport, saveAdp, savePay, saveTime, saveWorkTasks, saveTimeSettings, timeError, type JobOption, type Pay, type TimeEdit, type TimeExport } from "@/lib/officeTime";
+import { approveTime, deleteTime, fetchAdp, fetchEdits, fetchJobOptions, fetchOpenEntries, fetchPay, jobSpot, milesBetween, recordExport, saveAdp, savePay, saveInPayroll, saveTime, saveWorkTasks, saveTimeSettings, timeError, type JobOption, type Pay, type TimeEdit, type TimeExport } from "@/lib/officeTime";
 import { fetchStaff, readSavedMe, type StaffRow } from "@/lib/staff";
 import { CLOCK_CHANGED, fetchTime, fetchTimeSettings, TIME_COLUMNS } from "@/lib/timeClock";
 import { byDay, clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, momentOf, msOf, placeName, shiftDay, timeOf, unpaidDrives, weekOf, workFor, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
@@ -275,7 +275,7 @@ function PayRow({ person, pay, onSaved }: { person: StaffRow; pay?: Pay; onSaved
     <form onSubmit={(e) => void save(e)} className="grid gap-2 border-t border-[rgba(255,255,255,.2)] pt-3">
       <div className="font-extrabold">{person.name}</div>
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
-        {person.role === "crew" ? <label className="grid min-w-0 gap-1 text-[12px]">ADP employee ID<Input value={file} onChange={(e) => setFile(e.target.value)} autoComplete="off" /></label> : <div className="self-center text-[12px]">Not in the ADP file</div>}
+        {person.role === "crew" && pay?.in_payroll !== false ? <label className="grid min-w-0 gap-1 text-[12px]">ADP employee ID<Input value={file} onChange={(e) => setFile(e.target.value)} autoComplete="off" /></label> : <div className="self-center text-[12px]">Not in the ADP file</div>}
         <label className="grid min-w-0 gap-1 text-[12px]">Hourly wage<Input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="$" autoComplete="off" /></label>
         <PrimaryButton type="submit" className="min-h-10" disabled={!isValid}>Save</PrimaryButton>
       </div>
@@ -406,12 +406,15 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
   const crew = staff.filter((s) => s.role === "crew");
   // The office's own time only goes toward what a job cost.
   const isOffice = (id: string) => staff.some((s) => s.user_id === id && s.role === "office");
+  const isTester = (id: string) => pay?.find((x) => x.user_id === id)?.in_payroll === false;
+  const paid = crew.filter((s) => !isTester(s.user_id));
   const crewTime = all.filter((e) => crew.some((s) => s.user_id === e.user_id));
+  const paidTime = crewTime.filter((e) => !isTester(e.user_id));
   const unpaid = unpaidDrives(crewTime, settings.drive_paid);
   const adpSettings = adp && adp !== "off" ? adp.adp : DEFAULT_ADP;
   const made = adp && adp !== "off" ? adp.made : null;
-  const weekEntries = entriesIn(crewTime, days[0], days[6]);
-  const lines = payLines(crewTime, crew.map((s) => ({ id: s.user_id, name: s.name, adpId: pay?.find((x) => x.user_id === s.user_id)?.adp_file_number ?? "" })), days[0], settings);
+  const weekEntries = entriesIn(paidTime, days[0], days[6]);
+  const lines = payLines(paidTime, paid.map((s) => ({ id: s.user_id, name: s.name, adpId: pay?.find((x) => x.user_id === s.user_id)?.adp_file_number ?? "" })), days[0], settings);
   const problems = exportProblems({ entries: weekEntries, lines, last: days[6], today: dayOf(now || 0), settings, adp: adpSettings });
   const hasTime = (id: string) => all.some((e) => e.user_id === id);
   const people = [
@@ -455,7 +458,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
     const his = all.filter((e) => e.user_id === p.user_id);
     const shown = his.filter((e) => days.includes(dayOf(e.in_at)));
     const worked = byDay(his.filter((e) => !unpaid.has(e.id)), now);
-    const isJobCost = isOffice(p.user_id);
+    const isJobCost = isOffice(p.user_id) || isTester(p.user_id);
     const total = days.reduce((n, d) => n + (worked.get(d) ?? 0), 0);
     const over = isJobCost ? 0 : Math.max(0, total - settings.overtime_after * 3_600_000);
     const waiting = isJobCost ? [] : shown.filter((e) => e.out_at && !e.approved_at);
@@ -471,7 +474,16 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
       },
       ...(waiting.length ? [{ label: "Approve week", disabled: Boolean(busy) || !isCurrent, onSelect: () => void approve(waiting, true, p.name) }] : []),
       ...(approved.length ? [{ label: "Take back approval", disabled: Boolean(busy) || !isCurrent, onSelect: () => void (window.confirm(`Take back approval of ${p.name}'s week?`) && approve(approved, false, p.name)) }] : []),
-      { label: isJobCost ? "Hourly wage" : "Wage and ADP ID", divider: true, onSelect: () => onSetup(true) }
+      { label: isJobCost ? "Hourly wage" : "Wage and ADP ID", divider: true, onSelect: () => onSetup(true) },
+      ...(isOffice(p.user_id) || !isCurrent ? [] : [{
+        label: isTester(p.user_id) ? "Put in payroll" : "Leave out of payroll",
+        note: isTester(p.user_id) ? "" : "For a login that's only for testing",
+        onSelect: () => {
+          const isIn = isTester(p.user_id);
+          if (!isIn && !window.confirm(`Leave ${p.name} out of payroll? Their hours won't be in the weekly totals or the ADP file.`)) return;
+          void saveInPayroll(p.user_id, isIn).then(load, (e) => setMessage(timeError(e)));
+        }
+      }])
     ];
     return (
       <GlassCard className="p-4">
@@ -527,7 +539,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
             );
           })}
         </div>
-        {isJobCost ? <div className="border-t border-[rgba(255,255,255,.2)] pt-2 text-[12px]">For job costs only. Never in the ADP file.</div> : null}
+        {isJobCost ? <div className="border-t border-[rgba(255,255,255,.2)] pt-2 text-[12px]">{isTester(p.user_id) ? "Not in payroll. Never in the weekly totals or the ADP file." : "For job costs only. Never in the ADP file."}</div> : null}
         {waiting.length ? (
           <PrimaryButton className="mt-2 min-h-11 w-full" disabled={Boolean(busy) || !isCurrent} onClick={() => void approve(waiting, true, p.name)}>{busy === p.user_id ? "Saving…" : `Approve ${duration(waiting.reduce((n, e) => n + (unpaid.has(e.id) ? 0 : msOf(e, now)), 0))}`}</PrimaryButton>
         ) : approved.length ? (
