@@ -10,10 +10,14 @@ import { supabase } from "@/lib/supabaseClient";
 type Invoice = { number: number; status: string; name: string; address: string; style: string; price: number; deposit: number; settled: boolean; payments: Array<{ amount: number; paid_on: string; kind: PaymentKind }> };
 const longDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
+// Where Zelle payments go. Has to be the one enrolled with the business account.
+const ZELLE = "nathan@vasseurfencing.com";
+
 // What the customer opens. No sign-in: the link itself is the key.
 export default function InvoicePage() {
   const token = String(useParams<{ token: string }>().token || "");
   const [invoice, setInvoice] = React.useState<Invoice | null | "failed">();
+  const [copied, setCopied] = React.useState(false);
   React.useEffect(() => {
     let stopped = false;
     void (async () => {
@@ -51,7 +55,21 @@ export default function InvoicePage() {
           {due !== owed ? row("Remaining balance", money(owed)) : null}
           {row(!owed ? "Paid in full" : invoice.status === "complete" ? "Balance due" : due ? "Deposit due now" : "Nothing due until your fence is finished", money(due), true)}
         </div>
-        {due ? <p className="mt-5 text-[14px]">Please make checks payable to Vasseur Fencing. Questions? Call or text {NATHAN.phone}.</p> : null}
+        {due ? (
+          <div className="mt-5 rounded-lg border border-neutral-300 p-4 text-[15px]">
+            <div className="font-bold">How to pay</div>
+            <div className="mt-2">
+              <span className="font-bold">Zelle:</span> in your bank&apos;s app, send {money(due)} to
+              <span className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                <span className="break-all font-bold">{ZELLE}</span>
+                <button type="button" onClick={() => void navigator.clipboard.writeText(ZELLE).then(() => setCopied(true), () => null)} className="min-h-11 rounded-lg border border-neutral-400 bg-white px-4 font-bold text-black print:hidden">{copied ? "Copied" : "Copy"}</button>
+              </span>
+              <span className="mt-1 block">Put &quot;Invoice {invoice.number}&quot; in the memo.</span>
+            </div>
+            <div className="mt-3 border-t border-neutral-200 pt-3"><span className="font-bold">Check:</span> make it payable to Vasseur Fencing.</div>
+            <div className="mt-3 text-[14px]">Questions? Call or text {NATHAN.phone}.</div>
+          </div>
+        ) : null}
         <p className="mt-3 text-[14px]">Thank you for trusting us with your fence!</p>
         <button type="button" onClick={() => window.print()} className="mt-6 min-h-12 w-full rounded-lg border border-neutral-400 bg-white font-bold text-black print:hidden">Print or save as PDF</button>
       </div>
