@@ -3,19 +3,18 @@
 import Link from "next/link";
 import React from "react";
 import { createPortal } from "react-dom";
-import MonthlyMoney from "@/components/MonthlyMoney";
+import MonthlyMoney, { Placeholder } from "@/components/MonthlyMoney";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
 import SwipeCards from "@/components/SwipeCards";
 import { GlassCard, SecondaryButton } from "@/components/ui";
 import { saveFile } from "@/lib/fileBundle";
-import { fetchJobNumbers, fileError } from "@/lib/jobFiles";
+import { fileError } from "@/lib/jobFiles";
 import { addUp, averages, installOf, csv, howLong, jobSize, jobStyle, moneyOf, type JobNumbers } from "@/lib/jobReport";
 import { money } from "@/lib/money";
-import { fetchPay } from "@/lib/officeTime";
 import { keepScrollTop, pageScroller } from "@/lib/quotesPlace";
-import { fetchStaff } from "@/lib/staff";
-import { dayName, dayOf, shiftDay } from "@/lib/timeMath";
+import { dayName, dayOf } from "@/lib/timeMath";
+import { lastTotals, loadTotals } from "@/lib/totalsData";
 
 const LINE = "border-t border-[rgba(255,255,255,.2)]";
 const FIELD = "min-h-11 w-full min-w-0 rounded-xl border bg-[rgb(28,38,32)] px-3 text-[16px] outline-none";
@@ -42,6 +41,8 @@ function groupBy(jobs: JobNumbers[], keyOf: (j: JobNumbers) => string) {
   return groups;
 }
 
+const noChanges = () => () => {};
+
 // How the page looked when a job was opened, so Back puts it all back.
 type Kept = { view: View; query: string; style: string; year: string; period: string; from: string; to: string; onlyReal: boolean; withPending: boolean; rows: number; cut: string; jobs: JobNumbers[]; salaries: Array<{ name: string; weekly: number }>; top: number };
 let kept: Kept | null = null;
@@ -52,8 +53,8 @@ export default function TotalsPage() {
     kept = null;
     return was ? keepScrollTop(was.top) : undefined;
   }, [was]);
-  const [jobs, setJobs] = React.useState<JobNumbers[] | null>(was?.jobs ?? null);
-  const [salaries, setSalaries] = React.useState<Array<{ name: string; weekly: number }>>(was?.salaries ?? []);
+  const [jobs, setJobs] = React.useState<JobNumbers[] | null>(() => was?.jobs ?? lastTotals()?.jobs ?? null);
+  const [salaries, setSalaries] = React.useState<Array<{ name: string; weekly: number }>>(() => was?.salaries ?? lastTotals()?.salaries ?? []);
   const [error, setError] = React.useState("");
   const [view, setView] = React.useState<View>(was?.view ?? "done");
   const [query, setQuery] = React.useState(was?.query ?? "");
@@ -71,14 +72,15 @@ export default function TotalsPage() {
   // Pulling down refreshes the bills too.
   const [loads, setLoads] = React.useState(0);
   const today = dayOf(Date.now());
-  const [portalReady, setPortalReady] = React.useState(false);
+  // There from the first moment when coming from another page.
+  const portalReady = React.useSyncExternalStore(noChanges, () => true, () => false);
 
   const load = React.useCallback(async () => {
     try {
-      const [list, pay, staff] = await Promise.all([fetchJobNumbers(), fetchPay(), fetchStaff()]);
-      setJobs(list);
+      const next = await loadTotals();
+      setJobs(next.jobs);
       setLoads((n) => n + 1);
-      setSalaries(pay.flatMap((p) => (p.weekly_salary ? [{ name: staff.find((s) => s.user_id === p.user_id)?.name ?? "", weekly: p.weekly_salary }] : [])));
+      setSalaries(next.salaries);
       setError("");
     } catch (e) {
       const why = fileError(e);
@@ -87,7 +89,6 @@ export default function TotalsPage() {
   }, []);
   React.useEffect(() => {
     const t = window.setTimeout(() => {
-      setPortalReady(true);
       if (new URLSearchParams(window.location.search).get("view") === "times" && !was) setView("times");
       void load();
     }, 0);
@@ -305,10 +306,10 @@ export default function TotalsPage() {
         </select>
       </div>
       {error ? <div role="alert" className="text-sm font-extrabold">{error}</div> : null}
-      {!jobs && !error ? <div className="text-sm">Loading…</div> : null}
 
+      {!jobs && !error && view === "monthly" ? <Placeholder /> : null}
       {jobs && view === "monthly" ? <MonthlyMoney jobs={all} weekly={weekly} year={year} since={firstDay} today={today} refreshKey={loads} /> : null}
-      {jobs && view !== "monthly" ? (
+      {(jobs || !error) && view !== "monthly" ? (
         <>
           <GlassCard className="grid grid-cols-[minmax(0,1fr)] gap-2 p-3">
             <input type="search" aria-label="Search jobs" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Customer, address or style" className={FIELD} style={{ WebkitAppearance: "none", appearance: "none" }} />
@@ -333,7 +334,7 @@ export default function TotalsPage() {
           </GlassCard>
 
           {laterJobs ? <button type="button" onClick={() => { setYear(nextYear); setPeriod(""); setStyle(""); }} className="min-h-11 text-left text-[14px] font-extrabold underline underline-offset-2">{laterJobs} more start{laterJobs === 1 ? "s" : ""} in {nextYear}. See {laterJobs === 1 ? "it" : "them"}</button> : null}
-          {!shown.length ? <GlassCard className="p-4 text-sm">{all.some(isInDates) ? "No jobs match that." : all.length && year !== ALL_YEARS ? `Nothing in ${year}${period ? " for those dates" : " yet"}.` : isAhead ? "Nothing sold is waiting to be done." : "Nothing yet. Jobs show up here once they're marked complete."}</GlassCard> : isAhead ? (
+          {!jobs ? <Placeholder /> : !shown.length ? <GlassCard className="p-4 text-sm">{all.some(isInDates) ? "No jobs match that." : all.length && year !== ALL_YEARS ? `Nothing in ${year}${period ? " for those dates" : " yet"}.` : isAhead ? "Nothing sold is waiting to be done." : "Nothing yet. Jobs show up here once they're marked complete."}</GlassCard> : isAhead ? (
             <>
               <GlassCard className="p-4">
                 <div className="text-base font-black">{sum.jobs} job{sum.jobs === 1 ? "" : "s"}, {Math.round(sum.feet).toLocaleString("en-US")} ft</div>

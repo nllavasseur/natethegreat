@@ -7,9 +7,10 @@ import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/u
 import { saveFile } from "@/lib/fileBundle";
 import { csv, type JobNumbers } from "@/lib/jobReport";
 import { money } from "@/lib/money";
-import { endBill, EVERY, fetchBills, fetchMonthWages, isDue, monthAfter, monthlyMoney, saveBill, type Bill, type MoneyRow, type MonthWages } from "@/lib/monthly";
-import { fetchBalances, owedOn, type Balances } from "@/lib/payments";
+import { endBill, EVERY, isDue, monthAfter, monthlyMoney, saveBill, type Bill, type MoneyRow, type MonthWages } from "@/lib/monthly";
+import { owedOn, type Balances } from "@/lib/payments";
 import { isNotSetUp } from "@/lib/staff";
+import { lastMonthly, loadMonthly } from "@/lib/totalsData";
 
 const LINE = "border-t border-[rgba(255,255,255,.2)]";
 const FIELD = "min-h-11 w-full min-w-0 rounded-xl border bg-[rgb(28,38,32)] px-3 text-[16px] outline-none";
@@ -160,16 +161,25 @@ function BillForm({ bill, thisMonth, onDone, onClose }: { bill: Bill | null; thi
   );
 }
 
+// Holds the page's shape while it loads, so nothing jumps.
+export function Placeholder() {
+  return (
+    <div role="status" aria-label="Loading">
+      <GlassCard className="grid min-h-[340px] place-items-center p-4 text-sm">Loading…</GlassCard>
+    </div>
+  );
+}
+
 // jobs: completed ones. since: when there started being anything to count.
 export default function MonthlyMoney({ jobs, weekly, year, since, today, refreshKey }: { jobs: JobNumbers[]; weekly: number; year: string; since: string; today: string; refreshKey: number }) {
-  const [bills, setBills] = React.useState<Bill[] | "off" | null>(null);
-  const [wages, setWages] = React.useState<MonthWages | null>(null);
-  const [balances, setBalances] = React.useState<Balances | "off" | null>(null);
+  const [bills, setBills] = React.useState<Bill[] | "off" | null>(() => lastMonthly()?.bills ?? null);
+  const [wages, setWages] = React.useState<MonthWages | null>(() => lastMonthly()?.wages ?? null);
+  const [balances, setBalances] = React.useState<Balances | "off" | null>(() => lastMonthly()?.balances ?? null);
   const [failed, setFailed] = React.useState(false);
   const [picked, setPicked] = React.useState("");
   const [editing, setEditing] = React.useState<Bill | "new" | null>(null);
   const load = React.useCallback(async () => {
-    const [b, w, p] = await Promise.all([fetchBills(), fetchMonthWages().catch(() => null), fetchBalances()]);
+    const { bills: b, wages: w, balances: p } = await loadMonthly();
     if (p) setBalances(p);
     if (b) setBills(b);
     if (w) setWages(w);
@@ -222,7 +232,7 @@ export default function MonthlyMoney({ jobs, weekly, year, since, today, refresh
   return (
     <>
       {failed ? <div role="alert" className="text-sm font-extrabold">Couldn&apos;t load your bills and wages. Check your signal and pull down to try again.</div> : null}
-      {!bills || !wages || !balances ? failed ? null : <div className="text-sm">Loading…</div> : (
+      {!bills || !wages || !balances ? failed ? null : <Placeholder /> : (
         <>
           <GlassCard className="p-4">
             <div className="flex items-baseline justify-between gap-3"><div className="text-base font-black">Money in and out</div><div className={"text-[15px] font-black tabular-nums " + tone(total.left)}>{signed(total.left)}</div></div>
