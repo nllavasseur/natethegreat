@@ -10,6 +10,8 @@ import { MAX_NOTE_PHOTOS, removeNotePhotos, uploadNotePhotos } from "@/lib/noteP
 import { toKey } from "@/lib/schedule";
 
 const dayText = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+// Daily notes wait until 7 that morning.
+const isBeforeSeven = () => new Date().getHours() < 7;
 const list = (names: string[]) => (names.length > 2 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join(" and "));
 
 export function Panel({ label, onClose, children }: React.PropsWithChildren<{ label: string; onClose: () => void }>) {
@@ -92,7 +94,7 @@ export const OFFICE_TARGET: NoteTarget = { key: "office", audience: "office", la
 export function officeTargets(day: string | null, meId: string, people: Person[]): NoteTarget[] {
   const others = people.filter((p) => p.id !== meId).sort((a, b) => Number(a.role === "crew") - Number(b.role === "crew"));
   const crew = others.filter((p) => p.role === "crew").map((p) => p.name);
-  const today = day === toKey(new Date()) ? " That's today, so it notifies them now." : "";
+  const today = day === toKey(new Date()) ? (isBeforeSeven() ? " It notifies them at 7 AM." : " That's today, so it notifies them now.") : "";
   const help = (names: string[]) => {
     const who = list(names) || "No one yet";
     return day ? `For ${who} on ${dayText(day)}.${today}` : `Notifies ${who} as soon as you send it.`;
@@ -104,7 +106,7 @@ export function officeTargets(day: string | null, meId: string, people: Person[]
   ];
 }
 
-export function NoteForm({ title, targets, day = null, onDay, job, onClose, onPosted }: { title: string; targets: NoteTarget[]; day?: string | null; onDay?: (day: string) => void; job?: { id: string; name: string }; onClose: () => void; onPosted: (message: string) => void }) {
+export function NoteForm({ title, targets, day = null, dayField, dayInfo, job, onClose, onPosted }: { title: string; targets: NoteTarget[]; day?: string | null; dayField?: React.ReactNode; dayInfo?: React.ReactNode; job?: { id: string; name: string }; onClose: () => void; onPosted: (message: string) => void }) {
   const [body, setBody] = React.useState("");
   const [picked, setPicked] = React.useState(targets.length === 1 ? targets[0].key : "");
   const to = targets.find((t) => t.key === picked);
@@ -129,7 +131,7 @@ export function NoteForm({ title, targets, day = null, onDay, job, onClose, onPo
       id = await postCrewNote({ audience: to.audience, toUser: to.toUser, body, day, jobId: job?.id, photos: paths });
       notesChanged();
       const sent = await notifyCrew(id);
-      if (day && day !== toKey(new Date())) return onPosted(sent.ok ? "Note saved. They get a notification that morning." : "Note saved. It pops up when they open the app that day.");
+      if (day && (day !== toKey(new Date()) || isBeforeSeven())) return onPosted(sent.ok ? "Note saved. They get a notification that morning." : "Note saved. It pops up when they open the app that day.");
       onPosted(
         sent.ok
           ? sent.phones
@@ -152,27 +154,22 @@ export function NoteForm({ title, targets, day = null, onDay, job, onClose, onPo
     <Panel label={title} onClose={() => !busy && isEmpty && onClose()}>
       <div className="text-lg font-black">{title}</div>
       {job ? <div className="break-words text-sm font-extrabold">About {job.name}</div> : null}
-      {onDay ? (
-        <input
-          type="date"
-          aria-label="Day"
-          value={day ?? ""}
-          min={toKey(new Date())}
-          disabled={busy}
-          onChange={(e) => e.target.value >= toKey(new Date()) && onDay(e.target.value)}
-          className="mt-2 block min-h-11 w-full min-w-0 rounded-xl border px-3 text-[16px] outline-none"
-          style={{ WebkitAppearance: "none", appearance: "none" }}
-        />
-      ) : null}
-      {targets.length > 1 ? (
-        <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-label="Who it's for">
-          {targets.map((t) => (
-            <button key={t.key} type="button" aria-pressed={t === to} onClick={() => setPicked(t.key)} className={"min-h-11 min-w-0 truncate rounded-xl border px-2 text-sm font-extrabold " + (t === to ? "border-[rgb(31,200,120)] bg-[rgba(31,200,120,.28)]" : "border-[rgba(255,255,255,.18)] bg-[rgba(255,255,255,.06)]")}>
-              {t.label}
-            </button>
-          ))}
+      {targets.length > 1 || dayField ? (
+        <div className={"mt-2 grid gap-2 " + (targets.length > 1 && dayField ? "grid-cols-2" : "")}>
+          {targets.length > 1 ? (
+            <div className={"relative flex min-h-11 min-w-0 items-center justify-between gap-2 rounded-xl border px-3 text-[15px] font-extrabold " + (to ? "border-[rgb(31,200,120)] bg-[rgb(31,77,58)]" : "border-[rgb(255,214,10)] bg-[rgba(0,0,0,.25)]")}>
+              <span className="min-w-0 truncate" aria-hidden="true">{to?.label ?? "Who's it for?"}</span>
+              <span aria-hidden="true">▾</span>
+              <select aria-label="Who it's for" value={picked} disabled={busy} onChange={(e) => setPicked(e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer text-[16px] text-black opacity-0">
+                <option value="" disabled>Who&apos;s it for?</option>
+                {targets.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+              </select>
+            </div>
+          ) : null}
+          {dayField}
         </div>
       ) : null}
+      {dayInfo}
       <div className="mt-2 text-[13px] text-[var(--muted)]">{to?.help ?? "Pick who it's for."}</div>
       <textarea autoFocus rows={5} maxLength={NOTE_MAX} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Note" placeholder="Write your note…" className="mt-3 w-full resize-none rounded-xl border px-3 py-2.5 text-[16px] outline-none" />
       <div className="mt-2 flex flex-wrap gap-2">

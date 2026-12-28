@@ -3,6 +3,7 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { canFinish, NoteForm, NoteMessage, OfficeNote, officeTargets } from "@/components/CrewNotes";
+import { DayField, DayJobNames, useDayJobs } from "@/components/DayPicker";
 import { SwipeAway, TrashButton, TrashPanel } from "@/components/NoteTrash";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
@@ -70,6 +71,7 @@ export default function NotesPage() {
   const [heading, setHeading] = React.useState<-1 | 0 | 1>(0);
   // The day a new note is for, or null for a general one.
   const [writing, setWriting] = React.useState<{ day: string | null } | null>(null);
+  const dayJobs = useDayJobs(Boolean(writing?.day));
   const [message, setMessage] = React.useState("");
   const trash = useNoteTrash();
   const { load: loadTrash } = trash;
@@ -287,7 +289,8 @@ export default function NotesPage() {
         <NoteForm
           title={writing.day ? "New daily note" : "New note"}
           day={writing.day}
-          onDay={writing.day ? (day) => setWriting({ day }) : undefined}
+          dayField={writing.day ? <DayField day={writing.day} jobs={dayJobs} onPick={(day) => setWriting({ day })} /> : undefined}
+          dayInfo={writing.day ? <DayJobNames day={writing.day} jobs={dayJobs} /> : undefined}
           targets={officeTargets(writing.day, meId, people)}
           onClose={() => setWriting(null)}
           onPosted={(text) => {

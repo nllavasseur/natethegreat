@@ -38,6 +38,7 @@ import { NoteForm, NoteMessage, canFinish, OfficeNote, officeTargets } from "@/c
 import NotePhotos from "@/components/NotePhotos";
 import CopyAddress from "@/components/CopyAddress";
 import AddJobFile from "@/components/AddJobFile";
+import { DayField, DayJobNames, useDayJobs } from "@/components/DayPicker";
 import { LostDayForm, type Move } from "@/components/LostDays";
 import { lostReason } from "@/lib/lostDays";
 import { AddPayment } from "@/components/Payments";
@@ -2072,6 +2073,7 @@ export default function CalendarPage() {
   const visitsOn = (dayKey: string) => visits.filter((v) => toKey(new Date(v.at)) === dayKey);
   // day: null for a general note.
   const [noteForm, setNoteForm] = React.useState<{ day: string | null } | null>(null);
+  const noteDayJobs = useDayJobs(Boolean(noteForm?.day));
   const [noteMessage, setNoteMessage] = React.useState("");
   const clearNoteMessage = React.useCallback(() => setNoteMessage(""), []);
   const loadCrewNotes = React.useCallback(async () => {
@@ -4084,8 +4086,10 @@ export default function CalendarPage() {
       ) : null}
       {noteForm ? (
         <NoteForm
-          title={noteForm.day ? `Note for ${dayLabel(noteForm.day)}` : "New note"}
+          title={noteForm.day ? "New daily note" : "New note"}
           day={noteForm.day}
+          dayField={noteForm.day ? <DayField day={noteForm.day} jobs={noteDayJobs} onPick={(day) => setNoteForm({ day })} /> : undefined}
+          dayInfo={noteForm.day ? <DayJobNames day={noteForm.day} jobs={noteDayJobs} /> : undefined}
           targets={officeTargets(noteForm.day, meId, people)}
           onClose={() => setNoteForm(null)}
           onPosted={(message) => {
