@@ -36,8 +36,9 @@ async function call(name: string, args: Record<string, unknown>) {
   if (error) throw error;
   return data;
 }
-export const saveTime = (e: { id: string | null; userId: string; kind: TimeKind; jobId: string | null; in: string; out: string | null; reason: string }) =>
-  call("vf_edit_time", { p_id: e.id, p_user: e.userId, p_kind: e.kind, p_job: e.jobId, p_in: e.in, p_out: e.out, p_reason: e.reason });
+export const saveTime = (e: { id: string | null; userId: string; kind: TimeKind; jobId: string | null; task: string | null; in: string; out: string | null; reason: string }) =>
+  call("vf_edit_time", { p_id: e.id, p_user: e.userId, p_kind: e.kind, p_job: e.jobId, p_in: e.in, p_out: e.out, p_reason: e.reason, p_task: e.task });
+export const saveWorkTasks = (tasks: string[]) => call("vf_set_work_tasks", { p_tasks: tasks });
 export const deleteTime = (id: string, reason: string) => call("vf_delete_time", { p_id: id, p_reason: reason });
 // How many were approved: any that changed since they were shown are left alone.
 export const approveTime = async (list: TimeEntry[], approve: boolean) =>

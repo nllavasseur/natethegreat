@@ -69,11 +69,17 @@ create table if not exists public.vf_time_settings (
   week_start int not null default 0 check (week_start between 0 and 6),
   overtime_after numeric(5, 2) not null default 40 check (overtime_after > 0)
 );
+-- What part of a job it was, like Holes. As it was called then, since the list changes.
+alter table public.vf_time_entries add column if not exists task text null check (length(task) between 1 and 40);
 -- The last five are only for the office.
 alter table public.vf_time_entries drop constraint if exists vf_time_entries_kind_check;
 alter table public.vf_time_entries add constraint vf_time_entries_kind_check check (kind in ('job', 'shop', 'drive', 'landfill', 'estimate', 'delivery', 'office', 'app'));
 -- between: driving to the first stop of the day and home from the last isn't paid.
 alter table public.vf_time_settings add column if not exists drive_paid text not null default 'between' check (drive_paid in ('all', 'between'));
+
+-- The parts of a job to pick from, in order. The office changes them.
+alter table public.vf_time_settings add column if not exists tasks text[] not null
+  default array['Tear out', 'Layout', 'Holes', 'Posts', 'Rails standard', 'Rails picture framed', 'Framing', 'Pickets', 'Trim', 'Gates', 'Clean up'];
 
 -- For ADP RUN's Time Sheet Import file.
 create table if not exists public.vf_adp_settings (
@@ -150,7 +156,8 @@ create trigger vf_mark_export_changed after insert or update or delete on public
 
 -- Clocks the person signed in in or out. The office's own time is only for job costs. p_action: 'in' (also switches jobs) or
 -- 'out'. p_at is the phone's time, used only when the tap was sent late.
-create or replace function public.vf_punch(p_id uuid, p_action text, p_kind text, p_job text, p_at timestamptz, p_lat double precision, p_lng double precision, p_accuracy double precision)
+drop function if exists public.vf_punch(uuid, text, text, text, timestamptz, double precision, double precision, double precision);
+create or replace function public.vf_punch(p_id uuid, p_action text, p_kind text, p_job text, p_at timestamptz, p_lat double precision, p_lng double precision, p_accuracy double precision, p_task text default null)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   me public.vf_staff;
@@ -159,6 +166,7 @@ declare
   at timestamptz;
   latest timestamptz;
   jname text;
+  part text := case when p_kind = 'job' then nullif(left(trim(p_task), 40), '') end;
 begin
   select * into me from public.vf_staff s where s.user_id = auth.uid() and s.active;
   if me.user_id is null then
@@ -193,7 +201,7 @@ begin
         raise exception 'job_gone';
       end if;
     end if;
-    if cur.id is not null and cur.kind = p_kind and cur.job_id is not distinct from p_job then
+    if cur.id is not null and cur.kind = p_kind and cur.job_id is not distinct from p_job and cur.task is not distinct from part then
       return;
     end if;
   elsif cur.id is null then
@@ -208,13 +216,14 @@ begin
     update public.vf_time_entries e set out_at = at, out_late = late, out_lat = p_lat, out_lng = p_lng, out_accuracy = p_accuracy where e.id = cur.id;
   end if;
   if p_action = 'in' then
-    insert into public.vf_time_entries (workspace_id, user_id, name, kind, job_id, job_name, in_at, in_late, in_lat, in_lng, in_accuracy)
-    values (me.workspace_id, me.user_id, me.name, p_kind, p_job, jname, at, late, p_lat, p_lng, p_accuracy);
+    insert into public.vf_time_entries (workspace_id, user_id, name, kind, job_id, job_name, task, in_at, in_late, in_lat, in_lng, in_accuracy)
+    values (me.workspace_id, me.user_id, me.name, p_kind, p_job, jname, part, at, late, p_lat, p_lng, p_accuracy);
   end if;
 end $$;
 
 -- Adds a missed shift (p_id null) or corrects one. Takes back any approval.
-create or replace function public.vf_edit_time(p_id uuid, p_user uuid, p_kind text, p_job text, p_in timestamptz, p_out timestamptz, p_reason text)
+drop function if exists public.vf_edit_time(uuid, uuid, text, text, timestamptz, timestamptz, text);
+create or replace function public.vf_edit_time(p_id uuid, p_user uuid, p_kind text, p_job text, p_in timestamptz, p_out timestamptz, p_reason text, p_task text default null)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   me public.vf_staff;
@@ -222,6 +231,7 @@ declare
   old_row public.vf_time_entries;
   new_row public.vf_time_entries;
   jname text;
+  part text := case when p_kind = 'job' then nullif(left(trim(p_task), 40), '') end;
 begin
   select * into me from public.vf_staff s where s.user_id = auth.uid() and s.active and s.role = 'office';
   if me.user_id is null then
@@ -270,11 +280,11 @@ begin
   end if;
 
   if p_id is null then
-    insert into public.vf_time_entries (workspace_id, user_id, name, kind, job_id, job_name, in_at, out_at)
-    values (me.workspace_id, p_user, who.name, p_kind, case when p_kind = 'job' then p_job end, jname, p_in, p_out)
+    insert into public.vf_time_entries (workspace_id, user_id, name, kind, job_id, job_name, task, in_at, out_at)
+    values (me.workspace_id, p_user, who.name, p_kind, case when p_kind = 'job' then p_job end, jname, part, p_in, p_out)
     returning * into new_row;
   else
-    update public.vf_time_entries e set kind = p_kind, job_id = case when p_kind = 'job' then p_job end, job_name = jname, in_at = p_in, out_at = p_out,
+    update public.vf_time_entries e set kind = p_kind, job_id = case when p_kind = 'job' then p_job end, job_name = jname, task = part, in_at = p_in, out_at = p_out,
       approved_at = null, approved_by_name = null
     where e.id = p_id returning * into new_row;
   end if;
@@ -351,6 +361,24 @@ begin
     drive_paid = coalesce(p_drive_paid, t.drive_paid);
 end $$;
 
+create or replace function public.vf_set_work_tasks(p_tasks text[])
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  list text[];
+begin
+  if not public.vf_is_office() then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  -- In the order given, without blanks or the same one twice.
+  select coalesce(array_agg(x.label order by x.first), '{}') into list
+  from (select left(trim(t.label), 40) as label, min(t.at) as first from unnest(p_tasks) with ordinality t (label, at) where trim(t.label) <> '' group by 1) x;
+  if cardinality(list) > 60 then
+    raise exception 'too_many';
+  end if;
+  insert into public.vf_time_settings (workspace_id, tasks) values (public.vf_my_workspace(), list)
+  on conflict (workspace_id) do update set tasks = excluded.tasks;
+end $$;
+
 create or replace function public.vf_set_adp(p_company_code text, p_regular_code text, p_overtime_code text)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
@@ -425,7 +453,7 @@ begin
       where e.out_at is null and e.reminded_at is null and e.in_at < now() - interval '1 hour'
       returning e.*
     )
-    select d.id, coalesce(d.job_name, initcap(case when d.kind in ('office', 'app') then d.kind || ' work' else d.kind end)), d.in_at, p.endpoint, p.user_id, s.role, p.p256dh, p.auth
+    select d.id, coalesce(d.job_name || coalesce(': ' || d.task, ''), initcap(case when d.kind in ('office', 'app') then d.kind || ' work' else d.kind end)), d.in_at, p.endpoint, p.user_id, s.role, p.p256dh, p.auth
     from due d
     join public.vf_staff s on s.user_id = d.user_id and s.active
     join public.vf_push_subscriptions p on p.user_id = d.user_id;
@@ -438,7 +466,7 @@ begin
     select p.oid::regprocedure as sig, p.proname as name from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.proname in (
       'vf_my_workspace', 'vf_mark_export_changed', 'vf_punch', 'vf_edit_time', 'vf_delete_time', 'vf_approve_time', 'vf_set_pay',
-      'vf_set_time_settings', 'vf_set_adp', 'vf_record_export', 'vf_job_hours', 'vf_take_clock_reminders')
+      'vf_set_time_settings', 'vf_set_work_tasks', 'vf_set_adp', 'vf_record_export', 'vf_job_hours', 'vf_take_clock_reminders')
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.name = 'vf_take_clock_reminders' then

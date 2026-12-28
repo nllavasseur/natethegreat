@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { installDates, type Install } from "@/components/crew/CrewShell";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
 import { toKey } from "@/lib/schedule";
-import { CLOCK_CHANGED, currentClock, fetchTime, knowsClock, punch, saveClock, sendPunches, waitingPunches, type Clock, type Place } from "@/lib/timeClock";
+import { CLOCK_CHANGED, currentClock, fetchTime, fetchTimeSettings, knowsClock, punch, savedTasks, saveClock, sendPunches, waitingPunches, type Clock, type Place } from "@/lib/timeClock";
 import { clockTime, dayName, dayOf, duration, placeName, shiftDay, workFor } from "@/lib/timeMath";
 
 const CHECK_MS = 60_000;
@@ -17,6 +17,24 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
   const [now, setNow] = React.useState(0);
   const [picking, setPicking] = React.useState(false);
   const [message, setMessage] = React.useState("");
+  // The job tapped, while they say which part of it.
+  const [job, setJob] = React.useState<Place | null>(null);
+  const [tasks, setTasks] = React.useState<string[]>([]);
+  React.useEffect(() => {
+    let stopped = false;
+    const t = window.setTimeout(() => {
+      setTasks(savedTasks());
+      void fetchTimeSettings().then(() => !stopped && setTasks(savedTasks()));
+    }, 0);
+    return () => {
+      stopped = true;
+      window.clearTimeout(t);
+    };
+  }, [picking]);
+  const close = () => {
+    setPicking(false);
+    setJob(null);
+  };
 
   React.useEffect(() => {
     let stopped = false;
@@ -60,7 +78,7 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
   }, [me.id]);
 
   const tap = async (action: "in" | "out", place: Place | null) => {
-    setPicking(false);
+    close();
     setMessage("");
     try {
       const refused = await punch(me.id, action, place);
@@ -77,17 +95,22 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
   const todayKey = toKey(today);
   const todays = installs.filter((j) => j.days.includes(todayKey));
   const others = installs.filter((j) => !todays.includes(j));
-  const name = clock ? placeName({ kind: clock.place.kind, job_name: clock.place.name }) : "";
+  const name = clock ? placeName({ kind: clock.place.kind, job_name: clock.place.name, task: null }) : "";
   const startDay = clock ? dayOf(clock.since) : "";
   const row = (place: Place, sub: string) => {
     const isCurrent = clock?.place.kind === place.kind && clock.place.jobId === place.jobId;
     return (
-      <button key={place.jobId ?? place.kind} type="button" disabled={isCurrent} onClick={() => void tap("in", place)} className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border border-[rgba(255,255,255,.2)] bg-[rgba(255,255,255,.08)] px-4 py-2 text-left disabled:opacity-60">
+      <button key={place.jobId ?? place.kind} type="button" disabled={isCurrent && !(place.jobId && tasks.length)} onClick={() => (place.jobId && tasks.length ? setJob(place) : void tap("in", place))} className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border border-[rgba(255,255,255,.2)] bg-[rgba(255,255,255,.08)] px-4 py-2 text-left disabled:opacity-60">
         <span className="min-w-0">
           <span className="block truncate text-base font-extrabold">{place.name}</span>
           {sub ? <span className="block truncate text-[12px] text-[rgba(255,255,255,.8)]">{sub}</span> : null}
         </span>
-        {isCurrent ? <span className="shrink-0 text-[12px] font-extrabold">On now</span> : null}
+        <span className="flex shrink-0 items-center gap-2 text-[12px] font-extrabold">
+          {isCurrent ? "On now" : ""}
+          {place.jobId && tasks.length ? (
+            <svg viewBox="0 0 20 20" className="h-6 w-6" fill="currentColor" aria-hidden="true"><path d="M2 2h7v7H2ZM11 2h7v7h-7ZM2 11h7v7H2ZM11 11h7v7h-7Z" /></svg>
+          ) : null}
+        </span>
       </button>
     );
   };
@@ -100,13 +123,25 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
             <div className="min-w-0">
               <div className="text-[13px] font-extrabold text-[rgb(150,240,190)]">On the clock</div>
               <div className="break-words text-xl font-black leading-tight">{name}</div>
+              {clock.place.task ? <div className="break-words text-base font-extrabold">{clock.place.task}</div> : null}
               <div className="text-[13px]">Since {startDay === dayOf(now) ? "" : `${dayName(startDay)}, `}{clockTime(clock.since)}</div>
             </div>
             <div className="shrink-0 text-2xl font-black tabular-nums">{duration(Math.max(0, now - Date.parse(clock.since)))}</div>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2">
+            {clock.place.jobId && tasks.length ? (
+              <SecondaryButton
+                className="min-h-12"
+                onClick={() => {
+                  setJob(clock.place);
+                  setPicking(true);
+                }}
+              >
+                Change task
+              </SecondaryButton>
+            ) : null}
             <SecondaryButton className="min-h-12" onClick={() => setPicking(true)}>Switch job</SecondaryButton>
-            <PrimaryButton className="min-h-12 !border-[rgb(255,140,140)] !bg-[rgb(140,36,32)]" onClick={() => void tap("out", null)}>Clock out</PrimaryButton>
+            <PrimaryButton className={"min-h-12 " + (clock.place.jobId && tasks.length ? "col-span-2 " : "") + "!border-[rgb(255,140,140)] !bg-[rgb(140,36,32)]"} onClick={() => void tap("out", null)}>Clock out</PrimaryButton>
           </div>
         </>
       ) : (
@@ -120,18 +155,38 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
 
       {picking ? createPortal(
         <div className="vf-sharp fixed inset-0 z-[84] grid grid-cols-[minmax(0,1fr)] place-items-center p-3" role="dialog" aria-modal="true" aria-label={clock ? "Switch job" : "Clock in"}>
-          <div className="absolute inset-0 touch-none bg-black/60" onClick={() => setPicking(false)} />
+          <div className="absolute inset-0 touch-none bg-black/60" onClick={close} />
           <div className="relative flex max-h-[85dvh] w-full max-w-[520px] flex-col rounded-3xl border border-[rgba(255,255,255,.2)] bg-[rgb(28,38,32)] p-4">
-            <div className="text-lg font-black">{clock ? "Switch to" : "What are you working on?"}</div>
-            <div className="mt-3 grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain">
-              {todays.length ? <div className="text-[13px] font-extrabold text-[rgb(150,240,190)]">Today</div> : null}
-              {todays.map((j) => row({ kind: "job", jobId: j.id, name: j.name }, j.address))}
-              <div className="grid grid-cols-2 gap-2">{workFor(isOffice).map(([kind, label]) => row({ kind, jobId: null, name: label }, ""))}</div>
-              {others.length ? <div className="mt-2 text-[13px] font-extrabold text-[rgba(255,255,255,.85)]">Other jobs</div> : null}
-              {others.map((j) => row({ kind: "job", jobId: j.id, name: j.name }, [installDates(j), j.address].filter(Boolean).join(" · ")))}
-            </div>
+            {job ? (
+              <>
+                <div className="break-words text-lg font-black">{job.name}</div>
+                <div className="text-[13px]">What part are you on?</div>
+                <div className="mt-3 grid min-h-0 grid-cols-3 content-start gap-2 overflow-y-auto overscroll-contain">
+                  {tasks.map((task) => {
+                    const isOn = clock?.place.jobId === job.jobId && clock?.place.task === task;
+                    return (
+                      <button key={task} type="button" disabled={isOn} aria-pressed={isOn} onClick={() => void tap("in", { ...job, task })} className={"grid aspect-square place-items-center break-words rounded-xl border p-1.5 text-center text-[14px] font-extrabold leading-tight " + (isOn ? "border-[rgb(31,200,120)] bg-[rgb(31,77,58)] !opacity-100" : "border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.1)]")}>
+                        {task}
+                      </button>
+                    );
+                  })}
+                </div>
+                <SecondaryButton className="mt-3 min-h-11" disabled={clock?.place.jobId === job.jobId && !clock?.place.task} onClick={() => void tap("in", { ...job, task: null })}>Just the job</SecondaryButton>
+              </>
+            ) : (
+              <>
+                <div className="text-lg font-black">{clock ? "Switch to" : "What are you working on?"}</div>
+                <div className="mt-3 grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain">
+                  {todays.length ? <div className="text-[13px] font-extrabold text-[rgb(150,240,190)]">Today</div> : null}
+                  {todays.map((j) => row({ kind: "job", jobId: j.id, name: j.name }, j.address))}
+                  <div className="grid grid-cols-2 gap-2">{workFor(isOffice).map(([kind, label]) => row({ kind, jobId: null, name: label }, ""))}</div>
+                  {others.length ? <div className="mt-2 text-[13px] font-extrabold text-[rgba(255,255,255,.85)]">Other jobs</div> : null}
+                  {others.map((j) => row({ kind: "job", jobId: j.id, name: j.name }, [installDates(j), j.address].filter(Boolean).join(" · ")))}
+                </div>
+              </>
+            )}
             <div className="mt-3 text-[12px] text-[rgba(255,255,255,.8)]">The office sees where you are when you clock in and out. Not in between.</div>
-            <SecondaryButton className="mt-3 min-h-11" onClick={() => setPicking(false)}>Cancel</SecondaryButton>
+            <div className="mt-3 grid grid-flow-col auto-cols-fr gap-2">{job ? <SecondaryButton className="min-h-11" onClick={() => setJob(null)}>Back to jobs</SecondaryButton> : null}<SecondaryButton className="min-h-11" onClick={close}>Cancel</SecondaryButton></div>
           </div>
         </div>,
         document.body

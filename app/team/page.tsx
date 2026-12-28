@@ -30,6 +30,7 @@ export default function CrewPage() {
   const [menu, setMenu] = React.useState<OpenMenu | null>(null);
   const closeMenu = React.useCallback(() => setMenu(null), []);
   const [setupOpen, setSetupOpen] = React.useState(false);
+  const [tasksOpen, setTasksOpen] = React.useState(false);
   const actions = [
     {
       label: "Payroll setup",
@@ -37,6 +38,14 @@ export default function CrewPage() {
       onSelect: () => {
         setSection("hours");
         setSetupOpen(true);
+      }
+    },
+    {
+      label: "Job tasks",
+      note: "Tear out, layout, holes and the rest",
+      onSelect: () => {
+        setSection("hours");
+        setTasksOpen(true);
       }
     },
     { label: "Employees", note: "Add someone or shut off their access", onSelect: () => setSection("people") },
@@ -60,7 +69,7 @@ export default function CrewPage() {
         <h1 className="!text-xl font-black !normal-case !tracking-tight">{SECTIONS.find((s) => s.key === section)?.label}</h1>
         <DotsButton label="Crew options" title="Crew" actions={actions} onOpen={setMenu} />
       </div>
-      {section === "hours" ? <CrewTime installs={installs} today={today} timeOff={list ?? []} setupOpen={setupOpen} onSetup={setSetupOpen} onMenu={setMenu} /> : section === "off" ? <CrewDaysOff list={list} installs={installs} onRefresh={load} /> : <CrewPeople />}
+      {section === "hours" ? <CrewTime installs={installs} today={today} timeOff={list ?? []} setupOpen={setupOpen} onSetup={setSetupOpen} tasksOpen={tasksOpen} onTasks={setTasksOpen} onMenu={setMenu} /> : section === "off" ? <CrewDaysOff list={list} installs={installs} onRefresh={load} /> : <CrewPeople />}
       {menu ? <ActionMenu menu={menu} onClose={closeMenu} /> : null}
       {portalReady
         ? createPortal(

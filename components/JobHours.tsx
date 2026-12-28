@@ -25,6 +25,10 @@ export default function JobHours({ jobId, laborPrice }: { jobId: string; laborPr
   const hours = rows.reduce((n, r) => n + r.hours, 0);
   const cost = rows.reduce((n, r) => n + (r.cost ?? 0), 0);
   const missing = rows.filter((r) => r.cost == null).map((r) => r.name);
+  // Longest first, with time no one put a part to at the end.
+  const parts = new Map<string, number>();
+  for (const r of rows) for (const [task, n] of Object.entries(r.tasks)) parts.set(task, (parts.get(task) ?? 0) + n);
+  const byPart = [...parts].sort(([a, x], [b, y]) => Number(!a) - Number(!b) || y - x);
   const line = (label: string, value: string, className = "") => (
     <div className={"flex justify-between gap-3 " + className}>
       <div>{label}</div>
@@ -47,7 +51,13 @@ export default function JobHours({ jobId, laborPrice }: { jobId: string; laborPr
             {line("Wages so far", missing.length === rows.length ? "Not set" : money(cost))}
             {line("Labor in the estimate", money(laborPrice))}
           </div>
-          {missing.length ? <div className="text-[12px] text-[rgb(255,214,10)]">Not counting {missing.join(" and ")}. Set the hourly wage on the Time page.</div> : null}
+          {byPart.some(([task]) => task) ? (
+            <div className="mt-1 grid gap-2 border-t border-[rgba(255,255,255,.3)] pt-3">
+              <div className="font-black">By part of the job</div>
+              {byPart.map(([task, n]) => <React.Fragment key={task}>{line(task || "Not picked", `${n.toFixed(2)} hrs`)}</React.Fragment>)}
+            </div>
+          ) : null}
+          {missing.length ? <div className="text-[12px] text-[rgb(255,214,10)]">Not counting {missing.join(" and ")}. Set the hourly wage on the Crew page.</div> : null}
         </div>
       </GlassCard>
     </>

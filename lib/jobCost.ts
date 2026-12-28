@@ -1,7 +1,7 @@
 import { dayOf, msOf, unpaidDrives, weekOf, type TimeEntry, type TimeSettings } from "@/lib/timeMath";
 
 const OVERTIME_PAY = 1.5;
-export type JobHours = { user_id: string; name: string; hours: number; overtime: number; cost: number | null; on_now: boolean };
+export type JobHours = { user_id: string; name: string; hours: number; overtime: number; cost: number | null; on_now: boolean; tasks: Record<string, number> };
 
 // What a job's hours cost in wages. entries: everything those people did in the same
 // weeks, since a job done after someone's 40 hours is the one that costs overtime.
@@ -18,11 +18,12 @@ export function jobHours({ jobId, entries, wages, hourly, settings, now }: { job
     if (e.job_id !== jobId) continue;
     const overtime = hourly.has(e.user_id) ? Math.min(hours, Math.max(0, before + hours - settings.overtime_after)) : 0;
     const wage = wages.get(e.user_id);
-    const row = rows.get(e.user_id) ?? { user_id: e.user_id, name: e.name, hours: 0, overtime: 0, cost: wage == null ? null : 0, on_now: false };
+    const row = rows.get(e.user_id) ?? { user_id: e.user_id, name: e.name, hours: 0, overtime: 0, cost: wage == null ? null : 0, on_now: false, tasks: {} };
     row.hours += hours;
     row.overtime += overtime;
     if (wage != null) row.cost = (row.cost ?? 0) + (hours - overtime + overtime * OVERTIME_PAY) * wage;
     row.on_now ||= !e.out_at;
+    row.tasks[e.task ?? ""] = (row.tasks[e.task ?? ""] ?? 0) + hours;
     rows.set(e.user_id, row);
   }
   return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name));

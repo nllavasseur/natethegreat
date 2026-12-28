@@ -2,7 +2,7 @@ import { isNotSetUp } from "@/lib/staff";
 import { supabase } from "@/lib/supabaseClient";
 import { DEFAULT_SETTINGS, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
 
-export type Place = { kind: TimeKind; jobId: string | null; name: string };
+export type Place = { kind: TimeKind; jobId: string | null; name: string; task?: string | null };
 type Spot = { lat: number; lng: number; accuracy: number };
 // Taps wait here until they're sent, with the time they happened.
 type Punch = { id: string; userId: string; action: "in" | "out"; place: Place | null; at: string; spot: Spot | null };
@@ -34,7 +34,7 @@ export function currentClock(userId: string): Clock {
   for (const p of queue()) {
     if (p.userId !== userId) continue;
     if (p.action === "out") clock = null;
-    else if (p.place && !(clock && clock.place.kind === p.place.kind && clock.place.jobId === p.place.jobId)) clock = { place: p.place, since: p.at };
+    else if (p.place && !(clock && clock.place.kind === p.place.kind && clock.place.jobId === p.place.jobId && (clock.place.task ?? null) === (p.place.task ?? null))) clock = { place: p.place, since: p.at };
   }
   return clock;
 }
@@ -97,7 +97,8 @@ async function sendAll(userId: string) {
         p_at: p.at,
         p_lat: p.spot?.lat ?? null,
         p_lng: p.spot?.lng ?? null,
-        p_accuracy: p.spot?.accuracy ?? null
+        p_accuracy: p.spot?.accuracy ?? null,
+        p_task: p.place?.task ?? null
       });
       if (error) {
         // Only the database saying no is final. Anything else is tried again.
@@ -113,7 +114,7 @@ async function sendAll(userId: string) {
   return refused;
 }
 
-export const TIME_COLUMNS = "id,user_id,name,kind,job_id,job_name,in_at,out_at,in_lat,in_lng,in_accuracy,out_lat,out_lng,out_accuracy,in_late,out_late,approved_at,approved_by_name";
+export const TIME_COLUMNS = "id,user_id,name,kind,job_id,job_name,task,in_at,out_at,in_lat,in_lng,in_accuracy,out_lat,out_lng,out_accuracy,in_late,out_late,approved_at,approved_by_name";
 
 // The database only gives an employee their own. "off": the clock isn't set up.
 export async function fetchTime(sinceDay: string, beforeDay = "9999-01-01"): Promise<TimeEntry[] | "off" | null> {
@@ -126,11 +127,17 @@ export async function fetchTime(sinceDay: string, beforeDay = "9999-01-01"): Pro
   }
 }
 
+const TASKS_KEY = "vf_work_tasks_v1";
+// The parts of a job, kept on the phone for clocking in without a signal.
+export const savedTasks = () => read<string[]>(TASKS_KEY, []);
+
 export async function fetchTimeSettings(): Promise<TimeSettings> {
   try {
     // Everything, so it still works before the database has the newest setting.
     const { data } = await supabase.from("vf_time_settings").select("*").limit(1);
     const row = data?.[0];
+    const tasks = data && !row ? DEFAULT_SETTINGS.tasks : row?.tasks;
+    if (Array.isArray(tasks)) window.localStorage.setItem(TASKS_KEY, JSON.stringify(tasks));
     return row ? { ...DEFAULT_SETTINGS, ...row, overtime_after: Number(row.overtime_after) } : DEFAULT_SETTINGS;
   } catch {
     return DEFAULT_SETTINGS;
@@ -140,7 +147,7 @@ export async function fetchTimeSettings(): Promise<TimeSettings> {
 export function saveClock(userId: string, entries: TimeEntry[]) {
   // The office can read everyone's.
   const open = entries.find((e) => !e.out_at && e.user_id === userId);
-  const clock: Clock = open ? { place: { kind: open.kind, jobId: open.job_id, name: open.job_name || "" }, since: open.in_at } : null;
+  const clock: Clock = open ? { place: { kind: open.kind, jobId: open.job_id, name: open.job_name || "", task: open.task }, since: open.in_at } : null;
   try {
     window.localStorage.setItem(STATE_KEY, JSON.stringify({ userId, clock }));
   } catch {

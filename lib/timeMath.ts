@@ -11,6 +11,8 @@ export type TimeEntry = {
   kind: TimeKind;
   job_id: string | null;
   job_name: string | null;
+  // Which part of the job.
+  task?: string | null;
   in_at: string;
   out_at: string | null;
   in_lat: number | null;
@@ -24,8 +26,11 @@ export type TimeEntry = {
   approved_at: string | null;
   approved_by_name: string | null;
 };
-export type TimeSettings = { pay_frequency: "weekly" | "biweekly" | "semimonthly" | "monthly"; week_start: number; overtime_after: number; drive_paid: "all" | "between" };
-export const DEFAULT_SETTINGS: TimeSettings = { pay_frequency: "weekly", week_start: 0, overtime_after: 40, drive_paid: "between" };
+export type TimeSettings = { pay_frequency: "weekly" | "biweekly" | "semimonthly" | "monthly"; week_start: number; overtime_after: number; drive_paid: "all" | "between"; tasks: string[] };
+export const DEFAULT_SETTINGS: TimeSettings = { pay_frequency: "weekly", week_start: 0, overtime_after: 40, drive_paid: "between",
+  // Until the office changes them. The same as the database starts with.
+  tasks: ["Tear out", "Layout", "Holes", "Posts", "Rails standard", "Rails picture framed", "Framing", "Pickets", "Trim", "Gates", "Clean up"]
+};
 
 // The company's days, whatever the phone is set to.
 const DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" });
@@ -41,7 +46,7 @@ export function weekOf(day: string, weekStart: number) {
   return shiftDay(day, -((dow - weekStart + 7) % 7));
 }
 
-export const placeName = (e: { kind: TimeKind; job_name: string | null }) => (e.kind === "job" ? e.job_name || "Job" : { ...WORK, ...OFFICE_WORK }[e.kind]);
+export const placeName = (e: { kind: TimeKind; job_name: string | null; task?: string | null }) => (e.kind === "job" ? `${e.job_name || "Job"}${e.task ? `: ${e.task}` : ""}` : { ...WORK, ...OFFICE_WORK }[e.kind]);
 export const msOf = (e: { in_at: string; out_at: string | null }, now: number) => Math.max(0, (e.out_at ? Date.parse(e.out_at) : now) - Date.parse(e.in_at));
 export function duration(ms: number) {
   const min = Math.floor(ms / 60_000);

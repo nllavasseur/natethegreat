@@ -10,7 +10,7 @@ import TimeClock from "@/components/crew/TimeClock";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { adpFile, DEFAULT_ADP, entriesIn, exportProblems, payLines, type AdpSettings, type PayLine } from "@/lib/adpExport";
 import { readLast, recall, saveLast } from "@/lib/lastSeen";
-import { approveTime, deleteTime, fetchAdp, fetchEdits, fetchJobOptions, fetchOpenEntries, fetchPay, jobSpot, milesBetween, recordExport, saveAdp, savePay, saveTime, saveTimeSettings, timeError, type JobOption, type Pay, type TimeEdit, type TimeExport } from "@/lib/officeTime";
+import { approveTime, deleteTime, fetchAdp, fetchEdits, fetchJobOptions, fetchOpenEntries, fetchPay, jobSpot, milesBetween, recordExport, saveAdp, savePay, saveTime, saveWorkTasks, saveTimeSettings, timeError, type JobOption, type Pay, type TimeEdit, type TimeExport } from "@/lib/officeTime";
 import { fetchStaff, readSavedMe, type StaffRow } from "@/lib/staff";
 import { CLOCK_CHANGED, fetchTime, fetchTimeSettings, TIME_COLUMNS } from "@/lib/timeClock";
 import { byDay, clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, momentOf, msOf, placeName, shiftDay, timeOf, unpaidDrives, weekOf, workFor, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
@@ -28,9 +28,10 @@ const PICKER = { WebkitAppearance: "none", appearance: "none" } as const;
 
 type Editing = { entry: TimeEntry | null; userId: string; name: string; day: string };
 
-function EditForm({ editing, jobs, isOffice, onDone, onClose }: { editing: Editing; jobs: JobOption[]; isOffice: boolean; onDone: () => void; onClose: () => void }) {
+function EditForm({ editing, jobs, tasks, isOffice, onDone, onClose }: { editing: Editing; jobs: JobOption[]; tasks: string[]; isOffice: boolean; onDone: () => void; onClose: () => void }) {
   const e = editing.entry;
   const [place, setPlace] = React.useState(e ? (e.kind === "job" ? `job:${e.job_id}` : e.kind) : "");
+  const [task, setTask] = React.useState(e?.task ?? "");
   const [inDay, setInDay] = React.useState(e ? dayOf(e.in_at) : editing.day);
   const [inTime, setInTime] = React.useState(e ? timeOf(e.in_at) : "07:00");
   const [outDay, setOutDay] = React.useState(e?.out_at ? dayOf(e.out_at) : e ? dayOf(e.in_at) : editing.day);
@@ -56,7 +57,7 @@ function EditForm({ editing, jobs, isOffice, onDone, onClose }: { editing: Editi
   const save = (ev: React.FormEvent) => {
     ev.preventDefault();
     const [kind, ...id] = place.split(":");
-    void run(() => saveTime({ id: e?.id ?? null, userId: editing.userId, kind: kind as TimeKind, jobId: kind === "job" ? id.join(":") : null, in: moment(inDay, inTime, e?.in_at), out: outTime ? moment(outDay, outTime, e?.out_at) : null, reason }));
+    void run(() => saveTime({ id: e?.id ?? null, userId: editing.userId, kind: kind as TimeKind, jobId: kind === "job" ? id.join(":") : null, task: kind === "job" ? task || null : null, in: moment(inDay, inTime, e?.in_at), out: outTime ? moment(outDay, outTime, e?.out_at) : null, reason }));
   };
   return (
     <Panel label={e ? "Fix time" : "Add time"} onClose={() => !busy && onClose()}>
@@ -69,6 +70,14 @@ function EditForm({ editing, jobs, isOffice, onDone, onClose }: { editing: Editi
             {options.map((j) => <option key={j.id} value={`job:${j.id}`}>{j.name}</option>)}
           </select>
         </label>
+        {place.startsWith("job:") && (tasks.length || task) ? (
+          <label className="grid gap-1 text-[13px] font-extrabold">Part of the job
+            <select value={task} onChange={(ev) => setTask(ev.target.value)} className={FIELD + " bg-[rgb(28,38,32)]"}>
+              <option value="">Just the job</option>
+              {[...new Set([...tasks, ...(e?.task ? [e.task] : [])])].map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </label>
+        ) : null}
         {([["In", inDay, setInDay, inTime, setInTime, true], ["Out", outDay, setOutDay, outTime, setOutTime, !e || Boolean(e.out_at)]] as const).map(([label, day, setDay, time, setTime, needed]) => (
           <div key={label} className="grid grid-cols-2 gap-2">
             <label className="grid min-w-0 gap-1 text-[13px] font-extrabold">{label} day<input required type="date" value={day} onChange={(ev) => setDay(ev.target.value)} className={FIELD} style={PICKER} /></label>
@@ -169,6 +178,59 @@ function AdpPanel({ lines, first, last, adp, shifts, made, onClose, onMade }: { 
   );
 }
 
+// The parts of a job to pick from when clocking in.
+function TaskList({ tasks, onClose, onSaved }: { tasks: string[]; onClose: () => void; onSaved: () => void }) {
+  const [list, setList] = React.useState(tasks);
+  const [adding, setAdding] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const next = [...list, ...(adding.trim() ? [adding.trim()] : [])];
+  const swap = (i: number) => setList((prev) => prev.map((t, n) => (n === i - 1 ? prev[i] : n === i ? prev[i - 1] : t)));
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await saveWorkTasks(next);
+      onSaved();
+      onClose();
+    } catch (e) {
+      setBusy(false);
+      setError(timeError(e));
+    }
+  };
+  return (
+    <Panel label="Job tasks" onClose={() => !busy && onClose()}>
+      <div className="text-lg font-black">Job tasks</div>
+      <div className="text-[13px]">What people pick from when they clock in to a job. Changing this doesn&apos;t change hours already on a job.</div>
+      <div className="mt-3 grid min-h-0 content-start gap-2 overflow-y-auto overscroll-contain">
+        {list.map((t, i) => (
+          <div key={i} className="grid grid-cols-[minmax(0,1fr)_44px_44px] gap-2">
+            <Input aria-label={`Task ${i + 1}`} maxLength={40} value={t} onChange={(e) => setList((prev) => prev.map((x, n) => (n === i ? e.target.value : x)))} />
+            <SecondaryButton aria-label={`Move ${t} up`} className="min-h-11 !px-0" disabled={!i} onClick={() => swap(i)}>↑</SecondaryButton>
+            <SecondaryButton aria-label={`Remove ${t}`} className="min-h-11 !px-0" onClick={() => setList((prev) => prev.filter((_, n) => n !== i))}>✕</SecondaryButton>
+          </div>
+        ))}
+        <form
+          className="grid grid-cols-[minmax(0,1fr)_96px] gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setList(next);
+            setAdding("");
+          }}
+        >
+          <Input aria-label="New task" maxLength={40} placeholder="Add a task" value={adding} onChange={(e) => setAdding(e.target.value)} />
+          <SecondaryButton type="submit" className="min-h-11" disabled={!adding.trim()}>Add</SecondaryButton>
+        </form>
+      </div>
+      {error ? <div role="alert" className="mt-2 text-sm font-extrabold text-[rgb(255,170,170)]">{error}</div> : null}
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <SecondaryButton className="min-h-11" disabled={busy} onClick={onClose}>Cancel</SecondaryButton>
+        <PrimaryButton className="min-h-11" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</PrimaryButton>
+      </div>
+    </Panel>
+  );
+}
+
 function AdpRow({ adp, onSaved }: { adp: AdpSettings; onSaved: () => void }) {
   const [values, setValues] = React.useState(adp);
   const [state, setState] = React.useState("");
@@ -227,7 +289,7 @@ type Last = { first: string; entries: TimeEntry[]; open: TimeEntry[]; edits: Tim
 const LAST_KEY = "vf_last_crew_time_v1";
 const isThisWeek = (l: Last | undefined): l is Last => Boolean(l && l.first === weekOf(dayOf(Date.now()), l.settings.week_start));
 
-export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup, onMenu }: { installs: Install[]; today: Date; timeOff: TimeOff[]; setupOpen: boolean; onSetup: (isOpen: boolean) => void; onMenu: (menu: OpenMenu) => void }) {
+export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup, tasksOpen, onTasks, onMenu }: { installs: Install[]; today: Date; timeOff: TimeOff[]; setupOpen: boolean; onSetup: (isOpen: boolean) => void; tasksOpen: boolean; onTasks: (isOpen: boolean) => void; onMenu: (menu: OpenMenu) => void }) {
   const [picked, setPicked] = React.useState("");
   const [openPicked, setOpenPicked] = React.useState("");
   const [openHeading, setOpenHeading] = React.useState<-1 | 0 | 1>(0);
@@ -604,6 +666,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
           <SecondaryButton className="mt-3 min-h-11" onClick={() => setChoosing("")}>Close</SecondaryButton>
         </Panel>
       ) : null}
+      {tasksOpen && Array.isArray(entries) ? <TaskList tasks={settings.tasks} onClose={() => onTasks(false)} onSaved={() => void load()} /> : null}
       {setupOpen && Array.isArray(entries) ? (
         <Panel label="Payroll setup" onClose={() => onSetup(false)}>
           <div className="text-lg font-black">Payroll setup</div>
@@ -640,6 +703,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
           key={editing.entry?.id ?? "new"}
           editing={editing}
           jobs={jobs}
+          tasks={settings.tasks}
           isOffice={isOffice(editing.userId)}
           onClose={() => setEditing(null)}
           onDone={() => {
