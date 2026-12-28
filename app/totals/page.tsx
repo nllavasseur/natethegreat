@@ -3,6 +3,7 @@
 import Link from "next/link";
 import React from "react";
 import { createPortal } from "react-dom";
+import MonthlyMoney from "@/components/MonthlyMoney";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
 import SwipeCards from "@/components/SwipeCards";
@@ -18,7 +19,7 @@ import { dayName, dayOf, shiftDay } from "@/lib/timeMath";
 
 const LINE = "border-t border-[rgba(255,255,255,.2)]";
 const FIELD = "min-h-11 w-full min-w-0 rounded-xl border bg-[rgb(28,38,32)] px-3 text-[16px] outline-none";
-const VIEWS = { done: "Completed", ahead: "Coming up", times: "Analytics" } as const;
+const VIEWS = { done: "Completed", ahead: "Coming up", times: "Analytics", monthly: "Monthly" } as const;
 type View = keyof typeof VIEWS;
 const ALL_YEARS = "all";
 const MONTHS = [...Array(12).keys()].map((i) => ({ key: String(i + 1).padStart(2, "0"), label: new Date(Date.UTC(2026, i, 15)).toLocaleDateString("en-US", { timeZone: "UTC", month: "long" }) }));
@@ -67,6 +68,8 @@ export default function TotalsPage() {
   const [cut, setCut] = React.useState(was?.cut ?? "month");
   // Which way they're sliding, so the tab changes as the finger lifts.
   const [heading, setHeading] = React.useState<-1 | 0 | 1>(0);
+  // Pulling down refreshes the bills too.
+  const [loads, setLoads] = React.useState(0);
   const today = dayOf(Date.now());
   const [portalReady, setPortalReady] = React.useState(false);
 
@@ -74,6 +77,7 @@ export default function TotalsPage() {
     try {
       const [list, pay, staff] = await Promise.all([fetchJobNumbers(), fetchPay(), fetchStaff()]);
       setJobs(list);
+      setLoads((n) => n + 1);
       setSalaries(pay.flatMap((p) => (p.weekly_salary ? [{ name: staff.find((s) => s.user_id === p.user_id)?.name ?? "", weekly: p.weekly_salary }] : [])));
       setError("");
     } catch (e) {
@@ -134,7 +138,7 @@ export default function TotalsPage() {
   const installStyles = [...groupBy(timed, (j) => jobStyle(j.job))].map(([name, list]) => ({ name, ...installOf(list) })).sort((a, b) => a.laborPerFoot - b.laborPerFoot);
 
   const download = () => {
-    const name = { done: "Completed jobs", ahead: "Jobs coming up", times: "Job times" }[view];
+    const name = { done: "Completed jobs", ahead: "Jobs coming up", times: "Job times", monthly: "" }[view];
     const text = isAhead
       ? csv([
           ["Starts", "Job", "Status", "Address", "Style", "Feet", "Gates", "Customer price", "Labor in the price", "Your markup", "Materials", "Other costs", "Profit before labor"],
@@ -282,7 +286,7 @@ export default function TotalsPage() {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
         <h1 className="!text-xl font-black !normal-case !tracking-tight">{VIEWS[view]}</h1>
-        <div className="text-[13px]">{{ done: "Completed jobs, added up.", ahead: "A guess at what's sold but not done.", times: "What an install takes, from completed jobs." }[view]}</div>
+        <div className="text-[13px]">{{ done: "Completed jobs, added up.", ahead: "A guess at what's sold but not done.", times: "What an install takes, from completed jobs.", monthly: "Money in, money out and your bills." }[view]}</div>
         </div>
         <select
           aria-label="Year"
@@ -303,7 +307,8 @@ export default function TotalsPage() {
       {error ? <div role="alert" className="text-sm font-extrabold">{error}</div> : null}
       {!jobs && !error ? <div className="text-sm">Loading…</div> : null}
 
-      {jobs ? (
+      {jobs && view === "monthly" ? <MonthlyMoney jobs={all} weekly={weekly} year={year} since={firstDay} today={today} refreshKey={loads} /> : null}
+      {jobs && view !== "monthly" ? (
         <>
           <GlassCard className="grid grid-cols-[minmax(0,1fr)] gap-2 p-3">
             <input type="search" aria-label="Search jobs" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Customer, address or style" className={FIELD} style={{ WebkitAppearance: "none", appearance: "none" }} />
@@ -427,7 +432,7 @@ export default function TotalsPage() {
             <div className="vf-sharp fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate" aria-label="Totals pages">
               <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
                 <SwipeBar page="/totals">
-                  <div className="mx-auto grid w-full max-w-[560px] grid-cols-3 gap-2" role="group" aria-label="Show">
+                  <div className="mx-auto grid w-full max-w-[560px] grid-cols-4 gap-1.5" role="group" aria-label="Show">
                     {(Object.keys(VIEWS) as View[]).map((v) => (
                       <button
                         key={v}
@@ -444,7 +449,7 @@ export default function TotalsPage() {
                             setStyle("");
                           }
                         }}
-                        className={"min-h-12 rounded-2xl border px-1 text-[15px] font-black " + (v === view ? "border-[rgb(31,200,120)] bg-[rgb(31,77,58)]" : "border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.10)]")}
+                        className={"min-h-12 min-w-0 rounded-2xl border px-0.5 text-[13px] font-black " + (v === view ? "border-[rgb(31,200,120)] bg-[rgb(31,77,58)]" : "border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.10)]")}
                       >
                         {VIEWS[v]}
                       </button>
