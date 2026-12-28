@@ -5,6 +5,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
+import SwipeCards from "@/components/SwipeCards";
 import { GlassCard, SecondaryButton } from "@/components/ui";
 import { saveFile } from "@/lib/fileBundle";
 import { fetchJobNumbers, fileError } from "@/lib/jobFiles";
@@ -59,6 +60,9 @@ export default function TotalsPage() {
   const [onlyReal, setOnlyReal] = React.useState(false);
   const [withPending, setWithPending] = React.useState(false);
   const [rows, setRows] = React.useState(FIRST_JOBS);
+  const [cut, setCut] = React.useState("month");
+  // Which way they're sliding, so the tab changes as the finger lifts.
+  const [heading, setHeading] = React.useState<-1 | 0 | 1>(0);
   const today = dayOf(Date.now());
   const [portalReady, setPortalReady] = React.useState(false);
 
@@ -175,6 +179,52 @@ export default function TotalsPage() {
     </GlassCard>
   );
 
+  const jobsCard = (
+    <GlassCard className="p-4">
+      <div className="text-base font-black">Jobs</div>
+      {shown.slice(0, rows).map((j) => {
+        const m = moneyOf(j);
+        return (
+          <Link key={j.id} href={`/jobs/${encodeURIComponent(j.id)}`} className={"mt-2 flex items-start justify-between gap-3 pt-2 text-sm " + LINE}>
+            <span className="min-w-0"><span className="block break-words font-extrabold underline underline-offset-2">{j.name}</span><span className="block text-[12px]">{[j.status === "pending" ? "Pending" : j.day ? dayName(j.day) : "No date yet", jobStyle(j.job), `${jobSize(j.job).feet} ft`].join(" · ")}</span></span>
+            {view === "times" ? <span className="shrink-0 font-extrabold tabular-nums">{Number(j.hours) ? howLong(Number(j.hours)) : "–"}{j.left_out ? <span className="block text-right text-[12px]">left out</span> : null}</span> : (
+              <span className="shrink-0 text-right tabular-nums"><span className={"block font-extrabold " + profitColor(isAhead ? m.profit + m.wages : m.profit)}>{money(isAhead ? m.profit + m.wages : m.profit)}{isAhead || m.isReal ? "" : "*"}</span><span className="block text-[12px]">of {money(m.price)}</span></span>
+            )}
+          </Link>
+        );
+      })}
+      {shown.length > rows ? <SecondaryButton className="mt-3 min-h-11 w-full" onClick={() => setRows((n) => n + FIRST_JOBS)}>Show more ({shown.length - rows} left)</SecondaryButton> : null}
+      {view === "done" && shown.some((j) => !moneyOf(j).isReal) ? <div className={"mt-2 pt-2 text-[12px] " + LINE}>* Missing hours, a wage or what you paid for materials.</div> : null}
+    </GlassCard>
+  );
+  const cuts = [
+    { key: "month", label: "By month", card: () => table("By month", isAhead ? "Starts" : "Month", byMonth, undefined, isAhead ? undefined : canTakePay ? (r) => r.profit - monthWeeks(byMonth.find((m) => m.name === r.name)?.key ?? "") * weekly : undefined) },
+    { key: "style", label: "By style", card: () => table("By style", "Style", byStyle, setStyle) },
+    { key: "job", label: "By job", card: () => jobsCard }
+  ];
+  const at = Math.max(0, cuts.findIndex((c) => c.key === cut));
+  const sideBySide = (
+    <div>
+      <div className="mb-2 grid grid-cols-3 gap-2" role="group" aria-label="Break it down">
+        {cuts.map((c, i) => (
+          <button
+            key={c.key}
+            type="button"
+            aria-pressed={i === at + heading}
+            onClick={() => {
+              setHeading(0);
+              setCut(c.key);
+            }}
+            className={"min-h-11 rounded-xl border px-1 text-[14px] font-extrabold " + (i === at + heading ? "border-[rgba(185,135,255,.80)] bg-[rgba(150,80,255,.42)]" : "border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.22)]")}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+      <SwipeCards isLong keys={cuts.map((c) => c.key)} at={at} onAt={(n) => setCut(cuts[n].key)} onHeading={setHeading} render={(n) => cuts[n].card()} />
+    </div>
+  );
+
   return (
     <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+136px)]">
       <PullToRefresh onRefresh={load} />
@@ -225,8 +275,7 @@ export default function TotalsPage() {
                 </div>
                 <div className="mt-3 text-[12px] text-[var(--muted)]">A guess. Crew wages, your salaries, delivery, disposal and equipment come out of this as you pay them.</div>
               </GlassCard>
-              {byMonth.length > 1 ? table("By month", "Starts", byMonth) : null}
-              {byStyle.length > 1 ? table("By style", "Style", byStyle, setStyle) : null}
+              {sideBySide}
             </>
           ) : view === "done" ? (
             <>
@@ -263,8 +312,7 @@ export default function TotalsPage() {
                 ) : null}
                 <div className="mt-2 text-[12px] text-[var(--muted)]">Before payroll taxes, insurance, gas and other overhead.</div>
               </GlassCard>
-              {byStyle.length > 1 ? table("By style", "Style", byStyle, setStyle) : null}
-              {byMonth.length > 1 ? table("By month", "Month", byMonth, undefined, canTakePay ? (r) => r.profit - monthWeeks(byMonth.find((m) => m.name === r.name)?.key ?? "") * weekly : undefined) : null}
+              {sideBySide}
             </>
           ) : (
             <GlassCard className="p-4">
@@ -285,22 +333,7 @@ export default function TotalsPage() {
 
           {shown.length ? (
             <>
-              <GlassCard className="p-4">
-                <div className="text-base font-black">Jobs</div>
-                {shown.slice(0, rows).map((j) => {
-                  const m = moneyOf(j);
-                  return (
-                    <Link key={j.id} href={`/jobs/${encodeURIComponent(j.id)}`} className={"mt-2 flex items-start justify-between gap-3 pt-2 text-sm " + LINE}>
-                      <span className="min-w-0"><span className="block break-words font-extrabold underline underline-offset-2">{j.name}</span><span className="block text-[12px]">{[j.status === "pending" ? "Pending" : j.day ? dayName(j.day) : "No date yet", jobStyle(j.job), `${jobSize(j.job).feet} ft`].join(" · ")}</span></span>
-                      {view === "times" ? <span className="shrink-0 font-extrabold tabular-nums">{Number(j.hours) ? howLong(Number(j.hours)) : "–"}{j.left_out ? <span className="block text-right text-[12px]">left out</span> : null}</span> : (
-                        <span className="shrink-0 text-right tabular-nums"><span className={"block font-extrabold " + profitColor(isAhead ? m.profit + m.wages : m.profit)}>{money(isAhead ? m.profit + m.wages : m.profit)}{isAhead || m.isReal ? "" : "*"}</span><span className="block text-[12px]">of {money(m.price)}</span></span>
-                      )}
-                    </Link>
-                  );
-                })}
-                {shown.length > rows ? <SecondaryButton className="mt-3 min-h-11 w-full" onClick={() => setRows((n) => n + FIRST_JOBS)}>Show more ({shown.length - rows} left)</SecondaryButton> : null}
-                {view === "done" && shown.some((j) => !moneyOf(j).isReal) ? <div className={"mt-2 pt-2 text-[12px] " + LINE}>* Missing hours, a wage or what you paid for materials.</div> : null}
-              </GlassCard>
+              {view === "times" ? jobsCard : null}
               <SecondaryButton className="min-h-12 w-full" onClick={download}>Download these as a spreadsheet</SecondaryButton>
             </>
           ) : null}
