@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import React from "react";
 import { createPortal } from "react-dom";
-import AddJobFile, { FILE_KINDS } from "@/components/AddJobFile";
+import AddJobFile, { FILE_KINDS, fileTitle } from "@/components/AddJobFile";
 import { PaymentsCard } from "@/components/Payments";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
@@ -39,7 +39,7 @@ function CostRow({ c, saved, store, onSave }: { saved: number | null; store: num
       <div className="flex items-center gap-2">
         <label htmlFor={`cost-${c.kind}`} className="min-w-0 flex-1">
           <span className="block text-sm font-extrabold">{c.label}</span>
-          <span className="block text-[12px] text-[var(--muted)]">{{ typed: "What you paid", store: "Store price from the quote, for now", receipts: "From your receipts", none: "Nothing yet" }[c.from]}</span>
+          <span className="block text-[12px] text-[var(--muted)]">{{ typed: "What you paid", store: "Store price from the quote, for now", receipts: "From your expenses", none: "Nothing yet" }[c.from]}</span>
         </label>
         <div className="flex h-10 w-[112px] shrink-0 items-center rounded-lg border border-[rgba(255,255,255,.2)] bg-[rgba(0,0,0,.2)] px-2">
           <span className="text-sm text-[var(--muted)]">$</span>
@@ -52,7 +52,7 @@ function CostRow({ c, saved, store, onSave }: { saved: number | null; store: num
           {saved < 0 ? `${money(-saved)} over` : `You saved ${money(saved)} off`} the {money(store)} store price{store > 0 ? ` (${Math.abs((saved / store) * 100).toFixed(1)}%)` : ""}
         </div>
       )}
-      {c.receipt && c.receipt !== c.cost ? <button type="button" disabled={state === "saving"} onClick={() => void save(c.receipt)} className="min-h-10 text-[13px] font-extrabold underline underline-offset-2">Receipts add up to {money(c.receipt)}. Use that</button> : null}
+      {c.receipt && c.receipt !== c.cost ? <button type="button" disabled={state === "saving"} onClick={() => void save(c.receipt)} className="min-h-10 text-[13px] font-extrabold underline underline-offset-2">Expenses add up to {money(c.receipt)}. Use that</button> : null}
       {state && state !== "saving" ? <div role="alert" className="text-[12px] font-extrabold text-[rgb(255,170,170)]">{state}</div> : null}
     </div>
   );
@@ -138,7 +138,7 @@ export default function JobFilePage() {
       {draft ? (
         <>
           <GlassCard className="p-4">
-            <div className="text-base font-black">Receipts and files</div>
+            <div className="text-base font-black">Expenses and files</div>
             {files === "off" ? <div className="mt-1 text-sm">This isn&apos;t set up in Supabase yet.</div> : (
               <>
                 <div className="mt-2 grid grid-cols-2 gap-2">
@@ -148,7 +148,7 @@ export default function JobFilePage() {
                   <div key={f.id} className={"mt-2 flex items-start justify-between gap-3 pt-2 text-sm " + LINE}>
                     <div className="min-w-0">
                       <div className="break-words font-extrabold">
-                        {f.src ? <a href={f.src} target="_blank" rel="noreferrer" className="underline underline-offset-2">{FILE_KINDS[f.kind].one}{f.label ? `: ${f.label}` : ""}</a> : `${FILE_KINDS[f.kind].one}${f.label ? `: ${f.label}` : ""}`}
+                        {f.src ? <a href={f.src} target="_blank" rel="noreferrer" className="underline underline-offset-2">{fileTitle(f)}{f.label ? `: ${f.label}` : ""}</a> : `${fileTitle(f)}${f.label ? `: ${f.label}` : ""}`}
                       </div>
                       <div className="text-[12px]">{[f.amount == null ? "" : `${money(f.amount)}${f.cost_kind ? ` for ${COSTS[f.cost_kind].toLowerCase()}` : ""}`, `${f.added_by_name}, ${dayName(dayOf(f.created_at))}`].filter(Boolean).join(" · ")}</div>
                     </div>
@@ -156,7 +156,7 @@ export default function JobFilePage() {
                       type="button"
                       className="min-h-10 shrink-0 text-[13px] font-extrabold underline underline-offset-2"
                       onClick={() => {
-                        if (!window.confirm(`Delete this ${FILE_KINDS[f.kind].one.toLowerCase()}? It can't be brought back.`)) return;
+                        if (!window.confirm(`Delete this ${fileTitle(f).toLowerCase()}? It can't be brought back.`)) return;
                         setMessage("");
                         void removeJobFile(f).then(load, (e) => setMessage(fileError(e)));
                       }}
@@ -180,7 +180,7 @@ export default function JobFilePage() {
                 <div className={"flex justify-between gap-3 pt-2 text-base font-black " + LINE}><span>Customer price</span><span className="tabular-nums">{money(m.price)}</span></div>
               </div>
               <div className="mt-4 text-[13px] font-extrabold">What it cost you</div>
-              {files === "off" || !costs ? null : <div className="text-[12px] text-[var(--muted)]">Your markup isn&apos;t in here. Type in what you really paid for materials, after your discount. The rest is $0 until you add a cost or a receipt.</div>}
+              {files === "off" || !costs ? null : <div className="text-[12px] text-[var(--muted)]">Your markup isn&apos;t in here. Type in what you really paid for materials, after your discount. The rest is $0 until you add a cost or an expense.</div>}
               <div className="mt-2">
                 {m.costs.map((c) => <CostRow key={`${c.kind} ${c.from} ${c.cost}`} c={c} store={m.store} saved={c.kind === "materials" ? m.saved : null} onSave={(v) => saveJobCost(id, c.kind, v).then(async () => (await load(), ""), fileError)} />)}
                 {gas.length ? (

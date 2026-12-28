@@ -3749,7 +3749,7 @@ export default function CalendarPage() {
                       },
                       ...(["receipt", "dig", "contract"] as const)
                         .filter((kind) => !isEstimate || kind === "contract")
-                        .map((kind): MenuAction => ({ label: kind === "contract" ? "Add signed contract" : kind === "dig" ? "Add dig ticket #" : "Add receipt", onSelect: () => setAddingFile({ kind, job: { id: String(j.id), name: String(j.customerName || (j as any).title || "Job") } }) })),
+                        .map((kind): MenuAction => ({ label: kind === "contract" ? "Add signed contract" : kind === "dig" ? "Add dig ticket #" : "Add expense", note: kind === "receipt" ? "Receipt photo is optional" : undefined, onSelect: () => setAddingFile({ kind, job: { id: String(j.id), name: String(j.customerName || (j as any).title || "Job") } }) })),
                       ...(isEstimate ? [] : [{ label: "Add payment", onSelect: () => setPayingJob({ id: String(j.id), name: String(j.customerName || (j as any).title || "Job") }) }]),
                       { label: "Job file", note: isEstimate ? "" : "Receipts, hours and profit", onSelect: () => {
                           const box = document.querySelector(`.vf-day-track > :not([inert]) [data-job-id="${CSS.escape(String(j.id))}"]`);
