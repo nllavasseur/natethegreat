@@ -93,11 +93,11 @@ export function partHours(rows: JobHours[]) {
 }
 
 // A job, as the database adds it up. day is blank when there isn't a date yet.
-export type JobNumbers = { id: string; status: "complete" | "sold" | "pending"; name: string; address: string; day: string; left_out: boolean; hours: number; wages: number; part_costs?: Record<string, number>; people: number; no_wage: number; parts: Record<string, number>; paid: Amounts; receipts: Amounts; job: any };
+export type JobNumbers = { id: string; status: "complete" | "sold" | "pending"; name: string; address: string; day: string; left_out: boolean; hours: number; wages: number; salary?: number; part_costs?: Record<string, number>; people: number; no_wage: number; parts: Record<string, number>; paid: Amounts; receipts: Amounts; job: any };
 export const moneyOf = (j: JobNumbers) => jobMoney({ draft: j.job, paid: j.paid, receipts: j.receipts, wages: Number(j.wages), hours: Number(j.hours), noWage: j.no_wage > 0 });
 
 export function addUp(jobs: JobNumbers[]) {
-  const sum = { jobs: jobs.length, feet: 0, price: 0, materials: 0, other: 0, wages: 0, hours: 0, profit: 0, beforeLabor: 0, laborCharged: 0, markup: 0, saved: 0, noHours: 0, storePrice: 0 };
+  const sum = { jobs: jobs.length, feet: 0, price: 0, materials: 0, other: 0, wages: 0, hours: 0, profit: 0, salary: 0, beforeLabor: 0, laborCharged: 0, markup: 0, saved: 0, noHours: 0, storePrice: 0 };
   for (const j of jobs) {
     const m = moneyOf(j);
     sum.feet += jobSize(j.job).feet;
@@ -105,6 +105,7 @@ export function addUp(jobs: JobNumbers[]) {
     sum.materials += m.costs[0].cost;
     sum.other += m.costs.slice(1).reduce((n, c) => n + c.cost, 0);
     sum.wages += m.wages;
+    sum.salary += Number(j.salary) || 0;
     sum.hours += m.hours;
     sum.profit += m.profit;
     sum.beforeLabor += m.profit + m.wages;

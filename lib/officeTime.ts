@@ -92,13 +92,12 @@ export async function fetchJobTime(jobId: string): Promise<JobTime | null> {
     }
     // Clocked in only to try the app.
     const testers = new Set(pay.filter((p) => p.in_payroll === false).map((p) => p.user_id));
-    // Paid by the week, so a job doesn't cost anything extra.
-    const salaried = pay.filter((p) => p.weekly_salary != null).map((p) => [p.user_id, 0] as const);
     const real = entries.filter((e) => !testers.has(e.user_id));
     const rows = jobHours({
       jobId,
       entries: real,
-      wages: new Map([...pay.flatMap((p) => (p.hourly_cost == null ? [] : [[p.user_id, p.hourly_cost] as const])), ...then, ...salaried]),
+      wages: new Map([...pay.flatMap((p) => (p.hourly_cost == null ? [] : [[p.user_id, p.hourly_cost] as const])), ...then]),
+      salaries: new Map(pay.flatMap((p) => (p.weekly_salary == null ? [] : [[p.user_id, p.weekly_salary] as const]))),
       hourly: new Set(staff.filter((s) => s.role === "crew").map((s) => s.user_id)),
       settings,
       now: Date.now()

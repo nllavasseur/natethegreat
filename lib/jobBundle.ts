@@ -30,7 +30,7 @@ function reportLines({ name, draft, time, money: m, files }: BundleJob): PdfLine
     ...(m.saved == null ? [] : [row(m.saved < 0 ? "Materials over store price" : "Saved off store price", money(Math.abs(m.saved)), { size: 8 })]),
     row(`Wages, ${hours(m.hours)} hours${noWage.length ? ` (not counting ${noWage.join(", ")})` : ""}`, `-${money(m.wages)}`),
     row("Left over", `${money(m.profit)} (${m.margin.toFixed(1)}%)`, { bold: true, size: 12, rule: true, gap: 4 }),
-    { left: "Before owner salaries, payroll taxes, insurance, gas and other overhead.", size: 8 },
+    { left: "Owner hours are at that week's salary split over the hours they worked. Before payroll taxes, insurance, gas and other overhead.", size: 8 },
     head("Time by part of the job"),
     ...partHours(time.rows).map(([task, n]) => row(task || "Not picked", howLong(n))),
     head("Time by person"),

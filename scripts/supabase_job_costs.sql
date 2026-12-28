@@ -105,8 +105,8 @@ begin
   on conflict (workspace_id, quote_id) do update set left_out = excluded.left_out, updated_by_name = me.name, updated_at = now();
 end $$;
 
--- Someone paid the same every week, whatever they work on. It comes out of the totals by
--- the week, so their hours don't also cost a job anything.
+-- Someone paid the same every week, whatever they work on. Each week's pay is split over
+-- every hour they clocked that week, so a job carries its share.
 alter table public.vf_pay_settings add column if not exists weekly_salary numeric(10, 2) null check (weekly_salary >= 0);
 create or replace function public.vf_set_salary(p_user uuid, p_weekly numeric)
 returns void language plpgsql security definer set search_path = '' as $$
@@ -195,7 +195,7 @@ begin
     raise exception 'not_allowed' using errcode = '42501';
   end if;
   return coalesce((
-    with rules as (
+    with rules as materialized (
       select coalesce(max(t.week_start), 0) as week_start, coalesce(max(t.overtime_after), 40) as overtime_after, coalesce(max(t.drive_paid), 'between') as drive_paid
       from public.vf_time_settings t where t.workspace_id = ws
     ), shifts as (
@@ -204,31 +204,33 @@ begin
       where e.workspace_id = ws and e.out_at is not null
         and not exists (select 1 from public.vf_pay_settings p where p.user_id = e.user_id and not p.in_payroll)
     ), stops as (
-      select s.*, min(s.in_at) filter (where s.kind <> 'drive') over d as first_stop, max(s.in_at) filter (where s.kind <> 'drive') over d as last_stop
-      from shifts s window d as (partition by s.user_id, s.day)
+      select s.*, s.day - ((extract(dow from s.day)::int - r.week_start + 7) % 7) as week, min(s.in_at) filter (where s.kind <> 'drive') over d as first_stop, max(s.in_at) filter (where s.kind <> 'drive') over d as last_stop
+      from shifts s cross join rules r window d as (partition by s.user_id, s.day)
+    ), weeks as (
+      select s.user_id, s.week, sum(s.hours) as hours from stops s group by 1, 2
     ), paid_time as (
-      select s.*, sum(s.hours) over (partition by s.user_id, s.day - ((extract(dow from s.day)::int - r.week_start + 7) % 7) order by s.in_at, s.id) as so_far, r.overtime_after
+      select s.*, sum(s.hours) over (partition by s.user_id, s.week order by s.in_at, s.id) as so_far, r.overtime_after
       from stops s cross join rules r
       where not (r.drive_paid = 'between' and s.kind = 'drive' and s.first_stop is not null and (s.in_at < s.first_stop or s.in_at > s.last_stop))
     ), costed as (
       select t.job_id, t.task, t.user_id, t.name, t.day, t.hours,
         case when f.role = 'crew' then least(t.hours, greatest(0, t.so_far - t.overtime_after)) else 0 end as overtime,
-        case when p.weekly_salary is not null then 0 else coalesce((c.wages ->> t.user_id::text)::numeric, p.hourly_cost) end as wage,
-        -- What an hour of a weekly salary comes to, for what an install really takes.
-        coalesce(p.weekly_salary, 0) / 40 as salary_rate
+        p.weekly_salary is not null as is_salaried,
+        case when p.weekly_salary is not null then p.weekly_salary / nullif(k.hours, 0) else coalesce((c.wages ->> t.user_id::text)::numeric, p.hourly_cost) end as wage
       from paid_time t
+      join weeks k on k.user_id = t.user_id and k.week = t.week
       left join public.vf_staff f on f.user_id = t.user_id
       left join public.vf_pay_settings p on p.user_id = t.user_id
       left join public.vf_job_costs c on c.workspace_id = ws and c.quote_id = t.job_id
       where t.job_id is not null
     ), worked as (
-      select w.job_id, sum(w.hours) as hours, sum((w.hours + w.overtime * 0.5) * w.wage) as wages, max(w.day) as last_day,
+      select w.job_id, sum(w.hours) as hours, sum((w.hours + w.overtime * 0.5) * w.wage) as wages, sum(w.hours * w.wage) filter (where w.is_salaried) as salary, max(w.day) as last_day,
         count(distinct w.user_id) as people, count(distinct w.user_id) filter (where w.wage is null) as no_wage
       from costed w group by w.job_id
     ), parts as (
       select x.job_id, jsonb_object_agg(x.part, x.hours) as parts, jsonb_object_agg(x.part, x.cost) as part_costs
       from (select w.job_id, coalesce(w.task, '') as part, sum(w.hours) as hours,
-        sum((w.hours + w.overtime * 0.5) * coalesce(w.wage, 0) + w.hours * w.salary_rate) as cost from costed w group by 1, 2) x group by x.job_id
+        sum((w.hours + w.overtime * 0.5) * coalesce(w.wage, 0)) as cost from costed w group by 1, 2) x group by x.job_id
     ), receipts as (
       select x.quote_id, jsonb_object_agg(x.cost_kind, x.amount) as receipts
       from (select f.quote_id, f.cost_kind, sum(f.amount) as amount from public.vf_job_files f where f.workspace_id = ws and f.cost_kind is not null and f.amount is not null group by 1, 2) x group by x.quote_id
@@ -242,7 +244,7 @@ begin
       'day', coalesce(case when q.status = 'complete' then w.last_day::text end, case when q.status <> 'pending' then coalesce(j.start_date::text, nullif(left(q.data ->> 'startDate', 10), ''), nullif(left(q.data ->> 'installDate', 10), '')) end,
         case when q.status = 'complete' then (q.updated_at at time zone 'America/New_York')::date::text end, ''),
       'left_out', coalesce(c.left_out, false),
-      'hours', coalesce(w.hours, 0), 'wages', coalesce(w.wages, 0), 'part_costs', coalesce(t.part_costs, '{}'), 'people', coalesce(w.people, 0), 'no_wage', coalesce(w.no_wage, 0),
+      'hours', coalesce(w.hours, 0), 'wages', coalesce(w.wages, 0), 'salary', coalesce(w.salary, 0), 'part_costs', coalesce(t.part_costs, '{}'), 'people', coalesce(w.people, 0), 'no_wage', coalesce(w.no_wage, 0),
       'parts', coalesce(t.parts, '{}'), 'paid', coalesce(c.paid, '{}'), 'receipts', coalesce(r.receipts, '{}'),
       'job', jsonb_build_object(
         'totals', q.totals,

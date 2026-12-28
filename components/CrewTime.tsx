@@ -10,6 +10,7 @@ import TimeClock from "@/components/crew/TimeClock";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { adpFile, DEFAULT_ADP, entriesIn, exportProblems, payLines, type AdpSettings, type PayLine } from "@/lib/adpExport";
 import { readLast, recall, saveLast } from "@/lib/lastSeen";
+import { money } from "@/lib/money";
 import { approveTime, deleteTime, fetchAdp, fetchEdits, fetchJobOptions, fetchOpenEntries, fetchPay, jobSpot, milesBetween, recordExport, saveAdp, savePay, saveInPayroll, saveSalary, saveTime, saveWorkTasks, saveTimeSettings, timeError, type JobOption, type Pay, type TimeEdit, type TimeExport } from "@/lib/officeTime";
 import { fetchStaff, readSavedMe, type StaffRow } from "@/lib/staff";
 import { CLOCK_CHANGED, fetchTime, fetchTimeSettings, saveClock, TIME_COLUMNS, waitingPunches } from "@/lib/timeClock";
@@ -478,6 +479,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
     const worked = byDay(his.filter((e) => !unpaid.has(e.id)), now);
     const isJobCost = isOffice(p.user_id) || isTester(p.user_id);
     const total = days.reduce((n, d) => n + (worked.get(d) ?? 0), 0);
+    const salary = pay?.find((x) => x.user_id === p.user_id)?.weekly_salary;
     const over = isJobCost ? 0 : Math.max(0, total - settings.overtime_after * 3_600_000);
     const waiting = isJobCost ? [] : shown.filter((e) => e.out_at && !e.approved_at);
     const approved = shown.filter((e) => e.approved_at);
@@ -557,6 +559,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
             );
           })}
         </div>
+        {salary && total ? <div className="border-t border-[rgba(255,255,255,.2)] py-2 text-[13px]"><b>{money(salary / (total / 3_600_000))} an hour</b>, from {money(salary)} over {duration(total)} clocked{back ? "" : " so far"}. That&apos;s what each job is charged for {p.name}&apos;s time.</div> : null}
         {isJobCost ? <div className="border-t border-[rgba(255,255,255,.2)] pt-2 text-[12px]">{isTester(p.user_id) ? "Not in payroll. Never in the weekly totals or the ADP file." : "For job costs only. Never in the ADP file."}</div> : null}
         {waiting.length ? (
           <PrimaryButton className="mt-2 min-h-11 w-full" disabled={Boolean(busy) || !isCurrent} onClick={() => void approve(waiting, true, p.name)}>{busy === p.user_id ? "Saving…" : `Approve ${duration(waiting.reduce((n, e) => n + (unpaid.has(e.id) ? 0 : msOf(e, now)), 0))}`}</PrimaryButton>
@@ -720,7 +723,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
                 <option value="all">All paid</option>
               </select>
             </label>
-            <div className="text-[12px]">Overtime is anything over {settings.overtime_after} hours in a workweek. The hourly wage is for what each job costs you, with overtime at time and a half. It doesn&apos;t include payroll taxes or insurance, it doesn&apos;t change anyone&apos;s pay, and your crew never sees it. A weekly salary comes out of the Totals page instead of any one job.</div>
+            <div className="text-[12px]">Overtime is anything over {settings.overtime_after} hours in a workweek. The hourly wage is for what each job costs you, with overtime at time and a half. It doesn&apos;t include payroll taxes or insurance, it doesn&apos;t change anyone&apos;s pay, and your crew never sees it. A weekly salary is split over every hour clocked that week, so each job carries its share.</div>
             {adp && adp !== "off" ? <AdpRow key={JSON.stringify(adp.adp)} adp={adp.adp} onSaved={() => void load()} /> : null}
             {pay ? staff.filter((s) => s.active).map((s) => <PayRow key={s.user_id} person={s} pay={pay.find((x) => x.user_id === s.user_id)} onSaved={() => void load()} />) : null}
           </div>

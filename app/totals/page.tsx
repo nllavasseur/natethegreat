@@ -120,7 +120,8 @@ export default function TotalsPage() {
   const firstDay = all.reduce((min, j) => (j.day < min ? j.day : min), today);
   const weeksIn = (first: string, last: string) => Math.max(0, (Date.parse(`${last < today ? last : today}T12:00:00Z`) - Date.parse(`${first > firstDay ? first : firstDay}T12:00:00Z`)) / 86_400_000 + 1) / 7;
   const weeks = weeksIn(periodFirst, periodLast);
-  const salaryPaid = weeks * weekly;
+  // Job hours already carry their share, so only the rest is left to take out.
+  const salaryPaid = Math.max(0, weeks * weekly - sum.salary);
   const monthWeeks = (key: string) => {
     const [y, m] = key.split("-").map(Number);
     const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
@@ -248,7 +249,7 @@ export default function TotalsPage() {
     { key: "task", label: "By task", card: () => tasksCard },
     { key: "job", label: "By job", card: () => jobsCard }
   ] : [
-    { key: "month", label: "By month", card: () => table("By month", isAhead ? "Starts" : "Month", byMonth, undefined, isAhead ? undefined : canTakePay ? (r) => r.profit - monthWeeks(byMonth.find((m) => m.name === r.name)?.key ?? "") * weekly : undefined) },
+    { key: "month", label: "By month", card: () => table("By month", isAhead ? "Starts" : "Month", byMonth, undefined, isAhead ? undefined : canTakePay ? (r) => r.profit - Math.max(0, monthWeeks(byMonth.find((m) => m.name === r.name)?.key ?? "") * weekly - (byMonth.find((m) => m.name === r.name)?.salary ?? 0)) : undefined) },
     { key: "style", label: "By style", card: () => table("By style", "Style", byStyle, setStyle) },
     { key: "job", label: "By job", card: () => jobsCard }
   ];
@@ -358,15 +359,16 @@ export default function TotalsPage() {
                   {line("What you charged", money(sum.price))}
                   {line("Materials", `-${money(sum.materials)}`)}
                   {sum.other ? line("Delivery, disposal, equipment, other", `-${money(sum.other)}`) : null}
-                  {line("Wages", `-${money(sum.wages)}`, sum.hours ? howLong(sum.hours) : "")}
+                  {line("Crew wages", `-${money(sum.wages - sum.salary)}`)}
+                  {sum.salary ? line(`${payNames}'s time on these jobs`, `-${money(sum.salary)}`) : null}
                 </div>
                 <div className={"mt-2 flex items-baseline justify-between gap-3 pt-2 text-xl font-black " + LINE}><span>Profit</span><span className={"tabular-nums " + profitColor(sum.profit)}>{money(sum.profit)}</span></div>
                 {canTakePay ? (
                   <>
-                    <div className="mt-2 text-sm">{line(`${payNames}'s salaries`, `-${money(salaryPaid)}`, `${weeks.toFixed(1)} weeks`)}</div>
+                    <div className="mt-2 text-sm">{line("Rest of your salaries", `-${money(salaryPaid)}`, `${weeks.toFixed(1)} weeks`)}</div>
                     <div className={"mt-2 flex items-baseline justify-between gap-3 pt-2 text-xl font-black " + LINE}><span>Left for the business</span><span className={"tabular-nums " + profitColor(sum.profit - salaryPaid)}>{money(sum.profit - salaryPaid)}</span></div>
                   </>
-                ) : weekly ? <div className="mt-1 text-[12px] text-[var(--muted)]">Before your salaries. They only come out when you&apos;re looking at every job in a period.</div> : null}
+                ) : weekly ? <div className="mt-1 text-[12px] text-[var(--muted)]">The rest of your salaries isn&apos;t in this. It only comes out when you&apos;re looking at every job in a period.</div> : null}
                 <div className={"mt-3 grid gap-1 pt-3 text-[13px] " + LINE}>
                   {line("Average price", money(sum.price / sum.jobs))}
                   {line("Average profit", money(sum.profit / sum.jobs))}
@@ -407,7 +409,7 @@ export default function TotalsPage() {
                 ) : <div className="mt-1 text-sm">{timed.length ? "These jobs have no footage to go by." : "No one clocked in to these jobs."}</div>}
                 {timed.length && timed.length < 3 ? <div className="mt-3 text-[13px] font-extrabold text-[rgb(255,214,10)]">Too few jobs to count on yet.</div> : null}
                 {install.noWage ? <div className="mt-2 text-[13px] font-extrabold text-[rgb(255,214,10)]">{install.noWage} {install.noWage === 1 ? "job has" : "jobs have"} someone with no wage, so labor looks too low.</div> : null}
-                <div className="mt-2 text-[12px] text-[var(--muted)]">Tearing out old fence isn&apos;t counted here.{weekly ? " Your own hours count at your salary over a 40-hour week." : ""} Before payroll taxes and insurance.</div>
+                <div className="mt-2 text-[12px] text-[var(--muted)]">Tearing out old fence isn&apos;t counted here.{weekly ? " Your own hours count at that week's salary, split over every hour you clocked." : ""} Before payroll taxes and insurance.</div>
               </GlassCard>
               {timed.length ? sideBySide : null}
             </>
