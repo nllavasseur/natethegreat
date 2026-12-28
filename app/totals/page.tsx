@@ -19,23 +19,16 @@ const LINE = "border-t border-[rgba(255,255,255,.2)]";
 const FIELD = "min-h-11 w-full min-w-0 rounded-xl border bg-[rgb(28,38,32)] px-3 text-[16px] outline-none";
 const VIEWS = { done: "Completed", ahead: "Coming up", times: "Times" } as const;
 type View = keyof typeof VIEWS;
-const PERIODS = { all: "All time", month: "This month", lastMonth: "Last month", days90: "Last 90 days", year: "This year", lastYear: "Last year", custom: "Pick dates" };
-const AHEAD_PERIODS = { all: "All of them", month: "This month", nextMonth: "Next month", next90: "Next 90 days", custom: "Pick dates" };
-type Period = keyof typeof PERIODS | keyof typeof AHEAD_PERIODS;
+const ALL_YEARS = "all";
+const MONTHS = [...Array(12).keys()].map((i) => ({ key: String(i + 1).padStart(2, "0"), label: new Date(Date.UTC(2026, i, 15)).toLocaleDateString("en-US", { timeZone: "UTC", month: "long" }) }));
 const FIRST_JOBS = 40;
 
-// First and last day, both counted.
-function datesFor(period: Period, today: string): [string, string] {
-  const [y, m] = today.split("-").map(Number);
-  const first = (year: number, month: number) => new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
-  if (period === "month") return [first(y, m - 1), shiftDay(first(y, m), -1)];
-  if (period === "nextMonth") return [first(y, m), shiftDay(first(y, m + 1), -1)];
-  if (period === "next90") return [today, shiftDay(today, 90)];
-  if (period === "lastMonth") return [first(y, m - 2), shiftDay(first(y, m - 1), -1)];
-  if (period === "days90") return [shiftDay(today, -90), "9999"];
-  if (period === "year") return [`${y}-01-01`, "9999"];
-  if (period === "lastYear") return [`${y - 1}-01-01`, `${y - 1}-12-31`];
-  return ["", "9999"];
+// First and last day, both counted. period: "" for the whole year, a month, or "custom".
+function datesFor(year: string, period: string, from: string, to: string): [string, string] {
+  if (year === ALL_YEARS) return ["", "9999"];
+  const [first, last] = [`${year}-01-01`, `${year}-12-31`];
+  if (period === "custom") return [from > first ? from : first, to && to < last ? to : last];
+  return period ? [`${year}-${period}-01`, new Date(Date.UTC(Number(year), Number(period), 0)).toISOString().slice(0, 10)] : [first, last];
 }
 const monthName = (key: string) => (!key ? "No date yet" : new Date(`${key}-15T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "long", year: "numeric" }));
 const whole = (n: number) => `${n < 0 ? "-" : ""}$${Math.round(Math.abs(n)).toLocaleString("en-US")}`;
@@ -54,7 +47,8 @@ export default function TotalsPage() {
   const [view, setView] = React.useState<View>("done");
   const [query, setQuery] = React.useState("");
   const [style, setStyle] = React.useState("");
-  const [period, setPeriod] = React.useState<Period>("all");
+  const [year, setYear] = React.useState(() => dayOf(Date.now()).slice(0, 4));
+  const [period, setPeriod] = React.useState("");
   const [from, setFrom] = React.useState("");
   const [to, setTo] = React.useState("");
   const [onlyReal, setOnlyReal] = React.useState(false);
@@ -88,18 +82,24 @@ export default function TotalsPage() {
 
   const isAhead = view === "ahead";
   const all = React.useMemo(() => (jobs ?? []).filter((j) => (isAhead ? j.status === "sold" || (withPending && j.status === "pending") : j.status === "complete")), [isAhead, jobs, withPending]);
-  const styles = React.useMemo(() => [...groupBy(all, (j) => jobStyle(j.job))].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])), [all]);
+  const [periodFirst, periodLast] = datesFor(year, period, from, to);
+  // One without a date yet could still be done this year.
+  const isInDates = React.useCallback((j: JobNumbers) => (j.day ? j.day >= periodFirst && j.day <= periodLast : year === ALL_YEARS || (!period && year >= today.slice(0, 4))), [period, periodFirst, periodLast, today, year]);
+  const styles = React.useMemo(() => [...groupBy(all.filter(isInDates), (j) => jobStyle(j.job))].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])), [all, isInDates]);
+  // Every year with a job in it, sold ones ahead included, newest first.
+  const years = React.useMemo(() => [...new Set([today.slice(0, 4), ...(jobs ?? []).filter((j) => j.status !== "pending" && j.day).map((j) => j.day.slice(0, 4))])].sort().reverse(), [jobs, today]);
+  const nextYear = String(Number(year) + 1);
+  const laterJobs = isAhead ? all.filter((j) => j.day.startsWith(nextYear)).length : 0;
   const shown = React.useMemo(() => {
-    const [first, last] = period === "custom" ? [from, to || "9999"] : datesFor(period, today);
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return all
       .filter((j) => {
         const text = `${j.name} ${j.address} ${jobStyle(j.job)}`.toLowerCase();
-        return j.day >= first && j.day <= last && (!style || jobStyle(j.job) === style) && words.every((w) => text.includes(w)) && (isAhead || !onlyReal || moneyOf(j).isReal);
+        return isInDates(j) && (!style || jobStyle(j.job) === style) && words.every((w) => text.includes(w)) && (isAhead || !onlyReal || moneyOf(j).isReal);
       })
       // Newest first, or for what's ahead, soonest first and no date last.
       .sort((a, b) => (isAhead ? (a.day || "9999").localeCompare(b.day || "9999") : b.day.localeCompare(a.day)) || a.name.localeCompare(b.name));
-  }, [all, isAhead, from, onlyReal, period, query, style, to, today]);
+  }, [all, isAhead, isInDates, onlyReal, query, style]);
 
   const sum = React.useMemo(() => addUp(shown), [shown]);
   const byStyle = React.useMemo(() => [...groupBy(shown, (j) => jobStyle(j.job))].map(([name, list]) => ({ name, ...addUp(list) })).sort((a, b) => (isAhead ? b.beforeLabor - a.beforeLabor : b.profit - a.profit)), [isAhead, shown]);
@@ -109,7 +109,6 @@ export default function TotalsPage() {
   const canTakePay = weekly > 0 && !query.trim() && !style && !onlyReal;
   const firstDay = all.reduce((min, j) => (j.day < min ? j.day : min), today);
   const weeksIn = (first: string, last: string) => Math.max(0, (Date.parse(`${last < today ? last : today}T12:00:00Z`) - Date.parse(`${first > firstDay ? first : firstDay}T12:00:00Z`)) / 86_400_000 + 1) / 7;
-  const [periodFirst, periodLast] = period === "custom" ? [from, to || "9999"] : datesFor(period, today);
   const weeks = weeksIn(periodFirst, periodLast);
   const salaryPaid = weeks * weekly;
   const monthWeeks = (key: string) => {
@@ -148,7 +147,7 @@ export default function TotalsPage() {
               return Object.entries(j.parts).map(([task, h]) => [j.day, j.name, jobStyle(j.job), s.feet, s.posts, s.gates, s.removal, j.people, task || "Not picked", Number(Number(h).toFixed(2)), j.left_out ? "Yes" : ""]);
             })
           ]);
-    void saveFile(new File([text], `${name} ${today}.csv`, { type: "text/csv" })).catch((e) => e?.name !== "AbortError" && setError("Couldn't save it. Try again."));
+    void saveFile(new File([text], `${name} ${year === ALL_YEARS ? "all years" : year}.csv`, { type: "text/csv" })).catch((e) => e?.name !== "AbortError" && setError("Couldn't save it. Try again."));
   };
 
   const line = (label: string, value: string, note = "") => (
@@ -228,9 +227,26 @@ export default function TotalsPage() {
   return (
     <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+136px)]">
       <PullToRefresh onRefresh={load} />
-      <div>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
         <h1 className="!text-xl font-black !normal-case !tracking-tight">{VIEWS[view]}</h1>
         <div className="text-[13px]">{{ done: "Completed jobs, added up.", ahead: "A guess at what's sold but not done.", times: "How long each part takes on completed jobs." }[view]}</div>
+        </div>
+        <select
+          aria-label="Year"
+          value={year}
+          onChange={(e) => {
+            setYear(e.target.value);
+            setStyle("");
+            setPeriod("");
+            setFrom("");
+            setTo("");
+          }}
+          className="min-h-11 shrink-0 rounded-xl border bg-[rgb(28,38,32)] px-3 text-[17px] font-black outline-none"
+        >
+          {years.map((y) => <option key={y} value={y}>{y}</option>)}
+          <option value={ALL_YEARS}>All years</option>
+        </select>
       </div>
       {error ? <div role="alert" className="text-sm font-extrabold">{error}</div> : null}
       {!jobs && !error ? <div className="text-sm">Loading…</div> : null}
@@ -244,20 +260,23 @@ export default function TotalsPage() {
                 <option value="">All styles</option>
                 {styles.map(([name, list]) => <option key={name} value={name}>{name} ({list.length})</option>)}
               </select>
-              <select aria-label="Time period" value={period} onChange={(e) => setPeriod(e.target.value as Period)} className={FIELD}>
-                {Object.entries(isAhead ? AHEAD_PERIODS : PERIODS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              <select aria-label="Time period" value={period} disabled={year === ALL_YEARS} onChange={(e) => setPeriod(e.target.value)} className={FIELD + " disabled:opacity-50"}>
+                <option value="">{year === ALL_YEARS ? "All of it" : `All of ${year}`}</option>
+                {MONTHS.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+                <option value="custom">Pick dates</option>
               </select>
             </div>
-            {period === "custom" ? (
+            {period === "custom" && year !== ALL_YEARS ? (
               <div className="grid grid-cols-2 gap-2">
-                <label className="grid min-w-0 gap-1 text-[12px] font-extrabold">From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={FIELD} style={{ WebkitAppearance: "none", appearance: "none" }} /></label>
-                <label className="grid min-w-0 gap-1 text-[12px] font-extrabold">To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={FIELD} style={{ WebkitAppearance: "none", appearance: "none" }} /></label>
+                <label className="grid min-w-0 gap-1 text-[12px] font-extrabold">From<input type="date" min={`${year}-01-01`} max={`${year}-12-31`} value={from} onChange={(e) => setFrom(e.target.value)} className={FIELD} style={{ WebkitAppearance: "none", appearance: "none" }} /></label>
+                <label className="grid min-w-0 gap-1 text-[12px] font-extrabold">To<input type="date" min={`${year}-01-01`} max={`${year}-12-31`} value={to} onChange={(e) => setTo(e.target.value)} className={FIELD} style={{ WebkitAppearance: "none", appearance: "none" }} /></label>
               </div>
             ) : null}
             <label className="flex min-h-10 items-center gap-3 text-[13px]"><input type="checkbox" className="h-5 w-5 shrink-0" checked={isAhead ? withPending : onlyReal} onChange={(e) => (isAhead ? setWithPending : setOnlyReal)(e.target.checked)} />{isAhead ? "Count pending quotes too, as if they all sell" : "Only jobs with hours and what you paid for materials"}</label>
           </GlassCard>
 
-          {!shown.length ? <GlassCard className="p-4 text-sm">{all.length ? "No jobs match that." : isAhead ? "Nothing sold is waiting to be done." : "Nothing yet. Jobs show up here once they're marked complete."}</GlassCard> : isAhead ? (
+          {laterJobs ? <button type="button" onClick={() => { setYear(nextYear); setPeriod(""); setStyle(""); }} className="min-h-11 text-left text-[14px] font-extrabold underline underline-offset-2">{laterJobs} more start{laterJobs === 1 ? "s" : ""} in {nextYear}. See {laterJobs === 1 ? "it" : "them"}</button> : null}
+          {!shown.length ? <GlassCard className="p-4 text-sm">{all.some(isInDates) ? "No jobs match that." : all.length && year !== ALL_YEARS ? `Nothing in ${year}${period ? " for those dates" : " yet"}.` : isAhead ? "Nothing sold is waiting to be done." : "Nothing yet. Jobs show up here once they're marked complete."}</GlassCard> : isAhead ? (
             <>
               <GlassCard className="p-4">
                 <div className="text-base font-black">{sum.jobs} job{sum.jobs === 1 ? "" : "s"}, {Math.round(sum.feet).toLocaleString("en-US")} ft</div>
@@ -357,7 +376,7 @@ export default function TotalsPage() {
                           document.body.scrollTop = 0;
                           // These don't mean the same thing looking ahead and looking back.
                           if ((v === "ahead") !== isAhead) {
-                            setPeriod("all");
+                            setPeriod("");
                             setStyle("");
                           }
                         }}
