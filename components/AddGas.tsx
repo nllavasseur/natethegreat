@@ -3,11 +3,12 @@
 import React from "react";
 import { Panel } from "@/components/CrewNotes";
 import { Input, PrimaryButton, SecondaryButton } from "@/components/ui";
-import { addGas, fetchGas, gasError, gasPhoto, removeGas, type Gas } from "@/lib/gas";
+import { addGas, fetchGas, gasError, gasPhoto, gasPlace, removeGas, type Gas } from "@/lib/gas";
 import { money } from "@/lib/money";
 import { fetchJobOptions, type JobOption } from "@/lib/officeTime";
 import { dayName, dayOf } from "@/lib/timeMath";
 
+const ESTIMATES = "estimates";
 const FIELD = "min-h-11 w-full min-w-0 rounded-xl border bg-[rgb(28,38,32)] px-3 text-[16px] outline-none";
 
 export function GasRow({ g, note, onChanged }: { g: Gas; note: string; onChanged: () => void }) {
@@ -30,9 +31,9 @@ export function GasRow({ g, note, onChanged }: { g: Gas; note: string; onChanged
 }
 
 // job: the one they're clocked in to, if any. jobs: what's on the calendar.
-export default function AddGas({ job, jobs, onClose }: { job: { id: string; name: string } | null; jobs: Array<{ id: string; name: string }>; onClose: (isSaved: boolean) => void }) {
+export default function AddGas({ job, jobs, isEstimating, onClose }: { isEstimating: boolean; job: { id: string; name: string } | null; jobs: Array<{ id: string; name: string }>; onClose: (isSaved: boolean) => void }) {
   const [amount, setAmount] = React.useState("");
-  const [jobId, setJobId] = React.useState(job?.id ?? "");
+  const [jobId, setJobId] = React.useState(job?.id ?? (isEstimating ? ESTIMATES : ""));
   const [boughtOn, setBoughtOn] = React.useState(() => dayOf(Date.now()));
   // Finished ones too, to name the last few fill-ups.
   const [known, setKnown] = React.useState<JobOption[]>([]);
@@ -61,7 +62,7 @@ export default function AddGas({ job, jobs, onClose }: { job: { id: string; name
     setBusy(true);
     setError("");
     try {
-      await addGas({ amount: cost, boughtOn, jobId: jobId || null, photo: photo?.file ?? null });
+      await addGas({ amount: cost, boughtOn, jobId: jobId && jobId !== ESTIMATES ? jobId : null, forEstimates: jobId === ESTIMATES, photo: photo?.file ?? null });
       onClose(true);
     } catch (err) {
       setBusy(false);
@@ -79,6 +80,7 @@ export default function AddGas({ job, jobs, onClose }: { job: { id: string; name
         <label className="grid gap-1 text-[13px] font-extrabold">What for?
           <select value={jobId} onChange={(e) => setJobId(e.target.value)} className={FIELD}>
             <option value="">Company</option>
+            <option value={ESTIMATES}>Estimates</option>
             {options.map((j) => <option key={j.id} value={j.id}>{j.name}</option>)}
           </select>
         </label>
@@ -111,7 +113,7 @@ export default function AddGas({ job, jobs, onClose }: { job: { id: string; name
           <SecondaryButton type="button" className="min-h-11" disabled={busy} onClick={() => onClose(false)}>Cancel</SecondaryButton>
           <PrimaryButton type="submit" className="min-h-11" disabled={busy || !canSave}>{busy ? "Saving…" : "Save"}</PrimaryButton>
         </div>
-        {recent.length ? <div><div className="mb-1 text-[13px] font-extrabold">Last few</div>{recent.map((g) => <GasRow key={g.id} g={g} note={g.job_id ? [...options, ...known].find((j) => j.id === g.job_id)?.name ?? "A job" : "Company"} onChanged={() => void load()} />)}</div> : null}
+        {recent.length ? <div><div className="mb-1 text-[13px] font-extrabold">Last few</div>{recent.map((g) => <GasRow key={g.id} g={g} note={g.job_id ? [...options, ...known].find((j) => j.id === g.job_id)?.name ?? "A job" : gasPlace(g)} onChanged={() => void load()} />)}</div> : null}
       </form>
     </Panel>
   );

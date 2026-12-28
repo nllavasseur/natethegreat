@@ -7,7 +7,7 @@ import { Panel } from "@/components/CrewNotes";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { saveFile } from "@/lib/fileBundle";
 import { csv, type JobNumbers } from "@/lib/jobReport";
-import { gasTotal, type Gas } from "@/lib/gas";
+import { gasPlace, gasTotal, type Gas } from "@/lib/gas";
 import { money } from "@/lib/money";
 import { endBill, EVERY, isDue, monthAfter, monthlyMoney, saveBill, type Bill, type MoneyRow, type MonthWages } from "@/lib/monthly";
 import { owedOn, type Balances } from "@/lib/payments";
@@ -176,16 +176,16 @@ export function Placeholder() {
 // Every fill-up in the year picked. Months open one at a time, so only the receipts
 // being looked at are fetched.
 function GasCard({ gas, names, onChanged }: { gas: Gas[]; names: Map<string, string>; onChanged: () => void }) {
-  const [only, setOnly] = React.useState<"all" | "company" | "jobs">("all");
+  const [only, setOnly] = React.useState<"all" | "company" | "estimates" | "jobs">("all");
   const [openMonth, setOpenMonth] = React.useState("");
-  const list = gas.filter((g) => only === "all" || Boolean(g.job_id) === (only === "jobs"));
+  const list = gas.filter((g) => only === "all" || only === (g.job_id ? "jobs" : g.for_estimates ? "estimates" : "company"));
   const months = [...new Set(list.map((g) => g.bought_on.slice(0, 7)))].sort().reverse();
   return (
     <GlassCard className="p-4">
       <div className="flex items-baseline justify-between gap-3"><div className="text-base font-black">Gas</div><div className="text-[15px] font-black tabular-nums">{money(gasTotal(list))}</div></div>
-      <div className="mt-2 grid grid-cols-3 gap-2" role="group" aria-label="Which gas">
-        {([["all", "All"], ["company", "Company"], ["jobs", "Jobs"]] as const).map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={key === only} onClick={() => setOnly(key)} className={"min-h-11 rounded-xl border text-[14px] font-extrabold " + (key === only ? "border-[rgb(31,200,120)] bg-[rgb(31,77,58)]" : "border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.22)]")}>{label}</button>
+      <div className="mt-2 grid grid-cols-4 gap-1.5" role="group" aria-label="Which gas">
+        {([["all", "All"], ["company", "Company"], ["estimates", "Estimates"], ["jobs", "Jobs"]] as const).map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={key === only} onClick={() => setOnly(key)} className={"min-h-11 min-w-0 rounded-xl border text-[13px] font-extrabold " + (key === only ? "border-[rgb(31,200,120)] bg-[rgb(31,77,58)]" : "border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.22)]")}>{label}</button>
         ))}
       </div>
       {months.map((m) => {
@@ -197,7 +197,7 @@ function GasCard({ gas, names, onChanged }: { gas: Gas[]; names: Map<string, str
               <span className="font-extrabold">{monthLabel(m)} <span className="text-[12px] font-normal">{mine.length} fill-up{mine.length === 1 ? "" : "s"}</span></span>
               <span className="shrink-0 font-extrabold tabular-nums">{money(gasTotal(mine))} <span aria-hidden="true" className="inline-block text-xs">{isOpen ? "▴" : "▾"}</span></span>
             </button>
-            {isOpen ? mine.map((g) => <GasRow key={g.id} g={g} note={g.job_id ? names.get(g.job_id) ?? "A job" : "Company"} onChanged={onChanged} />) : null}
+            {isOpen ? mine.map((g) => <GasRow key={g.id} g={g} note={g.job_id ? names.get(g.job_id) ?? "A job" : gasPlace(g)} onChanged={onChanged} />) : null}
           </div>
         );
       })}
