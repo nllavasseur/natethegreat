@@ -11,7 +11,7 @@ import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle, Input } from "
 import { money } from "@/lib/money";
 import { ratesOf } from "@/lib/rates";
 import { computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
-import { DEFAULT_WORKSPACE_ID, fetchDraftIndex, fetchDrafts, fetchDraftsByIds, fetchQuotesEntries, fetchQuotesEntryIds, patchEntriesStatus, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
+import { DEFAULT_WORKSPACE_ID, fetchDraftIndex, fetchDrafts, fetchDraftsByIds, fetchQuotesEntries, fetchQuotesEntryIds, isAppRecord, patchEntriesStatus, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
 import {
   deleteCanonicalJob,
   fetchCanonicalJobsByQuoteIds,
@@ -1551,7 +1551,7 @@ export default function QuotesPage() {
 
   const cards = useMemo(() => {
     const cutoffMs = rangeCutoffMs(activeRange);
-    return drafts.filter((d) => isInQuotesRange(d, cutoffMs)).map((d) => {
+    return drafts.filter((d) => !isAppRecord(String(d.id)) && isInQuotesRange(d, cutoffMs)).map((d) => {
       const items = Array.isArray(d.items) ? d.items : [];
 
       const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;

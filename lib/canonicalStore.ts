@@ -1,5 +1,5 @@
 import { combinePreInstall, hasPreInstall } from "./preInstallPhotos";
-import { DEFAULT_WORKSPACE_ID, resolveWorkspaceId } from "@/lib/draftsStore";
+import { DEFAULT_WORKSPACE_ID, isAppRecord, resolveWorkspaceId } from "@/lib/draftsStore";
 import { upcomingScheduledFilter } from "@/lib/quotesRange";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
@@ -166,7 +166,7 @@ export async function fetchCanonicalQuoteSummaries(params?: { workspaceId?: stri
     const mapped = rowsCapped
       .map((r) => {
         const id = String((r as any)?.id || "");
-        if (!id) return null;
+        if (!id || isAppRecord(id)) return null;
 
         const updatedAtMs = parseUpdatedAtMs((r as any)?.updated_at);
         const createdAtMs = parseUpdatedAtMs((r as any)?.created_at) || updatedAtMs;
@@ -262,7 +262,7 @@ export async function fetchCanonicalQuoteSummariesByIds(params: { quoteIds: stri
     const mapped = rows
       .map((r) => {
         const id = String((r as any)?.id || "");
-        if (!id) return null;
+        if (!id || isAppRecord(id)) return null;
 
         const updatedAtMs = parseUpdatedAtMs((r as any)?.updated_at);
         const createdAtMs = parseUpdatedAtMs((r as any)?.created_at) || updatedAtMs;
@@ -345,7 +345,7 @@ export async function fetchCanonicalQuotes(params?: { workspaceId?: string; limi
     const mapped = rows
       .map((r) => {
         const id = String((r as any)?.id || "");
-        if (!id) return null;
+        if (!id || isAppRecord(id)) return null;
         const data = (r as any)?.data && typeof (r as any).data === "object" ? (r as any).data : {};
         const updatedAtMs = Math.max(Number((data as any)?.updatedAt) || 0, parseUpdatedAtMs((r as any)?.updated_at));
         const createdAtMs = Number((data as any)?.createdAt) || parseUpdatedAtMs((r as any)?.created_at) || 0;
@@ -424,7 +424,7 @@ export async function fetchCanonicalQuotesByIds(params: { quoteIds: string[]; wo
     const mapped = rows
       .map((r) => {
         const id = String((r as any)?.id || "");
-        if (!id) return null;
+        if (!id || isAppRecord(id)) return null;
         const data = (r as any)?.data && typeof (r as any).data === "object" ? (r as any).data : {};
         const updatedAtMs = Math.max(Number((data as any)?.updatedAt) || 0, parseUpdatedAtMs((r as any)?.updated_at));
         const createdAtMs = Number((data as any)?.createdAt) || parseUpdatedAtMs((r as any)?.created_at) || 0;

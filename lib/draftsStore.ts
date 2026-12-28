@@ -34,6 +34,8 @@ const RESERVED_DRAFT_IDS = new Set([
   "vf_calendar_colors_v1",
   "vf_price_sheet_v1"
 ]);
+// The price sheet and the like are stored beside the quotes, but aren't quotes.
+export const isAppRecord = (id: string) => id.startsWith("vf_");
 
 function draftHasMeaningfulData(d: any) {
   try {
@@ -177,6 +179,8 @@ let changes = 0;
 
 export async function upsertDraft(params: { id: string; data: any; workspaceId?: string; statusChange?: boolean; fromEstimate?: boolean; retry?: boolean }) {
   if (!supabaseConfigured) return { ok: false as const, reason: "supabase_not_configured" as const };
+  // Only the Price Sheet itself may write to it.
+  if (params.id === "vf_price_sheet_v1" && (params.data?.kind !== "price_sheet" || !params.data?.prices)) return { ok: false as const, reason: "not_a_quote" as const };
   // An estimate saved here that hasn't gone out yet goes along with whatever is sent next.
   let fromEstimate = Boolean(params.fromEstimate) || isUnsent(params.id);
   // Until this lands, so closing the app partway through doesn't lose track of it.
@@ -307,7 +311,8 @@ export async function upsertDraft(params: { id: string; data: any; workspaceId?:
     let { error } = await write(payload);
     // The database refuses a save that empties something unless told it's meant,
     // and takes the flag back off. Only sent when it asks, so it's never kept.
-    if (error && fromEstimate && /Destructive drafts update/i.test(error.message))
+    // The price sheet is always saved whole, and may have a quote's leftovers in it.
+    if (error && (fromEstimate || params.id === "vf_price_sheet_v1") && /Destructive drafts update/i.test(error.message))
       ({ error } = await write({ ...payload, draft: { ...nextDraft, _allowDestructiveUpdate: true } }));
     if (error) throw error;
     if (fromEstimate) clearUnsent(params.id);
@@ -461,7 +466,7 @@ export async function fetchQuotesEntries(params?: { workspaceId?: string; limit?
     const out = allRows
       .map((r) => {
         const id = String((r as any)?.draft_id || "");
-        if (!id) return null;
+        if (!id || isAppRecord(id)) return null;
         const updatedAtMs = Number((r as any)?.updated_at_ms);
         const createdAtMs = Number((r as any)?.created_at_ms);
         return {
