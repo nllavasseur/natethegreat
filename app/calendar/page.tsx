@@ -4678,11 +4678,12 @@ export default function CalendarPage() {
                     <button
                       type="button"
                       onClick={() => router.push("/notes")}
-                      className="rounded-2xl border border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.10)] min-h-12 px-3 text-[15px] font-black"
+                      className="relative rounded-2xl border border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.10)] min-h-12 px-3 text-[15px] font-black"
                       aria-label={["Notes", high.length ? `${high.length} high priority` : "", unreadCount ? `${unreadCount} unread` : ""].filter(Boolean).join(", ")}
                     >
-                      <span className="inline-flex items-center gap-2">
-                        <span>Notes</span>
+                      Notes
+                      {/* Off to the side, so the word doesn't move when one shows up. */}
+                      <span className="absolute inset-y-0 right-2.5 flex flex-col items-end justify-center gap-0.5">
                         {high.length ? <span className="inline-flex items-center gap-1 rounded-full border-2 border-white bg-[rgb(230,50,50)] px-2 py-[3px] text-[13px] font-black leading-none text-white"><span aria-hidden="true">!</span>{high.length}</span> : null}
                         {unreadCount ? <span className="rounded-full bg-[rgb(230,50,50)] px-2 py-[3px] text-[11px] font-black leading-none text-white">{unreadCount}</span> : null}
                       </span>
