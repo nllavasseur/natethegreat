@@ -39,7 +39,7 @@ function CostRow({ c, saved, store, onSave }: { saved: number | null; store: num
       <div className="flex items-center gap-2">
         <label htmlFor={`cost-${c.kind}`} className="min-w-0 flex-1">
           <span className="block text-sm font-extrabold">{c.label}</span>
-          <span className="block text-[12px] text-[var(--muted)]">{{ typed: "What you paid", store: "Store price from the quote, for now", receipts: "From your expenses", none: "Nothing yet" }[c.from]}</span>
+          <span className="block text-[12px] text-[var(--muted)]">{c.from === "typed" && c.added ? `${money(c.cost - c.added)} you typed, plus ${money(c.added)} added since` : { typed: "What you paid", store: "Store price from the quote, for now", receipts: "From your expenses", none: "Nothing yet" }[c.from]}</span>
         </label>
         <div className="flex h-10 w-[112px] shrink-0 items-center rounded-lg border border-[rgba(255,255,255,.2)] bg-[rgba(0,0,0,.2)] px-2">
           <span className="text-sm text-[var(--muted)]">$</span>
@@ -52,7 +52,7 @@ function CostRow({ c, saved, store, onSave }: { saved: number | null; store: num
           {saved < 0 ? `${money(-saved)} over` : `You saved ${money(saved)} off`} the {money(store)} store price{store > 0 ? ` (${Math.abs((saved / store) * 100).toFixed(1)}%)` : ""}
         </div>
       )}
-      {c.receipt && c.receipt !== c.cost ? <button type="button" disabled={state === "saving"} onClick={() => void save(c.receipt)} className="min-h-10 text-[13px] font-extrabold underline underline-offset-2">Expenses add up to {money(c.receipt)}. Use that</button> : null}
+      {c.from !== "typed" && c.receipt && c.receipt !== c.cost ? <button type="button" disabled={state === "saving"} onClick={() => void save(c.receipt)} className="min-h-10 text-[13px] font-extrabold underline underline-offset-2">Expenses add up to {money(c.receipt)}. Use that</button> : null}
       {state && state !== "saving" ? <div role="alert" className="text-[12px] font-extrabold text-[rgb(255,170,170)]">{state}</div> : null}
     </div>
   );
@@ -104,9 +104,15 @@ export default function JobFilePage() {
   const fileList = Array.isArray(files) ? files : [];
   const isReady = Boolean(draft && time && files && photos);
   const receipts: Partial<Record<CostKind, number>> = {};
-  for (const f of fileList) if (f.cost_kind && f.amount != null) receipts[f.cost_kind] = (receipts[f.cost_kind] ?? 0) + f.amount;
+  const since: Partial<Record<CostKind, number>> = {};
+  for (const f of fileList) {
+    if (!f.cost_kind || f.amount == null) continue;
+    receipts[f.cost_kind] = (receipts[f.cost_kind] ?? 0) + f.amount;
+    const typedAt = costs?.typed_at[f.cost_kind];
+    if (typedAt && Date.parse(f.created_at) > Date.parse(typedAt)) since[f.cost_kind] = (since[f.cost_kind] ?? 0) + f.amount;
+  }
   const noWage = (time?.rows ?? []).filter((r) => r.cost == null).map((r) => r.name);
-  const m = draft && time ? jobMoney({ draft, paid: costs?.paid ?? {}, receipts, gas: gasTotal(gas), wages: time.rows.reduce((n, r) => n + (r.cost ?? 0), 0), hours: time.rows.reduce((n, r) => n + r.hours, 0), noWage: noWage.length > 0 }) : null;
+  const m = draft && time ? jobMoney({ draft, paid: costs?.paid ?? {}, receipts, since, gas: gasTotal(gas), wages: time.rows.reduce((n, r) => n + (r.cost ?? 0), 0), hours: time.rows.reduce((n, r) => n + r.hours, 0), noWage: noWage.length > 0 }) : null;
   const size = jobSize(draft);
   const days = [...new Set((time?.entries ?? []).map((e) => dayOf(e.in_at)))];
   const isDone = draft?.status === "complete";
@@ -180,7 +186,7 @@ export default function JobFilePage() {
                 <div className={"flex justify-between gap-3 pt-2 text-base font-black " + LINE}><span>Customer price</span><span className="tabular-nums">{money(m.price)}</span></div>
               </div>
               <div className="mt-4 text-[13px] font-extrabold">What it cost you</div>
-              {files === "off" || !costs ? null : <div className="text-[12px] text-[var(--muted)]">Your markup isn&apos;t in here. Type in what you really paid for materials, after your discount. The rest is $0 until you add a cost or an expense.</div>}
+              {files === "off" || !costs ? null : <div className="text-[12px] text-[var(--muted)]">Your markup isn&apos;t in here. Type in what you really paid for materials, after your discount. After that, any expense you add goes on top. The rest is $0 until you add a cost or an expense.</div>}
               <div className="mt-2">
                 {m.costs.map((c) => <CostRow key={`${c.kind} ${c.from} ${c.cost}`} c={c} store={m.store} saved={c.kind === "materials" ? m.saved : null} onSave={(v) => saveJobCost(id, c.kind, v).then(async () => (await load(), ""), fileError)} />)}
                 {gas.length ? (

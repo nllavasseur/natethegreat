@@ -7,7 +7,7 @@ const BUCKET = "job-files";
 const MAX_BYTES = 25 * 1024 * 1024;
 export type FileKind = "receipt" | "dig" | "contract" | "other";
 export type JobFile = { id: string; kind: FileKind; path: string | null; file_name: string; label: string; amount: number | null; cost_kind: CostKind | null; added_by_name: string; created_at: string; src: string };
-export type JobCosts = { paid: Partial<Record<CostKind, number>>; left_out: boolean };
+export type JobCosts = { paid: Partial<Record<CostKind, number>>; left_out: boolean; typed_at: Partial<Record<CostKind, string>> };
 
 export async function fetchJobFiles(jobId: string): Promise<JobFile[] | "off" | null> {
   const { data, error } = await supabase.from("vf_job_files").select("id,kind,path,file_name,label,amount,cost_kind,added_by_name,created_at").eq("quote_id", jobId).order("created_at");
@@ -40,9 +40,9 @@ export async function removeJobFile(f: JobFile) {
 }
 
 export async function fetchJobCosts(jobId: string): Promise<JobCosts | null> {
-  const { data, error } = await supabase.from("vf_job_costs").select("paid,left_out").eq("quote_id", jobId).limit(1);
+  const { data, error } = await supabase.from("vf_job_costs").select("paid,left_out,typed_at").eq("quote_id", jobId).limit(1);
   if (error) return null;
-  return { paid: (data[0]?.paid ?? {}) as JobCosts["paid"], left_out: Boolean(data[0]?.left_out) };
+  return { paid: (data[0]?.paid ?? {}) as JobCosts["paid"], left_out: Boolean(data[0]?.left_out), typed_at: (data[0]?.typed_at ?? {}) as JobCosts["typed_at"] };
 }
 
 async function call(name: string, args: Record<string, unknown>) {

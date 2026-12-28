@@ -69,6 +69,12 @@ create policy "Job files: office" on storage.objects for all to authenticated
   using (bucket_id = 'job-files' and (select public.vf_is_office()))
   with check (bucket_id = 'job-files' and (select public.vf_is_office()));
 
+-- When each amount was typed in. An expense added after that goes on top of it; one from
+-- before was already in it. Amounts from before this count everything up to now.
+alter table public.vf_job_costs add column if not exists typed_at jsonb not null default '{}';
+update public.vf_job_costs c set typed_at = (select jsonb_object_agg(k, now()) from jsonb_object_keys(c.paid) k)
+where c.typed_at = '{}' and c.paid <> '{}';
+
 -- p_amount null goes back to the quote's.
 create or replace function public.vf_set_job_cost(p_job text, p_kind text, p_amount numeric)
 returns void language plpgsql security definer set search_path = '' as $$
@@ -85,10 +91,12 @@ begin
   if not exists (select 1 from public.vf_quotes q where q.workspace_id = me.workspace_id and q.id = p_job) then
     raise exception 'job_gone';
   end if;
-  insert into public.vf_job_costs as c (workspace_id, quote_id, paid, updated_by_name)
-  values (me.workspace_id, p_job, case when p_amount is null then '{}' else jsonb_build_object(p_kind, p_amount) end, me.name)
+  insert into public.vf_job_costs as c (workspace_id, quote_id, paid, typed_at, updated_by_name)
+  values (me.workspace_id, p_job, case when p_amount is null then '{}' else jsonb_build_object(p_kind, p_amount) end,
+    case when p_amount is null then '{}' else jsonb_build_object(p_kind, now()) end, me.name)
   on conflict (workspace_id, quote_id) do update set
     paid = case when p_amount is null then c.paid - p_kind else c.paid || jsonb_build_object(p_kind, p_amount) end,
+    typed_at = case when p_amount is null then c.typed_at - p_kind else c.typed_at || jsonb_build_object(p_kind, now()) end,
     updated_by_name = me.name, updated_at = now();
 end $$;
 
@@ -232,8 +240,10 @@ begin
       from (select w.job_id, coalesce(w.task, '') as part, sum(w.hours) as hours,
         sum((w.hours + w.overtime * 0.5) * coalesce(w.wage, 0)) as cost from costed w group by 1, 2) x group by x.job_id
     ), receipts as (
-      select x.quote_id, jsonb_object_agg(x.cost_kind, x.amount) as receipts
-      from (select f.quote_id, f.cost_kind, sum(f.amount) as amount from public.vf_job_files f where f.workspace_id = ws and f.cost_kind is not null and f.amount is not null group by 1, 2) x group by x.quote_id
+      select x.quote_id, jsonb_object_agg(x.cost_kind, x.amount) as receipts, jsonb_object_agg(x.cost_kind, x.since) as since
+      from (select f.quote_id, f.cost_kind, sum(f.amount) as amount,
+          coalesce(sum(f.amount) filter (where f.created_at > (k.typed_at ->> f.cost_kind)::timestamptz), 0) as since
+        from public.vf_job_files f left join public.vf_job_costs k on k.workspace_id = ws and k.quote_id = f.quote_id where f.workspace_id = ws and f.cost_kind is not null and f.amount is not null group by 1, 2) x group by x.quote_id
     )
     select jsonb_agg(jsonb_build_object(
       'id', q.id,
@@ -245,7 +255,7 @@ begin
         case when q.status = 'complete' then (q.updated_at at time zone 'America/New_York')::date::text end, ''),
       'left_out', coalesce(c.left_out, false),
       'hours', coalesce(w.hours, 0), 'wages', coalesce(w.wages, 0), 'salary', coalesce(w.salary, 0), 'part_costs', coalesce(t.part_costs, '{}'), 'people', coalesce(w.people, 0), 'no_wage', coalesce(w.no_wage, 0),
-      'parts', coalesce(t.parts, '{}'), 'paid', coalesce(c.paid, '{}'), 'receipts', coalesce(r.receipts, '{}'),
+      'parts', coalesce(t.parts, '{}'), 'paid', coalesce(c.paid, '{}'), 'receipts', coalesce(r.receipts, '{}'), 'since', coalesce(r.since, '{}'),
       'job', jsonb_build_object(
         'totals', q.totals,
         'tenPercentDiscountEnabled', q.data -> 'tenPercentDiscountEnabled',
