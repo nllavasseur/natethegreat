@@ -37,6 +37,7 @@ import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type C
 import { NoteForm, NoteMessage, canFinish, OfficeNote, officeTargets } from "@/components/CrewNotes";
 import NotePhotos from "@/components/NotePhotos";
 import CopyAddress from "@/components/CopyAddress";
+import MaterialOrder from "@/components/MaterialOrder";
 import PushCard from "@/components/PushCard";
 import { JobTasksPanel, ToDoPanel, toDoSummary, type ToDoJob } from "@/components/ToDo";
 import { tasksFor } from "@/lib/jobReminders";
@@ -2106,6 +2107,7 @@ export default function CalendarPage() {
   const [toDoOpen, setToDoOpen] = React.useState(false);
   const [toDoFocus, setToDoFocus] = React.useState("");
   const [tasksJob, setTasksJob] = React.useState<ToDoJob | null>(null);
+  const [orderJob, setOrderJob] = React.useState<ToDoJob | null>(null);
   const [taskReturn, setTaskReturn] = React.useState(readTaskReturn);
   React.useEffect(() => {
     clearTaskReturn();
@@ -3383,8 +3385,8 @@ export default function CalendarPage() {
   const actOnTask = (job: ToDoJob, key: string) => {
     const j = soldQueue.find((q) => String(q.id) === job.id);
     if (!j) return;
-    const leftPage = key === "orderMaterials";
-    saveTaskReturn({ jobId: job.id, toDo: toDoOpen, jobTasks: Boolean(tasksJob), leftPage });
+    saveTaskReturn({ jobId: job.id, toDo: toDoOpen, jobTasks: Boolean(tasksJob), leftPage: false });
+    if (key === "orderMaterials") return setOrderJob(job);
     if (key === "call811") return openInGoogleMaps(job.address);
     if (key === "notifyCustomer" || key === "collectDeposit") {
       const first = customerFirstName(String(j.customerName || ""));
@@ -3397,7 +3399,11 @@ export default function CalendarPage() {
       window.location.assign(`sms:${job.phone.replace(/[^0-9+]/g, "")}?&body=${encodeURIComponent(text)}`);
       return;
     }
-    if (key !== "orderMaterials") return;
+  };
+  const openOrderContract = (job: ToDoJob) => {
+    const j = soldQueue.find((q) => String(q.id) === job.id);
+    if (!j) return;
+    saveTaskReturn({ jobId: job.id, toDo: toDoOpen, jobTasks: Boolean(tasksJob), leftPage: true });
     // The day only comes back if it was open too.
     if (dayPreviewOpen) saveCalendarPlace({ month: `${toKey(selected).slice(0, 7)}-01`, day: toKey(selected), pageTop: pageScroller()?.scrollTop ?? 0, jobId: job.id, jobTop: 80 });
     else clearCalendarPlace();
@@ -4027,6 +4033,15 @@ export default function CalendarPage() {
         }} />
       ) : null}
       {tasksJob ? <JobTasksPanel job={tasksJob} tasks={jobTasks} todayKey={todayKey} quiet={!isNextUp(tasksJob.id)} onAct={actOnTask} onClose={() => setTasksJob(null)} /> : null}
+      {orderJob ? (
+        <MaterialOrder
+          job={orderJob}
+          isOrdered={Boolean(jobTasks.rows.get(orderJob.id)?.tasks.orderMaterials)}
+          onOrdered={() => jobTasks.check(orderJob.id, "orderMaterials", false, true)}
+          onContract={() => openOrderContract(orderJob)}
+          onClose={() => setOrderJob(null)}
+        />
+      ) : null}
       {noteForm ? (
         <NoteForm
           title={noteForm.day ? `Note for ${dayLabel(noteForm.day)}` : "New note"}
