@@ -12,6 +12,8 @@ import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { markCalendarReturn } from "@/lib/calendarPlace";
 import { fetchDraft } from "@/lib/draftsStore";
 import { saveFile } from "@/lib/fileBundle";
+import { GasRow } from "@/components/AddGas";
+import { fetchGas, gasTotal, type Gas } from "@/lib/gas";
 import { fetchInstallPhotos, type InstallPhoto } from "@/lib/installPhotos";
 import { jobBundle } from "@/lib/jobBundle";
 import { fetchJobCosts, fetchJobFiles, fileError, leaveOutJob, removeJobFile, saveJobCost, type FileKind, type JobCosts, type JobFile } from "@/lib/jobFiles";
@@ -63,6 +65,7 @@ export default function JobFilePage() {
   const [costs, setCosts] = React.useState<JobCosts | null>(null);
   const [files, setFiles] = React.useState<JobFile[] | "off" | null>(null);
   const [photos, setPhotos] = React.useState<InstallPhoto[] | null>(null);
+  const [gas, setGas] = React.useState<Gas[]>([]);
   const [failed, setFailed] = React.useState(false);
   const [adding, setAdding] = React.useState<FileKind | null>(null);
   const [message, setMessage] = React.useState("");
@@ -82,8 +85,9 @@ export default function JobFilePage() {
   const back = React.useMemo(() => ({ href: "/quotes", label: "Back", go: goBack }), [goBack]);
 
   const load = React.useCallback(async () => {
-    const [d, t, c, f, p] = await Promise.all([fetchDraft({ id }), fetchJobTime(id), fetchJobCosts(id), fetchJobFiles(id).catch(() => null), fetchInstallPhotos(id)]);
-    setFailed(!d.ok || !d.draft || !t || !f || !p);
+    const [d, t, c, f, p, g] = await Promise.all([fetchDraft({ id }), fetchJobTime(id), fetchJobCosts(id), fetchJobFiles(id).catch(() => null), fetchInstallPhotos(id), fetchGas().catch(() => null)]);
+    setFailed(!d.ok || !d.draft || !t || !f || !p || !g);
+    if (g) setGas(g === "off" ? [] : g.filter((x) => x.job_id === id));
     if (d.ok && d.draft) setDraft(d.draft);
     if (t) setTime(t);
     if (c) setCosts(c);
@@ -102,7 +106,7 @@ export default function JobFilePage() {
   const receipts: Partial<Record<CostKind, number>> = {};
   for (const f of fileList) if (f.cost_kind && f.amount != null) receipts[f.cost_kind] = (receipts[f.cost_kind] ?? 0) + f.amount;
   const noWage = (time?.rows ?? []).filter((r) => r.cost == null).map((r) => r.name);
-  const m = draft && time ? jobMoney({ draft, paid: costs?.paid ?? {}, receipts, wages: time.rows.reduce((n, r) => n + (r.cost ?? 0), 0), hours: time.rows.reduce((n, r) => n + r.hours, 0), noWage: noWage.length > 0 }) : null;
+  const m = draft && time ? jobMoney({ draft, paid: costs?.paid ?? {}, receipts, gas: gasTotal(gas), wages: time.rows.reduce((n, r) => n + (r.cost ?? 0), 0), hours: time.rows.reduce((n, r) => n + r.hours, 0), noWage: noWage.length > 0 }) : null;
   const size = jobSize(draft);
   const days = [...new Set((time?.entries ?? []).map((e) => dayOf(e.in_at)))];
   const isDone = draft?.status === "complete";
@@ -179,6 +183,12 @@ export default function JobFilePage() {
               {files === "off" || !costs ? null : <div className="text-[12px] text-[var(--muted)]">Your markup isn&apos;t in here. Type in what you really paid for materials, after your discount. The rest is $0 until you add a cost or a receipt.</div>}
               <div className="mt-2">
                 {m.costs.map((c) => <CostRow key={`${c.kind} ${c.from} ${c.cost}`} c={c} store={m.store} saved={c.kind === "materials" ? m.saved : null} onSave={(v) => saveJobCost(id, c.kind, v).then(async () => (await load(), ""), fileError)} />)}
+                {gas.length ? (
+                  <div className={"py-3 text-sm " + LINE}>
+                    <div className="flex justify-between gap-3 font-extrabold"><span>Gas</span><span className="tabular-nums">{money(m.gas)}</span></div>
+                    <details><summary className="min-h-10 cursor-pointer py-2 text-[12px]">{gas.length} fill-up{gas.length === 1 ? "" : "s"}</summary>{gas.map((g) => <GasRow key={g.id} g={g} note="" onChanged={() => void load()} />)}</details>
+                  </div>
+                ) : null}
                 <div className={"flex justify-between gap-3 py-3 text-sm " + LINE}>
                   <div className="min-w-0"><span className="font-extrabold">Wages</span><span className="block text-[12px] text-[var(--muted)]">{m.hours ? `${howLong(m.hours)} on the clock` : "No one clocked in to this job"}</span>{(time?.rows ?? []).filter((r) => r.isSalaried && r.cost).map((r) => <span key={r.user_id} className="block text-[12px]">{money(r.cost!)} is {r.name}&apos;s salary, {howLong(r.hours)} at {money(r.cost! / r.hours)} an hour</span>)}</div>
                   <div className="font-extrabold tabular-nums">{money(m.wages)}</div>
@@ -191,7 +201,7 @@ export default function JobFilePage() {
               <div className="flex justify-between gap-3 text-[13px]"><span>{m.margin.toFixed(1)}% of the price</span><span>{m.hours ? `${money(m.profit / m.hours)} for each man-hour` : ""}</span></div>
               {!m.hours || noWage.length ? <div className="mt-2 text-[13px] font-extrabold text-[rgb(255,214,10)]">{!m.hours ? "This is too high: no labor is counted yet." : `This is too high: ${noWage.join(" and ")} ${noWage.length === 1 ? "has" : "have"} no hourly wage in Payroll setup.`}</div> : null}
               {m.costs[0].from === "store" ? <div className="mt-2 text-[13px] font-extrabold text-[rgb(255,214,10)]">Materials are at store price until you type in what you paid.</div> : null}
-              <div className="mt-2 text-[12px] text-[var(--muted)]">Before payroll taxes, insurance, gas and other overhead.</div>
+              <div className="mt-2 text-[12px] text-[var(--muted)]">Before payroll taxes, insurance and other overhead.</div>
             </GlassCard>
           ) : null}
 

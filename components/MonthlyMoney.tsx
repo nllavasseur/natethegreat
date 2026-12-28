@@ -6,6 +6,7 @@ import { Panel } from "@/components/CrewNotes";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { saveFile } from "@/lib/fileBundle";
 import { csv, type JobNumbers } from "@/lib/jobReport";
+import type { Gas } from "@/lib/gas";
 import { money } from "@/lib/money";
 import { endBill, EVERY, isDue, monthAfter, monthlyMoney, saveBill, type Bill, type MoneyRow, type MonthWages } from "@/lib/monthly";
 import { owedOn, type Balances } from "@/lib/payments";
@@ -19,6 +20,7 @@ const OUT = [
   { key: "bills", label: "Bills", color: "rgb(255,99,99)" },
   { key: "owners", label: "Your salaries", color: "rgb(178,132,255)" },
   { key: "crew", label: "Crew wages", color: "rgb(255,176,64)" },
+  { key: "gas", label: "Gas", color: "rgb(255,232,90)" },
   { key: "materials", label: "Materials and job costs", color: "rgb(96,170,255)" }
 ] as const;
 const IN_COLOR = "rgb(60,215,130)";
@@ -175,15 +177,17 @@ export default function MonthlyMoney({ jobs, weekly, year, since, today, refresh
   const [bills, setBills] = React.useState<Bill[] | "off" | null>(() => lastMonthly()?.bills ?? null);
   const [wages, setWages] = React.useState<MonthWages | null>(() => lastMonthly()?.wages ?? null);
   const [balances, setBalances] = React.useState<Balances | "off" | null>(() => lastMonthly()?.balances ?? null);
+  const [gas, setGas] = React.useState<Gas[]>(() => lastMonthly()?.gas ?? []);
   const [failed, setFailed] = React.useState(false);
   const [picked, setPicked] = React.useState("");
   const [editing, setEditing] = React.useState<Bill | "new" | null>(null);
   const load = React.useCallback(async () => {
-    const { bills: b, wages: w, balances: p } = await loadMonthly();
+    const { bills: b, wages: w, balances: p, gas: g } = await loadMonthly();
+    if (g) setGas(g);
     if (p) setBalances(p);
     if (b) setBills(b);
     if (w) setWages(w);
-    setFailed(!b || !p || (b !== "off" && !w));
+    setFailed(!b || !p || !g || (b !== "off" && !w));
   }, []);
   React.useEffect(() => {
     const t = window.setTimeout(() => void load(), 0);
@@ -197,8 +201,8 @@ export default function MonthlyMoney({ jobs, weekly, year, since, today, refresh
   const owing = (paid?.jobs ?? []).filter((b) => b.status === "complete" && owedOn(b) > 0).sort((a, b) => owedOn(b) - owedOn(a));
   // Only up to now: what hasn't happened would look like money lost.
   const span = (y: string) => [...Array(12).keys()].map((n) => `${y}-${String(n + 1).padStart(2, "0")}`);
-  const rowsFor = (y: string) => monthlyMoney({ months: span(y).filter((m) => m <= thisMonth), jobs, wages: wages ?? {}, bills: list, balances: paid, weekly, since, today });
-  const addRows = (rows: MoneyRow[], month: string): MoneyRow => rows.reduce((sum, r) => ({ ...sum, in: sum.in + r.in, materials: sum.materials + r.materials, crew: sum.crew + r.crew, owners: sum.owners + r.owners, bills: sum.bills + r.bills, out: sum.out + r.out, left: sum.left + r.left, jobs: sum.jobs + r.jobs, hours: sum.hours + r.hours }), { month, in: 0, materials: 0, crew: 0, owners: 0, bills: 0, out: 0, left: 0, jobs: 0, hours: 0 });
+  const rowsFor = (y: string) => monthlyMoney({ months: span(y).filter((m) => m <= thisMonth), jobs, wages: wages ?? {}, bills: list, balances: paid, gas, weekly, since, today });
+  const addRows = (rows: MoneyRow[], month: string): MoneyRow => rows.reduce((sum, r) => ({ ...sum, in: sum.in + r.in, materials: sum.materials + r.materials, gas: sum.gas + r.gas, crew: sum.crew + r.crew, owners: sum.owners + r.owners, bills: sum.bills + r.bills, out: sum.out + r.out, left: sum.left + r.left, jobs: sum.jobs + r.jobs, hours: sum.hours + r.hours }), { month, in: 0, materials: 0, gas: 0, crew: 0, owners: 0, bills: 0, out: 0, left: 0, jobs: 0, hours: 0 });
   const years = [...Array(Number(today.slice(0, 4)) - Number(since.slice(0, 4)) + 1).keys()].map((n) => String(Number(since.slice(0, 4)) + n));
   const past = isAll ? years.map((y) => addRows(rowsFor(y), y)) : rowsFor(year);
   const blank = (month: string) => addRows([], month);
@@ -224,7 +228,7 @@ export default function MonthlyMoney({ jobs, weekly, year, since, today, refresh
     </button>
   );
   const download = () => {
-    const text = csv([["Month", "Jobs finished", "Money in", "Materials and job costs", "Crew wages", "Salaries", "Bills", "Money out", "Left"], ...past.map((r) => [r.month, r.jobs, ...[r.in, r.materials, r.crew, r.owners, r.bills, r.out, r.left].map((n) => Number(n.toFixed(2)))])]);
+    const text = csv([["Month", "Jobs finished", "Money in", "Materials and job costs", "Gas", "Crew wages", "Salaries", "Bills", "Money out", "Left"], ...past.map((r) => [r.month, r.jobs, ...[r.in, r.materials, r.gas, r.crew, r.owners, r.bills, r.out, r.left].map((n) => Number(n.toFixed(2)))])]);
     void saveFile(new File([text], `Money by month ${isAll ? "all years" : year}.csv`, { type: "text/csv" })).catch(() => null);
   };
 

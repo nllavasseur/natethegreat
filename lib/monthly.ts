@@ -1,3 +1,4 @@
+import { gasTotal, type Gas } from "@/lib/gas";
 import { moneyOf, type JobNumbers } from "@/lib/jobReport";
 import type { Balances } from "@/lib/payments";
 import { isNotSetUp } from "@/lib/staff";
@@ -19,10 +20,10 @@ export function isDue(b: Bill, month: string) {
   return b.every_months ? since % b.every_months === 0 : since === 0;
 }
 
-export type MoneyRow = { month: string; in: number; materials: number; crew: number; owners: number; bills: number; out: number; left: number; jobs: number; hours: number };
+export type MoneyRow = { month: string; in: number; materials: number; gas: number; crew: number; owners: number; bills: number; out: number; left: number; jobs: number; hours: number };
 // What came in and went out in each month. Payments count the day they came in; a job
 // from before those were tracked counts its price in the month it was finished.
-export function monthlyMoney({ months, jobs, wages, bills, balances, weekly, since, today }: { balances: Balances | null; months: string[]; jobs: JobNumbers[]; wages: MonthWages; bills: Bill[]; weekly: number; since: string; today: string }): MoneyRow[] {
+export function monthlyMoney({ months, jobs, wages, bills, balances, gas, weekly, since, today }: { gas: Gas[]; balances: Balances | null; months: string[]; jobs: JobNumbers[]; wages: MonthWages; bills: Bill[]; weekly: number; since: string; today: string }): MoneyRow[] {
   const tracked = new Set((balances?.jobs ?? []).filter((b) => !b.settled).map((b) => b.id));
   return months.map((month) => {
     const finished = jobs.filter((j) => j.day.startsWith(month));
@@ -36,13 +37,15 @@ export function monthlyMoney({ months, jobs, wages, bills, balances, weekly, sin
       month,
       in: finished.reduce((n, j, i) => n + (tracked.has(j.id) ? 0 : mine[i].price), 0) + (balances?.payments ?? []).filter((p) => p.paid_on.startsWith(month)).reduce((n, p) => n + Number(p.amount), 0),
       materials: mine.reduce((n, m) => n + m.costs.reduce((q, c) => q + c.cost, 0), 0),
+      // In the month it was bought, for a job or not.
+      gas: gasTotal(gas.filter((g) => g.bought_on.startsWith(month))),
       crew: Number(wages[month]?.wages) || 0,
       owners: (days / 7) * weekly,
       bills: bills.filter((b) => isDue(b, month)).reduce((n, b) => n + b.amount, 0),
       jobs: mine.length,
       hours: Number(wages[month]?.hours) || 0
     };
-    const out = row.materials + row.crew + row.owners + row.bills;
+    const out = row.materials + row.gas + row.crew + row.owners + row.bills;
     return { ...row, out, left: row.in - out };
   });
 }

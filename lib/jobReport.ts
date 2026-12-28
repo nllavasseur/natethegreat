@@ -45,7 +45,7 @@ type Amounts = Partial<Record<CostKind, number>>;
 // charged: what the customer paid for, with the markup on its own line. costs: only
 // real ones. Materials stand at store price until what was paid is typed in; anything
 // else is nothing until there's an amount or a receipt.
-export function jobMoney({ draft, paid, receipts, wages, hours, noWage }: { draft: any; paid: Amounts; receipts: Amounts; wages: number; hours: number; noWage: boolean }) {
+export function jobMoney({ draft, paid, receipts, gas = 0, wages, hours, noWage }: { draft: any; paid: Amounts; receipts: Amounts; gas?: number; wages: number; hours: number; noWage: boolean }) {
   const t = draft?.totals ?? {};
   const isMaterial = (i: any) => i.section === "materials";
   const takeoff = list(draft?.takeoffMaterials).filter(isMaterial);
@@ -80,9 +80,9 @@ export function jobMoney({ draft, paid, receipts, wages, hours, noWage }: { draf
     const cost = typed ?? (kind === "materials" ? storeTaxed : receipt);
     return { kind, label: COSTS[kind], cost: round2(Number(cost)), receipt, from: typed != null ? ("typed" as const) : kind === "materials" ? ("store" as const) : receipt ? ("receipts" as const) : ("none" as const) };
   });
-  const spent = round2(costs.reduce((n, c) => n + c.cost, 0) + wages);
+  const spent = round2(costs.reduce((n, c) => n + c.cost, 0) + gas + wages);
   const profit = round2(price - spent);
-  return { charged, price, markup, store: storeTaxed, saved: paid.materials == null ? null : round2(storeTaxed - Number(paid.materials)), costs, wages: round2(wages), hours, spent, profit, margin: price > 0 ? (profit / price) * 100 : 0, isReal: paid.materials != null && hours > 0 && !noWage };
+  return { charged, price, markup, store: storeTaxed, saved: paid.materials == null ? null : round2(storeTaxed - Number(paid.materials)), costs, gas: round2(gas), wages: round2(wages), hours, spent, profit, margin: price > 0 ? (profit / price) * 100 : 0, isReal: paid.materials != null && hours > 0 && !noWage };
 }
 
 export function partHours(rows: JobHours[]) {
@@ -93,17 +93,18 @@ export function partHours(rows: JobHours[]) {
 }
 
 // A job, as the database adds it up. day is blank when there isn't a date yet.
-export type JobNumbers = { id: string; status: "complete" | "sold" | "pending"; name: string; address: string; day: string; left_out: boolean; hours: number; wages: number; salary?: number; part_costs?: Record<string, number>; people: number; no_wage: number; parts: Record<string, number>; paid: Amounts; receipts: Amounts; job: any };
-export const moneyOf = (j: JobNumbers) => jobMoney({ draft: j.job, paid: j.paid, receipts: j.receipts, wages: Number(j.wages), hours: Number(j.hours), noWage: j.no_wage > 0 });
+export type JobNumbers = { id: string; status: "complete" | "sold" | "pending"; name: string; address: string; day: string; left_out: boolean; hours: number; wages: number; salary?: number; part_costs?: Record<string, number>; people: number; no_wage: number; parts: Record<string, number>; paid: Amounts; receipts: Amounts; gas?: number; job: any };
+export const moneyOf = (j: JobNumbers) => jobMoney({ draft: j.job, paid: j.paid, receipts: j.receipts, gas: j.gas, wages: Number(j.wages), hours: Number(j.hours), noWage: j.no_wage > 0 });
 
 export function addUp(jobs: JobNumbers[]) {
-  const sum = { jobs: jobs.length, feet: 0, price: 0, materials: 0, other: 0, wages: 0, hours: 0, profit: 0, salary: 0, beforeLabor: 0, laborCharged: 0, markup: 0, saved: 0, noHours: 0, storePrice: 0 };
+  const sum = { jobs: jobs.length, feet: 0, price: 0, materials: 0, other: 0, gas: 0, wages: 0, hours: 0, profit: 0, salary: 0, beforeLabor: 0, laborCharged: 0, markup: 0, saved: 0, noHours: 0, storePrice: 0 };
   for (const j of jobs) {
     const m = moneyOf(j);
     sum.feet += jobSize(j.job).feet;
     sum.price += m.price;
     sum.materials += m.costs[0].cost;
     sum.other += m.costs.slice(1).reduce((n, c) => n + c.cost, 0);
+    sum.gas += m.gas;
     sum.wages += m.wages;
     sum.salary += Number(j.salary) || 0;
     sum.hours += m.hours;

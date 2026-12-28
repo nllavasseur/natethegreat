@@ -2,6 +2,7 @@
 
 import React from "react";
 import { createPortal } from "react-dom";
+import AddGas from "@/components/AddGas";
 import { installDates, type Install } from "@/components/crew/CrewShell";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
 import { toKey } from "@/lib/schedule";
@@ -16,6 +17,8 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
   const [waiting, setWaiting] = React.useState(0);
   const [now, setNow] = React.useState(0);
   const [picking, setPicking] = React.useState(false);
+  const [addingGas, setAddingGas] = React.useState(false);
+  const [gasSaved, setGasSaved] = React.useState(false);
   const [message, setMessage] = React.useState("");
   // The job tapped, while they say which part of it.
   const [job, setJob] = React.useState<Place | null>(null);
@@ -150,6 +153,9 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
           <PrimaryButton className="min-h-12 shrink-0 px-6 text-base" onClick={() => setPicking(true)}>Clock in</PrimaryButton>
         </div>
       )}
+      {isOffice ? <SecondaryButton className="mt-2 min-h-12 w-full" onClick={() => { setGasSaved(false); setAddingGas(true); }}>Add gas</SecondaryButton> : null}
+      {gasSaved ? <div role="status" className="mt-2 text-[13px] font-extrabold text-[rgb(150,240,190)]">Gas saved.</div> : null}
+      {addingGas ? <AddGas job={clock?.place.jobId ? { id: clock.place.jobId, name: clock.place.name } : null} onClose={(isSaved) => { setAddingGas(false); setGasSaved(isSaved); }} /> : null}
       {waiting ? <div role="status" className="mt-2 text-[13px] font-extrabold text-[rgb(255,214,10)]">Saved on your phone. It sends when you have a signal.</div> : null}
       {message ? <div role="alert" className="mt-2 text-[13px] font-extrabold text-[rgb(255,170,170)]">{message}</div> : null}
 

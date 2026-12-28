@@ -147,16 +147,16 @@ export default function TotalsPage() {
           ...shown.map((j) => {
             const m = moneyOf(j);
             const s = jobSize(j.job);
-            return [j.day, j.name, j.status === "sold" ? "Sold" : "Pending", j.address, jobStyle(j.job), s.feet, s.gates, m.price, Number(j.job?.totals?.laborSubtotal) || 0, m.markup, m.costs[0].cost, Number(m.costs.slice(1).reduce((n, c) => n + c.cost, 0).toFixed(2)), Number((m.profit + m.wages).toFixed(2))];
+            return [j.day, j.name, j.status === "sold" ? "Sold" : "Pending", j.address, jobStyle(j.job), s.feet, s.gates, m.price, Number(j.job?.totals?.laborSubtotal) || 0, m.markup, m.costs[0].cost, Number((m.costs.slice(1).reduce((n, c) => n + c.cost, 0) + m.gas).toFixed(2)), Number((m.profit + m.wages).toFixed(2))];
           })
         ])
       : view === "done"
         ? csv([
-            ["Day", "Job", "Address", "Style", "Feet", "Gates", "Customer price", "Your markup", "Materials at store price", "Materials cost", "Materials are", "Saved on materials", "Delivery", "Disposal", "Equipment", "Other", "Man-hours", "Wages", "Profit", "Profit %"],
+            ["Day", "Job", "Address", "Style", "Feet", "Gates", "Customer price", "Your markup", "Materials at store price", "Materials cost", "Materials are", "Saved on materials", "Delivery", "Disposal", "Equipment", "Other", "Gas", "Man-hours", "Wages", "Profit", "Profit %"],
             ...shown.map((j) => {
               const m = moneyOf(j);
               const s = jobSize(j.job);
-              return [j.day, j.name, j.address, jobStyle(j.job), s.feet, s.gates, m.price, m.markup, m.store, m.costs[0].cost, m.costs[0].from === "store" ? "Store price" : "What you paid", m.saved ?? "", ...m.costs.slice(1).map((c) => c.cost), Number(m.hours.toFixed(2)), m.wages, m.profit, Number(m.margin.toFixed(1))];
+              return [j.day, j.name, j.address, jobStyle(j.job), s.feet, s.gates, m.price, m.markup, m.store, m.costs[0].cost, m.costs[0].from === "store" ? "Store price" : "What you paid", m.saved ?? "", ...m.costs.slice(1).map((c) => c.cost), m.gas, Number(m.hours.toFixed(2)), m.wages, m.profit, Number(m.margin.toFixed(1))];
             })
           ])
         : csv([
@@ -342,7 +342,7 @@ export default function TotalsPage() {
                 <div className="mt-2 grid gap-1 text-sm">
                   {line("Customer prices", money(sum.price))}
                   {line("Materials", `-${money(sum.materials)}`, sum.storePrice === sum.jobs ? "at store price" : `${sum.storePrice} at store price`)}
-                  {sum.other ? line("Costs you've added", `-${money(sum.other)}`) : null}
+                  {sum.other + sum.gas ? line("Costs you've added", `-${money(sum.other + sum.gas)}`) : null}
                 </div>
                 <div className={"mt-2 flex items-baseline justify-between gap-3 pt-2 text-xl font-black " + LINE}><span>Profit before labor</span><span className={"tabular-nums " + profitColor(sum.beforeLabor)}>{money(sum.beforeLabor)}</span></div>
                 <div className={"mt-3 grid gap-1 pt-3 text-[13px] " + LINE}>
@@ -366,6 +366,7 @@ export default function TotalsPage() {
                   {line("What you charged", money(sum.price))}
                   {line("Materials", `-${money(sum.materials)}`)}
                   {sum.other ? line("Delivery, disposal, equipment, other", `-${money(sum.other)}`) : null}
+                  {sum.gas ? line("Gas", `-${money(sum.gas)}`) : null}
                   {line("Crew wages", `-${money(sum.wages - sum.salary)}`)}
                   {sum.salary ? line(`${payNames}'s time on these jobs`, `-${money(sum.salary)}`) : null}
                 </div>
@@ -389,7 +390,7 @@ export default function TotalsPage() {
                     {[sum.noHours ? `${sum.noHours} ${sum.noHours === 1 ? "job is" : "jobs are"} missing hours or a wage, so profit looks too high.` : "", sum.storePrice ? `${sum.storePrice} still ${sum.storePrice === 1 ? "uses" : "use"} store price for materials.` : ""].filter(Boolean).join(" ")}
                   </div>
                 ) : null}
-                <div className="mt-2 text-[12px] text-[var(--muted)]">Before payroll taxes, insurance, gas and other overhead.</div>
+                <div className="mt-2 text-[12px] text-[var(--muted)]">Before payroll taxes, insurance and other overhead. Gas that wasn&apos;t for a job is on Monthly.</div>
               </GlassCard>
               {sideBySide}
             </>
