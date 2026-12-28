@@ -3761,7 +3761,7 @@ export default function CalendarPage() {
                           photoInputRef.current?.click();
                         }
                       },
-                      ...(isEstimate ? [] : [{ label: "Dig tickets", note: digAlerts.warned.has(String(j.id)) ? "High priority line. Read it" : "Answers from your email", onSelect: () => setDigJobOpen({ id: String(j.id), name: String(j.customerName || (j as any).title || "Job") }) }]),
+                      ...(isEstimate ? [] : [{ label: "Call 811", note: address.trim(), divider: true, onSelect: () => window.location.assign("tel:811") }, { label: "Dig tickets", note: digAlerts.warned.has(String(j.id)) ? "High priority line. Read it" : "Answers from your email", onSelect: () => setDigJobOpen({ id: String(j.id), name: String(j.customerName || (j as any).title || "Job") }) }]),
                       ...(["receipt", "dig", "contract"] as const)
                         .filter((kind) => !isEstimate || kind === "contract")
                         .map((kind): MenuAction => ({ label: kind === "contract" ? "Add signed contract" : kind === "dig" ? "Add dig ticket #" : "Add expense", note: kind === "receipt" ? "Receipt photo is optional" : undefined, onSelect: () => setAddingFile({ kind, job: { id: String(j.id), name: String(j.customerName || (j as any).title || "Job") } }) })),
