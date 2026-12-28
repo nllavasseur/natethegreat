@@ -162,10 +162,16 @@ export async function fetchRemotePriceSheet(): Promise<PriceSheet | null> {
   }
 }
 
+// What went wrong, in a few words, so a screenshot is enough to track it down.
+function saveProblem(res: { reason?: string; error?: unknown }) {
+  const e = res.error as { code?: string; message?: string } | undefined;
+  return [e?.code, e?.message || res.reason].filter(Boolean).join(": ").slice(0, 160);
+}
+
 export async function savePriceSheet(prices: Record<string, number>): Promise<number> {
   const now = Date.now();
   // Online first: a price that's only on this phone is replaced by the saved one next time.
-  const res = await upsertDraft({
+  const send = () => upsertDraft({
     id: PRICE_SHEET_DOC_ID,
     data: {
       id: PRICE_SHEET_DOC_ID,
@@ -174,7 +180,13 @@ export async function savePriceSheet(prices: Record<string, number>): Promise<nu
       updatedAt: now
     }
   });
-  if (!res.ok) throw new Error("not_saved");
+  let res = await send();
+  // One dropped connection shouldn't lose it.
+  if (!res.ok) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    res = await send();
+  }
+  if (!res.ok) throw new Error(saveProblem(res));
   writeLocalPriceSheet({ prices, updatedAt: now });
   try {
     window.dispatchEvent(new Event("vf-drafts-changed"));

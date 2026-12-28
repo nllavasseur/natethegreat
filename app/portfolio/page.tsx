@@ -117,6 +117,11 @@ export default function PriceSheetPage() {
   const [edited, setEdited] = useState<Set<string>>(new Set());
   const [savingKey, setSavingKey] = useState("");
   const [saveError, setSaveError] = useState("");
+  const [saveReason, setSaveReason] = useState("");
+  const failed = (where: string, e: unknown) => {
+    setSaveError(where);
+    setSaveReason(e instanceof Error ? e.message : "");
+  };
   const isDirty = dirty || edited.size > 0;
 
   useEffect(() => {
@@ -319,8 +324,8 @@ export default function PriceSheetPage() {
       }
       setSavedAt(await savePriceSheet(prices));
       setEdited((prev) => new Set([...prev].filter((k) => k !== row.key)));
-    } catch {
-      setSaveError(row.key);
+    } catch (e) {
+      failed(row.key, e);
     } finally {
       setSavingKey("");
     }
@@ -353,8 +358,8 @@ export default function PriceSheetPage() {
       setSavedAt(ts);
       setDirty(false);
       setEdited(new Set());
-    } catch {
-      setSaveError("all");
+    } catch (e) {
+      failed("all", e);
     } finally {
       setSaving(false);
     }
@@ -369,8 +374,8 @@ export default function PriceSheetPage() {
       setRows((prev) => prev.filter((r) => r.builtin).map((r) => ({ ...r, price: String(baseline[r.key]?.price ?? r.price) })));
       setDirty(false);
       setEdited(new Set());
-    } catch {
-      setSaveError("all");
+    } catch (e) {
+      failed("all", e);
     } finally {
       setSaving(false);
     }
@@ -407,7 +412,7 @@ export default function PriceSheetPage() {
         </div>
       </div>
 
-      {saveError === "all" ? <div role="alert" className="text-sm font-extrabold">That didn&apos;t save. Check your signal and try again.</div> : null}
+      {saveError === "all" ? <div role="alert" className="text-sm font-extrabold">That didn&apos;t save. Check your signal and try again.{saveReason ? <span className="block text-[12px] font-normal">{saveReason}</span> : null}</div> : null}
 
       <GlassCard className="p-3">
         <input
@@ -498,7 +503,7 @@ export default function PriceSheetPage() {
                     {overridden ? (
                       <div className="text-[10px] text-[var(--muted)]">was ${base.price.toFixed(2)}</div>
                     ) : null}
-                    {saveError === r.key ? <div role="alert" className="text-[11px] font-extrabold text-[rgb(255,170,170)]">Didn&apos;t save. Try again.</div> : null}
+                    {saveError === r.key ? <div role="alert" className="text-[11px] font-extrabold text-[rgb(255,170,170)]">Didn&apos;t save. Try again.{saveReason ? <span className="block break-words font-normal">{saveReason}</span> : null}</div> : null}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <div className="flex items-center rounded-lg border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)]">
@@ -546,7 +551,7 @@ export default function PriceSheetPage() {
                   <label htmlFor={`rate-${key}`} className="min-w-0 flex-1">
                     <span className="block text-sm font-extrabold">{label}</span>
                     <span className="block text-[12px] text-[var(--muted)]">{note}</span>
-                    {saveError === key ? <span role="alert" className="block text-[12px] font-extrabold text-[rgb(255,170,170)]">That didn&apos;t save. Try again.</span> : null}
+                    {saveError === key ? <span role="alert" className="block text-[12px] font-extrabold text-[rgb(255,170,170)]">That didn&apos;t save. Try again.{saveReason ? <span className="block break-words font-normal">{saveReason}</span> : null}</span> : null}
                   </label>
                   <div className="flex h-10 w-[104px] shrink-0 items-center rounded-lg border border-[rgba(255,255,255,.2)] bg-[rgba(0,0,0,.2)] px-2">
                     {unit === "$" ? <span className="text-sm text-[var(--muted)]">$</span> : null}
