@@ -38,6 +38,8 @@ import { NoteForm, NoteMessage, canFinish, OfficeNote, officeTargets } from "@/c
 import NotePhotos from "@/components/NotePhotos";
 import CopyAddress from "@/components/CopyAddress";
 import AddJobFile from "@/components/AddJobFile";
+import { LostDayForm, type Move } from "@/components/LostDays";
+import { lostReason } from "@/lib/lostDays";
 import { AddPayment } from "@/components/Payments";
 import MaterialOrder from "@/components/MaterialOrder";
 import type { FileKind } from "@/lib/jobFiles";
@@ -2111,6 +2113,7 @@ export default function CalendarPage() {
   const [toDoFocus, setToDoFocus] = React.useState("");
   const [tasksJob, setTasksJob] = React.useState<ToDoJob | null>(null);
   const [payingJob, setPayingJob] = React.useState<{ id: string; name: string } | null>(null);
+  const [losingDay, setLosingDay] = React.useState("");
   const [addingFile, setAddingFile] = React.useState<{ kind: FileKind; job: { id: string; name: string } } | null>(null);
   const [orderJob, setOrderJob] = React.useState<ToDoJob | null>(null);
   const [taskReturn, setTaskReturn] = React.useState(readTaskReturn);
@@ -3415,6 +3418,26 @@ export default function CalendarPage() {
     openContractPreview(j);
   };
 
+  const addBlockOut = (startIso: string, endIso: string, description: string) => {
+    const list = readBlockOutStore();
+    list.push({ id: `b_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`, startIso, endIso, description, createdAt: Date.now(), unsynced: true });
+    writeBlockOutStore(list);
+    setBlockOuts(list);
+    void saveBlockOutsRemote().then(() => setBlockOuts(readBlockOutStore()));
+  };
+  const removeBlockOut = (id: string) => {
+    setBlockOuts(deleteBlockOutLocal(id));
+    void saveBlockOutsRemote();
+  };
+  // What losing this day does to the queue.
+  const movesWithout = (dayKey: string): Move[] => {
+    const next = new Map(buildSoldQueue({ drafts: draftsPatched, workdays: createWorkdays(new Set([...blockedDays.set, dayKey])), today0 }).map((j) => [String(j.id), j]));
+    return soldQueue.flatMap((j) => {
+      const to = next.get(String(j.id));
+      return to && (to.installDate !== j.installDate || toKey(to.end) !== toKey(j.end)) ? [{ id: String(j.id), name: String(j.customerName || j.title || j.projectAddress || "Job"), from: j.installDate, to: to.installDate }] : [];
+    });
+  };
+
   const dayActions = (day: Date): MenuAction[] => [
     {
       label: "New estimate",
@@ -3438,6 +3461,7 @@ export default function CalendarPage() {
         setBlockOpen(true);
       }
     },
+    ...((blockedDays.byKey.get(toKey(day)) ?? []).length ? [] : [{ label: "Lost day", note: "Moves the jobs and keeps count", onSelect: () => setLosingDay(toKey(day)) }]),
     {
       label: "Task",
       note: "On the calendar only, no notification",
@@ -3486,26 +3510,24 @@ export default function CalendarPage() {
                       className="rounded-2xl border border-[rgba(255,80,80,.35)] bg-[rgba(255,80,80,.10)] px-3 py-2"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="text-[12px] font-black">Blocked</div>
+                        <div className="text-[12px] font-black">{lostReason(b.description) ? "Lost day" : "Blocked"}</div>
                         <DotsButton
                           label={`Options for ${b.description || "blocked day"}`}
-                          title="Blocked"
+                          title={lostReason(b.description) ? "Lost day" : "Blocked"}
                           onOpen={setMenu}
                           actions={[
                             {
-                              label: "Delete block",
+                              label: lostReason(b.description) ? "Not a lost day" : "Delete block",
+                              note: lostReason(b.description) ? "Jobs move back" : undefined,
                               danger: true,
-                              onSelect: () => {
-                                setBlockOuts(deleteBlockOutLocal(b.id));
-                                void saveBlockOutsRemote();
-                              }
+                              onSelect: () => removeBlockOut(b.id)
                             }
                           ]}
                         />
                       </div>
                       <div className="mt-1">
                         <div className="inline-flex max-w-full rounded-full border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] px-2 py-1 text-[11px] font-extrabold text-[rgba(255,255,255,.90)] truncate">
-                          {b.description}
+                          {b.description.replace("Lost day: ", "")}
                         </div>
                       </div>
                     </div>
@@ -4049,6 +4071,7 @@ export default function CalendarPage() {
       ) : null}
       {tasksJob ? <JobTasksPanel job={tasksJob} tasks={jobTasks} todayKey={todayKey} quiet={!isNextUp(tasksJob.id)} onAct={actOnTask} onClose={() => setTasksJob(null)} /> : null}
       {payingJob ? <AddPayment job={payingJob} onClose={() => setPayingJob(null)} onDone={() => setPayingJob(null)} /> : null}
+      {losingDay ? <LostDayForm day={losingDay} moves={movesWithout(losingDay)} onClose={() => setLosingDay("")} onSave={(why) => { addBlockOut(losingDay, losingDay, why); setLosingDay(""); }} /> : null}
       {addingFile ? <AddJobFile job={addingFile.job} kind={addingFile.kind} onClose={() => setAddingFile(null)} onDone={() => setAddingFile(null)} /> : null}
       {orderJob ? (
         <MaterialOrder
@@ -4738,12 +4761,7 @@ export default function CalendarPage() {
                       const e = blockEnd || blockStart;
                       if (!s || !e) return;
                       const desc = (blockDesc || "Blocked").slice(0, 120);
-                      const list = readBlockOutStore();
-                      const id = `b_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-                      list.push({ id, startIso: s, endIso: e, description: desc, createdAt: Date.now(), unsynced: true });
-                      writeBlockOutStore(list);
-                      setBlockOuts(list);
-                      void saveBlockOutsRemote().then(() => setBlockOuts(readBlockOutStore()));
+                      addBlockOut(s, e, desc);
                       setBlockStart("");
                       setBlockEnd("");
                       setBlockDesc("");
@@ -4771,10 +4789,7 @@ export default function CalendarPage() {
                           <button
                             type="button"
                             data-no-swipe="true"
-                            onClick={() => {
-                              setBlockOuts(deleteBlockOutLocal(b.id));
-                              void saveBlockOutsRemote();
-                            }}
+                            onClick={() => removeBlockOut(b.id)}
                             className="rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)] px-3 py-2 text-[12px] font-black"
                           >
                             Delete
@@ -5324,10 +5339,10 @@ export default function CalendarPage() {
                   key={b.id}
                   className="rounded-2xl border border-[rgba(255,80,80,.35)] bg-[rgba(255,80,80,.10)] px-3 py-2"
                 >
-                  <div className="text-[12px] font-black">Blocked</div>
+                  <div className="text-[12px] font-black">{lostReason(b.description) ? "Lost day" : "Blocked"}</div>
                   <div className="mt-1">
                     <div className="inline-flex max-w-full rounded-full border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)] px-2 py-1 text-[11px] font-extrabold text-[rgba(255,255,255,.90)] truncate">
-                      {b.description}
+                      {b.description.replace("Lost day: ", "")}
                     </div>
                   </div>
                 </div>

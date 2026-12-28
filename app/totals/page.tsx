@@ -3,6 +3,7 @@
 import Link from "next/link";
 import React from "react";
 import { createPortal } from "react-dom";
+import { LostDaysCard } from "@/components/LostDays";
 import MonthlyMoney, { Placeholder } from "@/components/MonthlyMoney";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
@@ -421,6 +422,7 @@ export default function TotalsPage() {
             </>
           )}
 
+          {view === "times" && year !== ALL_YEARS ? <LostDaysCard year={year} today={today} refreshKey={loads} /> : null}
           {shown.length ? (
             <>
               <SecondaryButton className="min-h-12 w-full" onClick={download}>Download these as a spreadsheet</SecondaryButton>
