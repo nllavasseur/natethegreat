@@ -272,7 +272,7 @@ export default function TotalsPage() {
               setHeading(0);
               setCut(c.key);
             }}
-            className={"min-h-11 rounded-xl border px-1 text-[14px] font-extrabold " + (i === at + heading ? "border-[rgba(185,135,255,.80)] bg-[rgba(150,80,255,.42)]" : "border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.22)]")}
+            className={"min-h-11 rounded-xl border px-1 text-[14px] font-extrabold " + (i === at + heading ? "border-[rgb(31,200,120)] bg-[rgb(31,77,58)]" : "border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.22)]")}
           >
             {c.label}
           </button>

@@ -639,7 +639,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
                         setHeading(0);
                         setPicked(p.user_id);
                       }}
-                      className={"inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-4 text-[14px] font-extrabold " + (i === at + heading ? "border-[rgba(185,135,255,.80)] bg-[rgba(150,80,255,.42)]" : "border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.22)]")}
+                      className={"inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-4 text-[14px] font-extrabold " + (i === at + heading ? "border-[rgb(31,200,120)] bg-[rgb(31,77,58)]" : "border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.22)]")}
                     >
                       {p.name}
                       {open.some((e) => e.user_id === p.user_id) ? <span role="img" aria-label="On the clock" className="h-2.5 w-2.5 rounded-full bg-[rgb(60,225,140)]" /> : null}
