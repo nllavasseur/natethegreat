@@ -88,6 +88,7 @@ type DraftEntry = {
 };
 
 type StatusPage = NonNullable<DraftEntry["status"]> | "all";
+const STATUS_MENU_PX = 260;
 const STATUS_PAGES: StatusPage[] = ["all", "estimate", "pending", "sold", "complete", "void"];
 // Matches the list card's horizontal padding (p-4) on both sides, so the next
 // page starts exactly at the card edge.
@@ -292,6 +293,8 @@ export default function QuotesPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [openStatusId, setOpenStatusId] = useState<string | null>(null);
+  // Opens above its button when the bottom bar would cover it.
+  const [isStatusUp, setIsStatusUp] = useState(false);
   const suppressNavUntilRef = useRef(0);
   const [scheduleForId, setScheduleForId] = useState<string | null>(null);
   const [scheduleDate, setScheduleDate] = useState<string>("");
@@ -2210,6 +2213,8 @@ export default function QuotesPage() {
                       e.stopPropagation();
                       bumpSuppressNav();
                       setConfirmDeleteId(null);
+                      const below = (document.querySelector('[aria-label="Quotes actions"]')?.getBoundingClientRect().top ?? window.innerHeight) - e.currentTarget.getBoundingClientRect().bottom;
+                      setIsStatusUp(below < (q.status === "complete" ? 80 : STATUS_MENU_PX));
                       setOpenStatusId((cur) => (cur === q.id ? null : q.id));
                     }}
                     className={
@@ -2222,7 +2227,7 @@ export default function QuotesPage() {
 
                   {openStatusId === q.id ? (
                     <div
-                      className="absolute left-0 top-[calc(100%+8px)] z-40 rounded-2xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.85)] shadow-glass backdrop-blur-ios p-2 grid gap-2 min-w-[160px]"
+                      className={(isStatusUp ? "bottom-[calc(100%+8px)]" : "top-[calc(100%+8px)]") + " absolute left-0 z-40 rounded-2xl border border-[rgba(255,255,255,.14)] bg-[rgb(20,30,24)] shadow-glass p-2 grid gap-2 min-w-[160px]"}
                       data-no-swipe="true"
                       data-keep-open="true"
                       onPointerDown={(e) => {
@@ -2269,6 +2274,7 @@ export default function QuotesPage() {
                             const question = s === "void" ? `Move ${name} to Trash?` : s === "complete" ? `Mark ${name} complete? It comes off the calendar.` : "";
                             if (question && q.status !== s && !window.confirm(question)) return;
                             setDraftStatus(q.id, s);
+                            if (q.status !== s) setExpandedCustomerStacks((prev) => ({ ...prev, [stack.key]: false }));
                           }}
                           onMouseUp={(e) => {
                             e.preventDefault();
