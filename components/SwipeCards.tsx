@@ -13,7 +13,10 @@ const TOP_ROOM_PX = 90;
 // cards longer than the screen, so the next one starts at its top, not off above it.
 export default function SwipeCards({ keys, at, onAt, onHeading, render, isLong = false }: { keys: string[]; at: number; onAt: (at: number) => void; onHeading?: (side: -1 | 0 | 1) => void; render: (at: number) => React.ReactNode; isLong?: boolean }) {
   const trackRef = React.useRef<HTMLDivElement | null>(null);
+  const areaRef = React.useRef<HTMLDivElement | null>(null);
   const hiddenRef = React.useRef(0);
+  // Where the top of the new card should land on screen.
+  const targetRef = React.useRef(0);
   const placeSides = (top: string) => trackRef.current?.querySelectorAll<HTMLElement>(":scope > [data-side]").forEach((el) => (el.style.top = el.dataset.side === "0" ? "" : top));
   const swipe = useSwipe({
     el: () => trackRef.current,
@@ -22,18 +25,26 @@ export default function SwipeCards({ keys, at, onAt, onHeading, render, isLong =
     firmEnds: true,
     onRelease: onHeading,
     commit: (side) => {
+      // Before the cards change: a shorter one can move the scroll by itself.
+      targetRef.current = (trackRef.current?.getBoundingClientRect().top ?? 0) + hiddenRef.current;
       onHeading?.(0);
       onAt(at + side);
     },
     onCommitted: () => {
-      if (!isLong || !hiddenRef.current) return;
-      const scroller = pageScroller();
+      const track = trackRef.current;
+      if (!isLong || !track) return;
       placeSides("");
-      if (scroller) scroller.scrollTop -= hiddenRef.current;
+      // Long enough to stay where it is, even when the new card is short.
+      if (areaRef.current) areaRef.current.style.minHeight = `${Math.max(0, window.innerHeight - targetRef.current)}px`;
+      const scroller = pageScroller();
+      if (scroller) scroller.scrollTop += track.getBoundingClientRect().top - targetRef.current;
       hiddenRef.current = 0;
     }
   });
-  const area = React.useCallback((el: HTMLDivElement | null) => swipe.area(el), [swipe]);
+  const area = React.useCallback((el: HTMLDivElement | null) => {
+    areaRef.current = el;
+    return swipe.area(el);
+  }, [swipe]);
   return (
     <div
       ref={area}
