@@ -1,14 +1,20 @@
 "use client";
 
 import React from "react";
+import { pageScroller } from "@/lib/quotesPlace";
 import { useSwipe } from "@/lib/useSwipe";
 
 const GAP_PX = 20;
+// Left showing above a long card when it slides in partway down the page.
+const TOP_ROOM_PX = 90;
 
 // One card at a time, swiped sideways. onHeading says which way it's sliding, so a
-// label can change as the finger lifts. keys: one for each card, in order.
-export default function SwipeCards({ keys, at, onAt, onHeading, render }: { keys: string[]; at: number; onAt: (at: number) => void; onHeading?: (side: -1 | 0 | 1) => void; render: (at: number) => React.ReactNode }) {
+// label can change as the finger lifts. keys: one for each card, in order. isLong: for
+// cards longer than the screen, so the next one starts at its top, not off above it.
+export default function SwipeCards({ keys, at, onAt, onHeading, render, isLong = false }: { keys: string[]; at: number; onAt: (at: number) => void; onHeading?: (side: -1 | 0 | 1) => void; render: (at: number) => React.ReactNode; isLong?: boolean }) {
   const trackRef = React.useRef<HTMLDivElement | null>(null);
+  const hiddenRef = React.useRef(0);
+  const placeSides = (top: string) => trackRef.current?.querySelectorAll<HTMLElement>(":scope > [data-side]").forEach((el) => (el.style.top = el.dataset.side === "0" ? "" : top));
   const swipe = useSwipe({
     el: () => trackRef.current,
     width: () => (trackRef.current?.offsetWidth ?? window.innerWidth) + GAP_PX,
@@ -18,6 +24,13 @@ export default function SwipeCards({ keys, at, onAt, onHeading, render }: { keys
     commit: (side) => {
       onHeading?.(0);
       onAt(at + side);
+    },
+    onCommitted: () => {
+      if (!isLong || !hiddenRef.current) return;
+      const scroller = pageScroller();
+      placeSides("");
+      if (scroller) scroller.scrollTop -= hiddenRef.current;
+      hiddenRef.current = 0;
     }
   });
   const area = React.useCallback((el: HTMLDivElement | null) => swipe.area(el), [swipe]);
@@ -26,7 +39,13 @@ export default function SwipeCards({ keys, at, onAt, onHeading, render }: { keys
       ref={area}
       className="-mx-4 px-4"
       style={{ touchAction: "pan-y", overflowX: "clip" }}
-      onPointerDown={(e) => swipe.down(e)}
+      onPointerDown={(e) => {
+        if (isLong && e.isPrimary) {
+          hiddenRef.current = Math.max(0, TOP_ROOM_PX - (trackRef.current?.getBoundingClientRect().top ?? 0));
+          placeSides(hiddenRef.current ? `${hiddenRef.current}px` : "");
+        }
+        swipe.down(e);
+      }}
       onPointerMove={(e) => swipe.move(e)}
       onPointerUp={(e) => swipe.end(e)}
       onPointerCancel={(e) => swipe.end(e, true)}
@@ -39,7 +58,7 @@ export default function SwipeCards({ keys, at, onAt, onHeading, render }: { keys
       <div ref={trackRef} className="vf-swipe-track relative">
         {([-1, 0, 1] as const).map((side) =>
           keys[at + side] ? (
-            <div key={keys[at + side]} data-side={side} inert={side !== 0} className={side ? "absolute top-0 w-full" : undefined} style={side ? { [side === 1 ? "left" : "right"]: `calc(100% + ${GAP_PX}px)` } : undefined}>
+            <div key={keys[at + side]} data-side={side} inert={side !== 0} className={side ? "absolute top-0 w-full" + (isLong ? " max-h-[100dvh] overflow-hidden" : "") : undefined} style={side ? { [side === 1 ? "left" : "right"]: `calc(100% + ${GAP_PX}px)` } : undefined}>
               {render(at + side)}
             </div>
           ) : null

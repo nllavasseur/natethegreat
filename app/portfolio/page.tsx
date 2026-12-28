@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ActionMenu, DotsButton, type OpenMenu } from "@/components/ActionMenu";
 import { Panel } from "@/components/CrewNotes";
+import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
+import SwipeCards from "@/components/SwipeCards";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import {
   DEFAULT_MATERIAL_UNIT_PRICES,
@@ -16,10 +18,13 @@ import {
 import { DAY_RATE, isRate, MARKUP, REMOVAL } from "@/lib/rates";
 import { pageScroller } from "@/lib/quotesPlace";
 import { searchMaterials } from "@/lib/search";
+import { reloadSafely } from "@/lib/supabaseClient";
 import { VINYL_PRICES_DATE, vinylPriceList } from "@/lib/weatherables";
 
 // Vinyl alone has thousands of items; drawing them all would freeze a phone.
 const PAGE_ROWS = 100;
+// Enough to fill the screen while a list slides in.
+const NEXT_ROWS = 16;
 
 const TOP_RATES = [
   { key: MARKUP, label: "Materials & expenses", unit: "%", note: "Added on top of materials and fees" },
@@ -252,10 +257,37 @@ export default function PriceSheetPage() {
     };
   }, []);
 
-  const filtered = useMemo(() => {
-    const inCategory = rows.filter((r) => !isRate(r.key) && (cat === "all" || r.cat === cat));
-    return searchMaterials(inCategory, query, (r) => r.name);
-  }, [rows, query, cat]);
+  // What anyone saved since this opened. A price typed here and not saved stays.
+  const refresh = async () => {
+    const remote = await fetchRemotePriceSheet();
+    if (!remote || dirty || savingKey || saving) return;
+    writeLocalPriceSheet(remote);
+    const saved = remote.prices;
+    setRows((prev) => {
+      const kept = prev.filter((r) => r.builtin || edited.has(r.key) || r.key in saved);
+      const names = new Set(kept.flatMap((r) => [r.key, r.name]));
+      return [
+        ...kept.map((r) => (edited.has(r.key) ? r : { ...r, price: String(saved[r.key] ?? baseline[r.key]?.price ?? r.price) })),
+        ...Object.entries(saved).filter(([k]) => !names.has(k) && !baseline[k]).map(([k, v]): SheetRow => ({ key: k, name: k, price: String(v), builtin: false, cat: categorize(k) }))
+      ].sort((a, b) => a.name.localeCompare(b.name));
+    });
+    setSavedAt(remote.updatedAt || Date.now());
+  };
+
+  const at = CATS.findIndex((c) => c.key === cat);
+  // Which way the list is sliding, so the tab changes as the finger lifts.
+  const [heading, setHeading] = useState<-1 | 0 | 1>(0);
+  const pickTab = (key: SheetCat | "all") => {
+    setHeading(0);
+    setCat(key);
+    setShownRows(PAGE_ROWS);
+  };
+  // This tab's list and the ones a swipe away.
+  const lists = useMemo(() => {
+    const out = new Map<string, SheetRow[]>();
+    for (const c of CATS.slice(Math.max(0, at - 1), at + 2)) out.set(c.key, searchMaterials(rows.filter((r) => !isRate(r.key) && (c.key === "all" || r.cat === c.key)), query, (r) => r.name));
+    return out;
+  }, [rows, query, at]);
 
   const customizedCount = useMemo(() => {
     let n = 0;
@@ -438,6 +470,8 @@ export default function PriceSheetPage() {
         </div>
       </div>
 
+      <PullToRefresh onRefresh={refresh} onUpdate={() => (isDirty || saving || savingKey ? setSaveError("update") : void reloadSafely())} />
+      {saveError === "update" ? <div role="status" className="text-sm font-extrabold">A new version is ready. Save your price changes, then pull down again.</div> : null}
       {saveError === "all" ? <div role="alert" className="text-sm font-extrabold">That didn&apos;t save. Check your signal and try again.{saveReason ? <span className="block text-[12px] font-normal">{saveReason}</span> : null}</div> : null}
 
       <GlassCard className="p-3">
@@ -460,13 +494,11 @@ export default function PriceSheetPage() {
             <button
               key={c.key}
               type="button"
-              onClick={() => {
-                setCat(c.key);
-                setShownRows(PAGE_ROWS);
-              }}
+              aria-pressed={c === CATS[at + heading]}
+              onClick={() => pickTab(c.key)}
               className={
                 "shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-black " +
-                (cat === c.key
+                (c === CATS[at + heading]
                   ? "border-[rgba(31,200,120,.60)] bg-[rgba(31,200,120,.18)]"
                   : "border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)]")
               }
@@ -477,73 +509,85 @@ export default function PriceSheetPage() {
         </div>
       </GlassCard>
 
-      {cat === "vinyl" ? (
+      {CATS[at + heading]?.key === "vinyl" ? (
         <div className="px-1 text-[12px] text-[var(--muted)]">Weatherables retail prices, {VINYL_PRICES_DATE}</div>
       ) : null}
 
-      <SectionTitle title={`Items (${filtered.length})`} />
-      <GlassCard className="p-2 overflow-hidden">
-        {!loaded ? (
-          <div className="p-3 text-sm text-[var(--muted)]">Loading price sheet…</div>
-        ) : filtered.length === 0 ? (
-          <div className="p-3 text-sm text-[var(--muted)]">No matching items.</div>
-        ) : (
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
-            {filtered.slice(0, shownRows).map((r) => {
-              const num = Number(String(r.price).trim());
-              const base = baseline[r.key];
-              const overridden = r.builtin && base && Number.isFinite(num) && num !== base.price;
-              return (
-                <div
-                  key={r.key}
-                  className={
-                    "min-w-0 flex items-center gap-2 overflow-hidden rounded-xl border px-2.5 py-2 " +
-                    (overridden || !r.builtin
-                      ? "border-[rgba(31,200,120,.40)] bg-[rgba(31,200,120,.07)]"
-                      : "border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.04)]")
-                  }
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[12px] font-black truncate">{r.name}</div>
-                    {overridden ? (
-                      <div className="text-[10px] text-[var(--muted)]">was ${base.price.toFixed(2)}</div>
-                    ) : null}
-                    {saveError === r.key ? <div role="alert" className="text-[11px] font-extrabold text-[rgb(255,170,170)]">Didn&apos;t save. Try again.{saveReason ? <span className="block break-words font-normal">{saveReason}</span> : null}</div> : null}
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <div className="flex items-center rounded-lg border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)]">
-                      <span className="pl-2 text-[12px] text-[var(--muted)]">$</span>
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        value={r.price}
-                        onChange={(e) => setRowPrice(r.key, e.target.value)}
-                        className="block box-border w-16 min-w-0 bg-transparent px-1.5 py-1 text-[12px] font-bold text-right outline-none"
-                        style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
-                      />
-                    </div>
-                    {saveButton(r)}
-                    {!r.builtin ? (
-                      <button
-                        type="button"
-                        onClick={() => removeRow(r.key)}
-                        className="rounded-lg border border-[rgba(255,80,80,.4)] bg-[rgba(255,80,80,.10)] hover:bg-[rgba(255,80,80,.18)] px-2 py-1 text-[11px] font-black"
+      <SectionTitle title={`Items (${lists.get(CATS[at + heading]?.key ?? cat)?.length ?? 0})`} />
+      <SwipeCards
+        isLong
+        keys={CATS.map((c) => c.key)}
+        at={at}
+        onAt={(n) => pickTab(CATS[n].key)}
+        onHeading={setHeading}
+        render={(n) => {
+          const list = lists.get(CATS[n].key) ?? [];
+          return (
+            <GlassCard className="p-2 overflow-hidden">
+              {!loaded ? (
+                <div className="p-3 text-sm text-[var(--muted)]">Loading price sheet…</div>
+              ) : list.length === 0 ? (
+                <div className="p-3 text-sm text-[var(--muted)]">No matching items.</div>
+              ) : (
+                <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+                  {list.slice(0, n === at ? shownRows : NEXT_ROWS).map((r) => {
+                    const num = Number(String(r.price).trim());
+                    const base = baseline[r.key];
+                    const overridden = r.builtin && base && Number.isFinite(num) && num !== base.price;
+                    return (
+                      <div
+                        key={r.key}
+                        className={
+                          "min-w-0 flex items-center gap-2 overflow-hidden rounded-xl border px-2.5 py-2 " +
+                          (overridden || !r.builtin
+                            ? "border-[rgba(31,200,120,.40)] bg-[rgba(31,200,120,.07)]"
+                            : "border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.04)]")
+                        }
                       >
-                        ×
-                      </button>
-                    ) : null}
-                  </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[12px] font-black truncate">{r.name}</div>
+                          {overridden ? (
+                            <div className="text-[10px] text-[var(--muted)]">was ${base.price.toFixed(2)}</div>
+                          ) : null}
+                          {saveError === r.key ? <div role="alert" className="text-[11px] font-extrabold text-[rgb(255,170,170)]">Didn&apos;t save. Try again.{saveReason ? <span className="block break-words font-normal">{saveReason}</span> : null}</div> : null}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex items-center rounded-lg border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.10)]">
+                            <span className="pl-2 text-[12px] text-[var(--muted)]">$</span>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              value={r.price}
+                              onChange={(e) => setRowPrice(r.key, e.target.value)}
+                              className="block box-border w-16 min-w-0 bg-transparent px-1.5 py-1 text-[12px] font-bold text-right outline-none"
+                              style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
+                            />
+                          </div>
+                          {saveButton(r)}
+                          {!r.builtin ? (
+                            <button
+                              type="button"
+                              onClick={() => removeRow(r.key)}
+                              className="rounded-lg border border-[rgba(255,80,80,.4)] bg-[rgba(255,80,80,.10)] hover:bg-[rgba(255,80,80,.18)] px-2 py-1 text-[11px] font-black"
+                            >
+                              ×
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {n === at && list.length > shownRows ? (
+                    <SecondaryButton onClick={() => setShownRows((n) => n + PAGE_ROWS)}>
+                      Show more ({list.length - shownRows} left)
+                    </SecondaryButton>
+                  ) : null}
                 </div>
-              );
-            })}
-            {filtered.length > shownRows ? (
-              <SecondaryButton onClick={() => setShownRows((n) => n + PAGE_ROWS)}>
-                Show more ({filtered.length - shownRows} left)
-              </SecondaryButton>
-            ) : null}
-          </div>
-        )}
-      </GlassCard>
+              )}
+            </GlassCard>
+          );
+        }}
+      />
 
       {ratesOpen ? (
         <Panel label="Rates and fees" onClose={closeRates}>
