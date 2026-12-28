@@ -7533,12 +7533,14 @@ function EstimatesPageInner() {
     }
   }
 
-  const searchMaterialPrices = (query: string) =>
-    searchMaterials(
-      Object.entries(materialUnitPrices).filter(([name]) => !isRate(name)).sort((a, b) => a[0].localeCompare(b[0])),
-      query,
-      ([name]) => name
-    );
+  // Prices are also kept under a plain lowercase name for looking them up. Only
+  // the name as it was typed belongs in a list.
+  const pickableMaterials = useMemo(() => {
+    const entries = Object.entries(materialUnitPrices).filter(([name]) => !isRate(name));
+    const typed = new Set(entries.flatMap(([name]) => (normalizeUnitPriceKey(name) === name ? [] : [normalizeUnitPriceKey(name)])));
+    return entries.filter(([name]) => !typed.has(name)).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [materialUnitPrices]);
+  const searchMaterialPrices = (query: string) => searchMaterials(pickableMaterials, query, ([name]) => name);
 
   const phoneDigits = String(phoneNumber || "").replace(/[^0-9+]/g, "");
   const canCall = phoneDigits.length >= 7;
