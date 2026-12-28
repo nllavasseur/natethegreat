@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ActionMenu, DotsButton, type OpenMenu } from "@/components/ActionMenu";
 import { Panel } from "@/components/CrewNotes";
@@ -14,6 +14,7 @@ import {
   writeLocalPriceSheet
 } from "@/lib/priceSheet";
 import { DAY_RATE, isRate, MARKUP, REMOVAL } from "@/lib/rates";
+import { pageScroller } from "@/lib/quotesPlace";
 import { searchMaterials } from "@/lib/search";
 import { VINYL_PRICES_DATE, vinylPriceList } from "@/lib/weatherables";
 
@@ -28,6 +29,8 @@ const TOP_RATES = [
   { key: REMOVAL, label: "Fence removal", unit: "$", note: "Per foot" },
   { key: "Equipment Fees", label: "Equipment", unit: "$", note: "Before the % is added" }
 ];
+
+const NEW = "new material";
 
 type SheetCat = "aluminum" | "vinyl" | "wood" | "misc";
 
@@ -49,11 +52,11 @@ function categorize(name: string, source?: SheetCat): SheetCat {
 }
 
 const CATS: Array<{ key: SheetCat | "all"; label: string }> = [
-  { key: "all", label: "All" },
+  { key: "wood", label: "Wood" },
   { key: "aluminum", label: "Aluminum" },
   { key: "vinyl", label: "Vinyl" },
-  { key: "wood", label: "Wood" },
-  { key: "misc", label: "Misc" }
+  { key: "misc", label: "Misc" },
+  { key: "all", label: "All" }
 ];
 
 function parseCsvLine(line: string): string[] {
@@ -106,7 +109,7 @@ export default function PriceSheetPage() {
   const [rows, setRows] = useState<SheetRow[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [query, setQuery] = useState("");
-  const [cat, setCat] = useState<SheetCat | "all">("all");
+  const [cat, setCat] = useState<SheetCat | "all">("wood");
   const [shownRows, setShownRows] = useState(PAGE_ROWS);
   const [newName, setNewName] = useState("");
   const [newPrice, setNewPrice] = useState("");
@@ -279,20 +282,41 @@ export default function PriceSheetPage() {
     setDirty(true);
   }
 
-  function addRow() {
-    const name = newName.trim();
-    const num = Number(String(newPrice).trim());
-    if (!name || !Number.isFinite(num)) return;
-    setRows((prev) => {
-      const exists = prev.some((r) => r.key === name || r.name === name);
-      const next = exists
-        ? prev.map((r) => (r.key === name || r.name === name ? { ...r, price: String(num) } : r))
-        : [...prev, { key: name, name, price: String(num), builtin: false, cat: categorize(name) }];
-      return next.sort((a, b) => a.name.localeCompare(b.name));
-    });
+  // Everything, whichever tab is showing. All in the tap itself, or an iPhone
+  // won't bring up the keyboard.
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const goToSearch = () => {
+    const input = searchRef.current;
+    const scroller = pageScroller();
+    if (!input) return;
+    setCat("all");
+    if (scroller) scroller.scrollTop += input.getBoundingClientRect().top - 90;
+    input.focus({ preventScroll: true });
+    input.select();
+  };
+
+  const [adding, setAdding] = useState(false);
+  const newKey = newName.trim().replace(/\s+/g, " ");
+  const already = newKey ? rows.find((r) => r.name.toLowerCase() === newKey.toLowerCase() || r.key.toLowerCase() === newKey.toLowerCase()) : undefined;
+  const closeAdd = () => {
+    if (savingKey) return;
+    setAdding(false);
+    setSaveError("");
+  };
+  async function addMaterial(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newKey || !isValidPrice(newPrice)) return;
+    const row: SheetRow = already ? { ...already, price: newPrice.trim() } : { key: newKey, name: newKey, price: newPrice.trim(), builtin: false, cat: categorize(newKey) };
+    if (!(await saveRow(row, NEW))) return;
+    setRows((prev) => [...prev.filter((r) => r.key !== row.key), row].sort((a, b) => a.name.localeCompare(b.name)));
+    // Shows it where it landed.
+    setCat("all");
+    setQuery(row.name);
     setNewName("");
     setNewPrice("");
-    setDirty(true);
+    setAdding(false);
+    const scroller = pageScroller();
+    if (scroller) scroller.scrollTop = 0;
   }
 
   // Which one was tapped in the menu. Anything typed but not saved is put back.
@@ -311,8 +335,8 @@ export default function PriceSheetPage() {
   const isValidPrice = (price: string) => price.trim() !== "" && Number(price) >= 0;
 
   // Just this one, onto whatever is saved now.
-  async function saveRow(row: SheetRow) {
-    if (saving || savingKey) return;
+  async function saveRow(row: SheetRow, where = row.key) {
+    if (saving || savingKey) return false;
     setSavingKey(row.key);
     setSaveError("");
     try {
@@ -324,8 +348,10 @@ export default function PriceSheetPage() {
       }
       setSavedAt(await savePriceSheet(prices));
       setEdited((prev) => new Set([...prev].filter((k) => k !== row.key)));
+      return true;
     } catch (e) {
-      failed(row.key, e);
+      failed(where, e);
+      return false;
     } finally {
       setSavingKey("");
     }
@@ -382,7 +408,7 @@ export default function PriceSheetPage() {
   }
 
   return (
-    <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+96px)]">
+    <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+136px)]">
       <div className="flex items-center justify-between gap-3">
         <div>
           <div className="text-xl font-black tracking-tight">Price Sheet</div>
@@ -416,14 +442,17 @@ export default function PriceSheetPage() {
 
       <GlassCard className="p-3">
         <input
+          ref={searchRef}
           type="search"
           value={query}
           onChange={(e) => {
+            // A new search looks everywhere. A tab narrows it after that.
+            if (!query) setCat("all");
             setQuery(e.target.value);
             setShownRows(PAGE_ROWS);
           }}
           placeholder="Search materials…"
-          className="block box-border w-full max-w-full min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
+          className="block box-border w-full max-w-full min-w-0 rounded-full px-3 py-2 text-[16px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
           style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
         />
         <div className="mt-2 flex gap-1.5 overflow-x-auto">
@@ -451,30 +480,6 @@ export default function PriceSheetPage() {
       {cat === "vinyl" ? (
         <div className="px-1 text-[12px] text-[var(--muted)]">Weatherables retail prices, {VINYL_PRICES_DATE}</div>
       ) : null}
-
-      <SectionTitle title="Add item" />
-      <GlassCard className="p-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <input
-            type="text"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="Item name"
-            className="block box-border flex-1 min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
-            style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
-          />
-          <input
-            type="number"
-            inputMode="decimal"
-            value={newPrice}
-            onChange={(e) => setNewPrice(e.target.value)}
-            placeholder="$"
-            className="block box-border w-20 min-w-0 rounded-full px-3 py-2 text-[13px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
-            style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
-          />
-          <SecondaryButton onClick={addRow}>Add</SecondaryButton>
-        </div>
-      </GlassCard>
 
       <SectionTitle title={`Items (${filtered.length})`} />
       <GlassCard className="p-2 overflow-hidden">
@@ -567,12 +572,45 @@ export default function PriceSheetPage() {
           <SecondaryButton className="mt-3 min-h-11" onClick={closeRates}>Close</SecondaryButton>
         </Panel>
       ) : null}
+      {adding ? (
+        <Panel label="Add material" onClose={closeAdd}>
+          <form onSubmit={(e) => void addMaterial(e)} className="grid gap-3">
+            <div className="text-lg font-black">Add material</div>
+            <label className="grid gap-1 text-[13px] font-extrabold">Name
+              <input autoFocus required maxLength={120} value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="4x6 x 10' Cedar Post" className="min-h-11 w-full min-w-0 rounded-xl border px-3 text-[16px] outline-none" />
+            </label>
+            <label className="grid gap-1 text-[13px] font-extrabold">Price each
+              <input required type="number" inputMode="decimal" min={0} step="any" value={newPrice} onChange={(e) => setNewPrice(e.target.value)} placeholder="$" className="min-h-11 w-full min-w-0 rounded-xl border px-3 text-[16px] outline-none" />
+            </label>
+            {already ? <div className="text-[13px] font-extrabold text-[rgb(255,214,10)]">{already.name} is already on the list at ${already.price}. Saving changes its price.</div> : null}
+            {saveError === NEW ? <div role="alert" className="text-sm font-extrabold text-[rgb(255,170,170)]">That didn&apos;t save. Try again.{saveReason ? <span className="block break-words text-[12px] font-normal">{saveReason}</span> : null}</div> : null}
+            <div className="grid grid-cols-2 gap-2">
+              <SecondaryButton type="button" className="min-h-11" disabled={Boolean(savingKey)} onClick={closeAdd}>Cancel</SecondaryButton>
+              <PrimaryButton type="submit" className="min-h-11" disabled={saving || Boolean(savingKey) || !newKey || !isValidPrice(newPrice)}>{savingKey ? "Saving…" : "Save"}</PrimaryButton>
+            </div>
+          </form>
+        </Panel>
+      ) : null}
       {menu ? <ActionMenu menu={menu} onClose={closeMenu} /> : null}
       {loaded
         ? createPortal(
           <div className="vf-sharp fixed bottom-0 left-0 right-0 z-50 isolate">
             <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
-              <SwipeBar page="/portfolio" onLeave={() => (isDirty || saving || savingKey ? "Save your price changes first" : undefined)} />
+              <SwipeBar page="/portfolio" onLeave={() => (isDirty || saving || savingKey ? "Save your price changes first" : undefined)}>
+                <div className="mx-auto grid w-full max-w-[560px] grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSaveError("");
+                      setAdding(true);
+                    }}
+                    className="min-h-12 rounded-2xl border border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.14)] px-3 text-[15px] font-black"
+                  >
+                    Add material
+                  </button>
+                  <button type="button" onClick={goToSearch} className="min-h-12 rounded-2xl border border-[rgba(255,255,255,.22)] bg-[rgba(255,255,255,.10)] px-3 text-[15px] font-black">Search</button>
+                </div>
+              </SwipeBar>
             </div>
           </div>,
           document.body
