@@ -4,10 +4,10 @@ import { digAnswers, digDates, digMembers, isInfoOnly, needsLook, notOnList, sen
 import { clockTime, dayName, dayOf, momentOf } from "@/lib/timeMath";
 import React from "react";
 
-const Answer = ({ a }: { a: DigAnswer }) => (
+const Answer = ({ a, isShort }: { a: DigAnswer; isShort?: boolean }) => (
   <div className="break-words text-[13px]">
-    <div className="flex justify-between gap-3 font-extrabold"><span className="min-w-0">{a.name}</span><span className="shrink-0 text-right">{a.status}</span></div>
-    <div>{a.kind}{a.at ? `, ${a.at}` : ""}. {a.says}</div>
+    <div className="flex justify-between gap-3 font-extrabold"><span className="min-w-0">{a.name}</span><span className="shrink-0 text-right">{isShort && isInfoOnly(a) ? "Info only" : a.status}</span></div>
+    {isShort ? null : <div>{a.kind}{a.at ? `, ${a.at}` : ""}. {a.says}</div>}
   </div>
 );
 
@@ -37,6 +37,13 @@ export default function DigReplies({ dig, isSlide }: { dig: DigTicket; isSlide?:
   const [now] = React.useState(() => Date.now());
   const isPast = (d: { day: string; time: string }) => new Date(momentOf(d.day, d.time)).getTime() < now;
   const warned = dig.replies.filter((r) => r.high);
+  const emails = dig.replies.map((r) => (
+        <details key={r.id} open={r.high} className={"rounded-xl border p-3 " + (r.high ? "border-[rgb(255,120,120)]" : "border-[rgba(255,255,255,.22)]")}>
+          <summary className="min-h-8 cursor-pointer text-[14px] font-extrabold">{senderName(r.utility) || "Utility"}<span className="font-normal"> · {dayName(dayOf(r.received_at))}</span></summary>
+          <div className="mt-1 whitespace-pre-wrap break-words text-[13px]">{r.body || r.subject}</div>
+          {r.pdf_names.length && !isSlide ? <button type="button" disabled={opening === r.id} onClick={() => void open(r.id)} className="mt-1 min-h-11 text-[13px] font-extrabold underline underline-offset-2">{opening === r.id ? "Opening…" : "Open the PDF"}</button> : null}
+        </details>
+      ));
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-left">
       <div>
@@ -70,16 +77,15 @@ export default function DigReplies({ dig, isSlide }: { dig: DigTicket; isSlide?:
         <div className="grid gap-2 rounded-xl border border-[rgba(255,255,255,.22)] p-3">
           <div className="text-[14px] font-extrabold">Ohio 811&apos;s list, {dayName(dayOf(summary.r.received_at))}</div>
           {summary.isAll ? null : <div role="alert" className="text-[13px] font-extrabold text-[rgb(255,214,10)]">The app couldn&apos;t read all of it. Read the whole email below.</div>}
-          {rest.map((a, i) => <Answer key={i} a={a} />)}
+          {rest.map((a, i) => <Answer key={i} a={a} isShort={isSlide} />)}
         </div>
       ) : null}
-      {dig.replies.map((r) => (
-        <details key={r.id} open={r.high || (isSlide && r !== summary?.r)} className={"rounded-xl border p-3 " + (r.high ? "border-[rgb(255,120,120)]" : "border-[rgba(255,255,255,.22)]")}>
-          <summary className="min-h-8 cursor-pointer text-[14px] font-extrabold">{senderName(r.utility) || "Utility"}<span className="font-normal"> · {dayName(dayOf(r.received_at))}</span></summary>
-          <div className="mt-1 whitespace-pre-wrap break-words text-[13px]">{r.body || r.subject}</div>
-          {r.pdf_names.length && !isSlide ? <button type="button" disabled={opening === r.id} onClick={() => void open(r.id)} className="mt-1 min-h-11 text-[13px] font-extrabold underline underline-offset-2">{opening === r.id ? "Opening…" : "Open the PDF"}</button> : null}
+      {isSlide ? (
+        <details className="rounded-xl border border-[rgba(255,255,255,.22)] px-3 py-2">
+          <summary className="min-h-8 cursor-pointer text-[14px] font-extrabold">Read the {dig.replies.length === 1 ? "email" : `${dig.replies.length} emails`}<span className="font-normal"> from {[...new Set(dig.replies.map((r) => senderName(r.utility)))].join(", ")}</span></summary>
+          <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-2">{emails}</div>
         </details>
-      ))}
+      ) : emails}
       {error ? <div role="alert" className="text-[13px] font-extrabold">{error}</div> : null}
       {dig.note && isSlide ? <div className="whitespace-pre-wrap break-words rounded-xl border border-[rgba(255,214,10,.5)] p-3 text-[14px]"><b>Note: </b>{dig.note}</div> : null}
       <div className="text-[12px] text-[rgba(255,255,255,.8)]">{summary ? "This is only as new as the last email." : "Only the answers that came by email. It can't show who hasn't answered."} Check the ticket with Ohio 811 before you dig.</div>

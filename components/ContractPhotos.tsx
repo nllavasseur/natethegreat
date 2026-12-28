@@ -3,6 +3,7 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import DigReplies from "@/components/DigReplies";
+import FitSlide from "@/components/FitSlide";
 import type { JobPhoto } from "@/lib/jobPhotos";
 import { useSwipe } from "@/lib/useSwipe";
 
@@ -252,7 +253,7 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
               }}
             >
               {p.dig ? (
-                <div className="vf-sharp" style={{ flex: "1 1 0", minHeight: 0, width: "100%", maxWidth: 620, overflowY: "auto", overscrollBehavior: "contain", touchAction: "pan-y", padding: 8 }}><DigReplies dig={p.dig} isSlide /></div>
+                <FitSlide><DigReplies dig={p.dig} isSlide /></FitSlide>
               ) : p.isPdf ? (
                 <a href={p.src} target="_blank" rel="noreferrer" style={{ padding: "14px 22px", borderRadius: 8, border: "1px solid rgba(255,255,255,.4)", background: "rgb(31,77,58)", color: "#fff", fontSize: 16, fontWeight: 700 }}>Open the PDF</a>
               ) : failed[p.src] ? (
