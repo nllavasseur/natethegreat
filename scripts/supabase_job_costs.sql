@@ -105,6 +105,23 @@ begin
   on conflict (workspace_id, quote_id) do update set left_out = excluded.left_out, updated_by_name = me.name, updated_at = now();
 end $$;
 
+-- Someone paid the same every week, whatever they work on. It comes out of the totals by
+-- the week, so their hours don't also cost a job anything.
+alter table public.vf_pay_settings add column if not exists weekly_salary numeric(10, 2) null check (weekly_salary >= 0);
+create or replace function public.vf_set_salary(p_user uuid, p_weekly numeric)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.vf_is_office() then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  insert into public.vf_pay_settings (user_id, workspace_id, weekly_salary)
+  select s.user_id, s.workspace_id, p_weekly from public.vf_staff s where s.user_id = p_user and s.workspace_id = public.vf_my_workspace()
+  on conflict (user_id) do update set weekly_salary = excluded.weekly_salary;
+  if not found then
+    raise exception 'no_such_person';
+  end if;
+end $$;
+
 -- A raise doesn't change what finished jobs cost.
 create or replace function public.vf_keep_job_wages()
 returns trigger language plpgsql security definer set search_path = '' as $$
@@ -196,7 +213,7 @@ begin
     ), costed as (
       select t.job_id, t.task, t.user_id, t.name, t.day, t.hours,
         case when f.role = 'crew' then least(t.hours, greatest(0, t.so_far - t.overtime_after)) else 0 end as overtime,
-        coalesce((c.wages ->> t.user_id::text)::numeric, p.hourly_cost) as wage
+        case when p.weekly_salary is not null then 0 else coalesce((c.wages ->> t.user_id::text)::numeric, p.hourly_cost) end as wage
       from paid_time t
       left join public.vf_staff f on f.user_id = t.user_id
       left join public.vf_pay_settings p on p.user_id = t.user_id
@@ -246,7 +263,7 @@ begin
   ), '[]'::jsonb);
 end $$;
 
-revoke all on function public.vf_set_job_cost(text, text, numeric), public.vf_leave_out_job(text, boolean), public.vf_keep_job_wages(), public.vf_stamp_job_file(), public.vf_job_times(), public.vf_job_numbers() from public, anon, authenticated;
-grant execute on function public.vf_set_job_cost(text, text, numeric), public.vf_leave_out_job(text, boolean), public.vf_job_times(), public.vf_job_numbers() to authenticated;
+revoke all on function public.vf_set_salary(uuid, numeric), public.vf_set_job_cost(text, text, numeric), public.vf_leave_out_job(text, boolean), public.vf_keep_job_wages(), public.vf_stamp_job_file(), public.vf_job_times(), public.vf_job_numbers() from public, anon, authenticated;
+grant execute on function public.vf_set_salary(uuid, numeric), public.vf_set_job_cost(text, text, numeric), public.vf_leave_out_job(text, boolean), public.vf_job_times(), public.vf_job_numbers() to authenticated;
 
 commit;

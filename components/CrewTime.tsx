@@ -10,7 +10,7 @@ import TimeClock from "@/components/crew/TimeClock";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { adpFile, DEFAULT_ADP, entriesIn, exportProblems, payLines, type AdpSettings, type PayLine } from "@/lib/adpExport";
 import { readLast, recall, saveLast } from "@/lib/lastSeen";
-import { approveTime, deleteTime, fetchAdp, fetchEdits, fetchJobOptions, fetchOpenEntries, fetchPay, jobSpot, milesBetween, recordExport, saveAdp, savePay, saveInPayroll, saveTime, saveWorkTasks, saveTimeSettings, timeError, type JobOption, type Pay, type TimeEdit, type TimeExport } from "@/lib/officeTime";
+import { approveTime, deleteTime, fetchAdp, fetchEdits, fetchJobOptions, fetchOpenEntries, fetchPay, jobSpot, milesBetween, recordExport, saveAdp, savePay, saveInPayroll, saveSalary, saveTime, saveWorkTasks, saveTimeSettings, timeError, type JobOption, type Pay, type TimeEdit, type TimeExport } from "@/lib/officeTime";
 import { fetchStaff, readSavedMe, type StaffRow } from "@/lib/staff";
 import { CLOCK_CHANGED, fetchTime, fetchTimeSettings, saveClock, TIME_COLUMNS, waitingPunches } from "@/lib/timeClock";
 import { byDay, clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, momentOf, msOf, placeName, shiftDay, timeOf, unpaidDrives, weekOf, workFor, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
@@ -271,7 +271,10 @@ function AdpRow({ adp, onSaved }: { adp: AdpSettings; onSaved: () => void }) {
 
 function PayRow({ person, pay, onSaved }: { person: StaffRow; pay?: Pay; onSaved: () => void }) {
   const [file, setFile] = React.useState(pay?.adp_file_number ?? "");
-  const [cost, setCost] = React.useState(pay?.hourly_cost == null ? "" : String(pay.hourly_cost));
+  // The owners are paid by the week, the crew by the hour.
+  const isOwner = person.role === "office";
+  const saved = isOwner ? pay?.weekly_salary : pay?.hourly_cost;
+  const [cost, setCost] = React.useState(saved == null ? "" : String(saved));
   const [state, setState] = React.useState("");
   const amount = cost.trim() ? Number(cost) : null;
   const isValid = amount === null || (Number.isFinite(amount) && amount >= 0);
@@ -279,7 +282,7 @@ function PayRow({ person, pay, onSaved }: { person: StaffRow; pay?: Pay; onSaved
     e.preventDefault();
     setState("Saving…");
     try {
-      await savePay(person.user_id, file, amount);
+      await (isOwner ? saveSalary(person.user_id, amount) : savePay(person.user_id, file, amount));
       setState("Saved");
       onSaved();
     } catch (err) {
@@ -291,7 +294,7 @@ function PayRow({ person, pay, onSaved }: { person: StaffRow; pay?: Pay; onSaved
       <div className="font-extrabold">{person.name}</div>
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
         {person.role === "crew" && pay?.in_payroll !== false ? <label className="grid min-w-0 gap-1 text-[12px]">ADP employee ID<Input value={file} onChange={(e) => setFile(e.target.value)} autoComplete="off" /></label> : <div className="self-center text-[12px]">Not in the ADP file</div>}
-        <label className="grid min-w-0 gap-1 text-[12px]">Hourly wage<Input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="$" autoComplete="off" /></label>
+        <label className="grid min-w-0 gap-1 text-[12px]">{isOwner ? "Weekly salary" : "Hourly wage"}<Input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="$" autoComplete="off" /></label>
         <PrimaryButton type="submit" className="min-h-10" disabled={!isValid}>Save</PrimaryButton>
       </div>
       {state ? <div role="status" className="text-[12px]">{state}</div> : null}
@@ -489,7 +492,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
       },
       ...(waiting.length ? [{ label: "Approve week", disabled: Boolean(busy) || !isCurrent, onSelect: () => void approve(waiting, true, p.name) }] : []),
       ...(approved.length ? [{ label: "Take back approval", disabled: Boolean(busy) || !isCurrent, onSelect: () => void (window.confirm(`Take back approval of ${p.name}'s week?`) && approve(approved, false, p.name)) }] : []),
-      { label: isJobCost ? "Hourly wage" : "Wage and ADP ID", divider: true, onSelect: () => onSetup(true) },
+      { label: isOffice(p.user_id) ? "Weekly salary" : isJobCost ? "Hourly wage" : "Wage and ADP ID", divider: true, onSelect: () => onSetup(true) },
       ...(isOffice(p.user_id) || !isCurrent ? [] : [{
         label: isTester(p.user_id) ? "Put in payroll" : "Leave out of payroll",
         note: isTester(p.user_id) ? "" : "For a login that's only for testing",
@@ -717,7 +720,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
                 <option value="all">All paid</option>
               </select>
             </label>
-            <div className="text-[12px]">Overtime is anything over {settings.overtime_after} hours in a workweek. The hourly wage is for what each job costs you, with overtime at time and a half. It doesn&apos;t include payroll taxes or insurance, it doesn&apos;t change anyone&apos;s pay, and your crew never sees it.</div>
+            <div className="text-[12px]">Overtime is anything over {settings.overtime_after} hours in a workweek. The hourly wage is for what each job costs you, with overtime at time and a half. It doesn&apos;t include payroll taxes or insurance, it doesn&apos;t change anyone&apos;s pay, and your crew never sees it. A weekly salary comes out of the Totals page instead of any one job.</div>
             {adp && adp !== "off" ? <AdpRow key={JSON.stringify(adp.adp)} adp={adp.adp} onSaved={() => void load()} /> : null}
             {pay ? staff.filter((s) => s.active).map((s) => <PayRow key={s.user_id} person={s} pay={pay.find((x) => x.user_id === s.user_id)} onSaved={() => void load()} />) : null}
           </div>

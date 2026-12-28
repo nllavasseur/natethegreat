@@ -174,7 +174,7 @@ export default function JobFilePage() {
               <div className="flex justify-between gap-3 text-[13px]"><span>{m.margin.toFixed(1)}% of the price</span><span>{m.hours ? `${money(m.profit / m.hours)} for each man-hour` : ""}</span></div>
               {!m.hours || noWage.length ? <div className="mt-2 text-[13px] font-extrabold text-[rgb(255,214,10)]">{!m.hours ? "This is too high: no labor is counted yet." : `This is too high: ${noWage.join(" and ")} ${noWage.length === 1 ? "has" : "have"} no hourly wage in Payroll setup.`}</div> : null}
               {m.costs[0].from === "store" ? <div className="mt-2 text-[13px] font-extrabold text-[rgb(255,214,10)]">Materials are at store price until you type in what you paid.</div> : null}
-              <div className="mt-2 text-[12px] text-[var(--muted)]">Before payroll taxes, insurance, gas and other overhead.</div>
+              <div className="mt-2 text-[12px] text-[var(--muted)]">Before your own salaries, payroll taxes, insurance, gas and other overhead.</div>
             </GlassCard>
           ) : null}
 

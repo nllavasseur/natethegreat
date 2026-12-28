@@ -7,7 +7,7 @@ import { dayOf, shiftDay, weekOf, type TimeEntry, type TimeKind, type TimeSettin
 
 // For the office. The database refuses all of these to anyone else.
 export type TimeEdit = { id: string; entry_id: string; reason: string; edited_by_name: string; created_at: string };
-export type Pay = { user_id: string; adp_file_number: string; hourly_cost: number | null; in_payroll?: boolean };
+export type Pay = { user_id: string; adp_file_number: string; hourly_cost: number | null; in_payroll?: boolean; weekly_salary?: number | null };
 export type JobOption = { id: string; name: string; address: string };
 
 export async function fetchOpenEntries(columns: string): Promise<TimeEntry[]> {
@@ -22,8 +22,8 @@ export async function fetchEdits(ids: string[]): Promise<TimeEdit[]> {
 }
 
 export async function fetchPay(): Promise<Pay[]> {
-  const { data } = await supabase.from("vf_pay_settings").select("user_id,adp_file_number,hourly_cost,in_payroll");
-  return ((data ?? []) as Pay[]).map((p) => ({ ...p, hourly_cost: p.hourly_cost == null ? null : Number(p.hourly_cost) }));
+  const { data } = await supabase.from("vf_pay_settings").select("user_id,adp_file_number,hourly_cost,in_payroll,weekly_salary");
+  return ((data ?? []) as Pay[]).map((p) => ({ ...p, hourly_cost: p.hourly_cost == null ? null : Number(p.hourly_cost), weekly_salary: p.weekly_salary == null ? null : Number(p.weekly_salary) }));
 }
 
 export async function fetchJobOptions(): Promise<JobOption[]> {
@@ -44,6 +44,7 @@ export const deleteTime = (id: string, reason: string) => call("vf_delete_time",
 export const approveTime = async (list: TimeEntry[], approve: boolean) =>
   Number(await call("vf_approve_time", { p_entries: list.map((e) => ({ id: e.id, in_at: e.in_at, out_at: e.out_at })), p_approve: approve }));
 export const savePay = (userId: string, fileNumber: string, hourlyCost: number | null) => call("vf_set_pay", { p_user: userId, p_file_number: fileNumber, p_hourly_cost: hourlyCost });
+export const saveSalary = (userId: string, weekly: number | null) => call("vf_set_salary", { p_user: userId, p_weekly: weekly });
 export const saveInPayroll = (userId: string, isIn: boolean) => call("vf_set_in_payroll", { p_user: userId, p_in: isIn });
 export const saveTimeSettings = (s: TimeSettings) => call("vf_set_time_settings", { p_pay_frequency: s.pay_frequency, p_week_start: s.week_start, p_overtime_after: s.overtime_after, p_drive_paid: s.drive_paid });
 
@@ -91,11 +92,13 @@ export async function fetchJobTime(jobId: string): Promise<JobTime | null> {
     }
     // Clocked in only to try the app.
     const testers = new Set(pay.filter((p) => p.in_payroll === false).map((p) => p.user_id));
+    // Paid by the week, so a job doesn't cost anything extra.
+    const salaried = pay.filter((p) => p.weekly_salary != null).map((p) => [p.user_id, 0] as const);
     const real = entries.filter((e) => !testers.has(e.user_id));
     const rows = jobHours({
       jobId,
       entries: real,
-      wages: new Map([...pay.flatMap((p) => (p.hourly_cost == null ? [] : [[p.user_id, p.hourly_cost] as const])), ...then]),
+      wages: new Map([...pay.flatMap((p) => (p.hourly_cost == null ? [] : [[p.user_id, p.hourly_cost] as const])), ...then, ...salaried]),
       hourly: new Set(staff.filter((s) => s.role === "crew").map((s) => s.user_id)),
       settings,
       now: Date.now()

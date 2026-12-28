@@ -10,6 +10,8 @@ import { saveFile } from "@/lib/fileBundle";
 import { fetchJobNumbers, fileError } from "@/lib/jobFiles";
 import { addUp, averages, csv, howLong, jobSize, jobStyle, moneyOf, type JobNumbers } from "@/lib/jobReport";
 import { money } from "@/lib/money";
+import { fetchPay } from "@/lib/officeTime";
+import { fetchStaff } from "@/lib/staff";
 import { dayName, dayOf, shiftDay } from "@/lib/timeMath";
 
 const LINE = "border-t border-[rgba(255,255,255,.2)]";
@@ -46,6 +48,7 @@ function groupBy(jobs: JobNumbers[], keyOf: (j: JobNumbers) => string) {
 
 export default function TotalsPage() {
   const [jobs, setJobs] = React.useState<JobNumbers[] | null>(null);
+  const [salaries, setSalaries] = React.useState<Array<{ name: string; weekly: number }>>([]);
   const [error, setError] = React.useState("");
   const [view, setView] = React.useState<View>("done");
   const [query, setQuery] = React.useState("");
@@ -61,7 +64,9 @@ export default function TotalsPage() {
 
   const load = React.useCallback(async () => {
     try {
-      setJobs(await fetchJobNumbers());
+      const [list, pay, staff] = await Promise.all([fetchJobNumbers(), fetchPay(), fetchStaff()]);
+      setJobs(list);
+      setSalaries(pay.flatMap((p) => (p.weekly_salary ? [{ name: staff.find((s) => s.user_id === p.user_id)?.name ?? "", weekly: p.weekly_salary }] : [])));
       setError("");
     } catch (e) {
       const why = fileError(e);
@@ -94,7 +99,21 @@ export default function TotalsPage() {
 
   const sum = React.useMemo(() => addUp(shown), [shown]);
   const byStyle = React.useMemo(() => [...groupBy(shown, (j) => jobStyle(j.job))].map(([name, list]) => ({ name, ...addUp(list) })).sort((a, b) => (isAhead ? b.beforeLabor - a.beforeLabor : b.profit - a.profit)), [isAhead, shown]);
-  const byMonth = React.useMemo(() => [...groupBy(shown, (j) => j.day.slice(0, 7))].sort((a, b) => (isAhead ? (a[0] || "9999").localeCompare(b[0] || "9999") : b[0].localeCompare(a[0]))).map(([key, list]) => ({ name: monthName(key), ...addUp(list) })), [isAhead, shown]);
+  const byMonth = React.useMemo(() => [...groupBy(shown, (j) => j.day.slice(0, 7))].sort((a, b) => (isAhead ? (a[0] || "9999").localeCompare(b[0] || "9999") : b[0].localeCompare(a[0]))).map(([key, list]) => ({ key, name: monthName(key), ...addUp(list) })), [isAhead, shown]);
+  // Salaries go by the calendar, not by job, so only against everything in the period.
+  const weekly = salaries.reduce((n, p) => n + p.weekly, 0);
+  const canTakePay = weekly > 0 && !query.trim() && !style && !onlyReal;
+  const firstDay = all.reduce((min, j) => (j.day < min ? j.day : min), today);
+  const weeksIn = (first: string, last: string) => Math.max(0, (Date.parse(`${last < today ? last : today}T12:00:00Z`) - Date.parse(`${first > firstDay ? first : firstDay}T12:00:00Z`)) / 86_400_000 + 1) / 7;
+  const [periodFirst, periodLast] = period === "custom" ? [from, to || "9999"] : datesFor(period, today);
+  const weeks = weeksIn(periodFirst, periodLast);
+  const salaryPaid = weeks * weekly;
+  const monthWeeks = (key: string) => {
+    const [y, m] = key.split("-").map(Number);
+    const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    return weeksIn(periodFirst > `${key}-01` ? periodFirst : `${key}-01`, periodLast < last ? periodLast : last);
+  };
+  const payNames = salaries.map((p) => p.name.split(" ")[0]).join(" and ");
   const timed = shown.filter((j) => !j.left_out && Number(j.hours) > 0);
   const parts = averages(timed);
 
@@ -134,12 +153,12 @@ export default function TotalsPage() {
       <span className="shrink-0 font-extrabold tabular-nums">{value}</span>
     </div>
   );
-  const table = (title: string, first: string, list: Array<{ name: string } & ReturnType<typeof addUp>>, onPick?: (name: string) => void) => (
+  const table = (title: string, first: string, list: Array<{ name: string } & ReturnType<typeof addUp>>, onPick?: (name: string) => void, afterPay?: (r: { name: string; profit: number }) => number) => (
     <GlassCard className="p-4">
       <div className="text-base font-black">{title}</div>
       <table className="mt-2 w-full table-fixed text-[13px]">
         <thead>
-          <tr className="text-[12px] text-[var(--muted)]"><th className="w-[36%] pb-1 text-left">{first}</th><th className="w-[12%] pb-1 text-right">Jobs</th><th className="pb-1 text-right">Price</th><th className="pb-1 text-right">{isAhead ? "Before labor" : "Profit"}</th></tr>
+          <tr className="text-[12px] text-[var(--muted)]"><th className={(afterPay ? "w-[27%]" : "w-[36%]") + " pb-1 text-left"}>{first}</th><th className="w-[12%] pb-1 text-right">Jobs</th><th className="pb-1 text-right">Price</th><th className="pb-1 text-right">{isAhead ? "Before labor" : "Profit"}</th>{afterPay ? <th className="pb-1 text-right">After pay</th> : null}</tr>
         </thead>
         <tbody>
           {list.map((r) => (
@@ -148,6 +167,7 @@ export default function TotalsPage() {
               <td className="py-2 text-right">{r.jobs}</td>
               <td className="py-2 text-right">{whole(r.price)}</td>
               <td className={"py-2 text-right font-extrabold " + profitColor(isAhead ? r.beforeLabor : r.profit)}>{whole(isAhead ? r.beforeLabor : r.profit)}{isAhead ? null : <span className="block text-[12px]">{r.margin.toFixed(0)}%</span>}</td>
+              {afterPay ? <td className={"py-2 text-right font-extrabold " + profitColor(afterPay(r))}>{whole(afterPay(r))}</td> : null}
             </tr>
           ))}
         </tbody>
@@ -201,8 +221,9 @@ export default function TotalsPage() {
                   {line("Labor in those prices", money(sum.laborCharged))}
                   {line("Markup in those prices", money(sum.markup))}
                   {line("Average before labor", money(sum.beforeLabor / sum.jobs))}
+                  {weekly ? line("Weeks of your salaries it covers", (Math.max(0, sum.beforeLabor) / weekly).toFixed(1), `at ${whole(weekly)} a week`) : null}
                 </div>
-                <div className="mt-3 text-[12px] text-[var(--muted)]">A guess. Wages, delivery, disposal and equipment come out of this as you pay them.</div>
+                <div className="mt-3 text-[12px] text-[var(--muted)]">A guess. Crew wages, your salaries, delivery, disposal and equipment come out of this as you pay them.</div>
               </GlassCard>
               {byMonth.length > 1 ? table("By month", "Starts", byMonth) : null}
               {byStyle.length > 1 ? table("By style", "Style", byStyle, setStyle) : null}
@@ -221,6 +242,12 @@ export default function TotalsPage() {
                   {line("Wages", `-${money(sum.wages)}`, sum.hours ? howLong(sum.hours) : "")}
                 </div>
                 <div className={"mt-2 flex items-baseline justify-between gap-3 pt-2 text-xl font-black " + LINE}><span>Profit</span><span className={"tabular-nums " + profitColor(sum.profit)}>{money(sum.profit)}</span></div>
+                {canTakePay ? (
+                  <>
+                    <div className="mt-2 text-sm">{line(`${payNames}'s salaries`, `-${money(salaryPaid)}`, `${weeks.toFixed(1)} weeks`)}</div>
+                    <div className={"mt-2 flex items-baseline justify-between gap-3 pt-2 text-xl font-black " + LINE}><span>Left for the business</span><span className={"tabular-nums " + profitColor(sum.profit - salaryPaid)}>{money(sum.profit - salaryPaid)}</span></div>
+                  </>
+                ) : weekly ? <div className="mt-1 text-[12px] text-[var(--muted)]">Before your salaries. They only come out when you&apos;re looking at every job in a period.</div> : null}
                 <div className={"mt-3 grid gap-1 pt-3 text-[13px] " + LINE}>
                   {line("Average price", money(sum.price / sum.jobs))}
                   {line("Average profit", money(sum.profit / sum.jobs))}
@@ -237,7 +264,7 @@ export default function TotalsPage() {
                 <div className="mt-2 text-[12px] text-[var(--muted)]">Before payroll taxes, insurance, gas and other overhead.</div>
               </GlassCard>
               {byStyle.length > 1 ? table("By style", "Style", byStyle, setStyle) : null}
-              {byMonth.length > 1 ? table("By month", "Month", byMonth) : null}
+              {byMonth.length > 1 ? table("By month", "Month", byMonth, undefined, canTakePay ? (r) => r.profit - monthWeeks(byMonth.find((m) => m.name === r.name)?.key ?? "") * weekly : undefined) : null}
             </>
           ) : (
             <GlassCard className="p-4">
