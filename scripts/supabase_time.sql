@@ -8,7 +8,7 @@ create table if not exists public.vf_time_entries (
   workspace_id uuid not null,
   user_id uuid not null,
   name text not null,
-  kind text not null check (kind in ('job', 'shop', 'drive')),
+  kind text not null check (kind in ('job', 'shop', 'drive', 'landfill', 'estimate', 'delivery', 'office', 'app')),
   job_id text null,
   job_name text null,
   in_at timestamptz not null,
@@ -69,6 +69,9 @@ create table if not exists public.vf_time_settings (
   week_start int not null default 0 check (week_start between 0 and 6),
   overtime_after numeric(5, 2) not null default 40 check (overtime_after > 0)
 );
+-- The last five are only for the office.
+alter table public.vf_time_entries drop constraint if exists vf_time_entries_kind_check;
+alter table public.vf_time_entries add constraint vf_time_entries_kind_check check (kind in ('job', 'shop', 'drive', 'landfill', 'estimate', 'delivery', 'office', 'app'));
 -- between: driving to the first stop of the day and home from the last isn't paid.
 alter table public.vf_time_settings add column if not exists drive_paid text not null default 'between' check (drive_paid in ('all', 'between'));
 
@@ -176,7 +179,8 @@ begin
   select * into cur from public.vf_time_entries e where e.user_id = me.user_id and e.out_at is null;
 
   if p_action = 'in' then
-    if p_kind not in ('job', 'shop', 'drive') or (p_kind = 'job') <> (p_job is not null) then
+    if p_kind not in ('job', 'shop', 'drive', 'landfill', 'estimate', 'delivery', 'office', 'app') or (p_kind = 'job') <> (p_job is not null)
+      or (p_kind not in ('job', 'shop', 'drive') and me.role <> 'office') then
       raise exception 'bad_punch';
     end if;
     if p_kind = 'job' then
@@ -241,6 +245,9 @@ begin
   select * into who from public.vf_staff s where s.user_id = p_user and s.workspace_id = me.workspace_id;
   if who.user_id is null and old_row.id is null then
     raise exception 'no_such_person';
+  end if;
+  if who.role = 'crew' and p_kind not in ('job', 'shop', 'drive') then
+    raise exception 'bad_punch';
   end if;
   if p_in is null or p_in > now() or p_out > now() or p_out <= p_in or p_out - p_in > interval '24 hours' or (p_out is null and p_id is null) then
     raise exception 'bad_times';
@@ -418,7 +425,7 @@ begin
       where e.out_at is null and e.reminded_at is null and e.in_at < now() - interval '1 hour'
       returning e.*
     )
-    select d.id, coalesce(d.job_name, initcap(d.kind)), d.in_at, p.endpoint, p.user_id, s.role, p.p256dh, p.auth
+    select d.id, coalesce(d.job_name, initcap(case when d.kind in ('office', 'app') then d.kind || ' work' else d.kind end)), d.in_at, p.endpoint, p.user_id, s.role, p.p256dh, p.auth
     from due d
     join public.vf_staff s on s.user_id = d.user_id and s.active
     join public.vf_push_subscriptions p on p.user_id = d.user_id;

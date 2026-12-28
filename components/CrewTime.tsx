@@ -12,8 +12,8 @@ import { adpFile, DEFAULT_ADP, entriesIn, exportProblems, payLines, type AdpSett
 import { readLast, recall, saveLast } from "@/lib/lastSeen";
 import { approveTime, deleteTime, fetchAdp, fetchEdits, fetchJobOptions, fetchOpenEntries, fetchPay, jobSpot, milesBetween, recordExport, saveAdp, savePay, saveTime, saveTimeSettings, timeError, type JobOption, type Pay, type TimeEdit, type TimeExport } from "@/lib/officeTime";
 import { fetchStaff, readSavedMe, type StaffRow } from "@/lib/staff";
-import { fetchTime, fetchTimeSettings, TIME_COLUMNS } from "@/lib/timeClock";
-import { byDay, clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, momentOf, msOf, placeName, shiftDay, timeOf, unpaidDrives, weekOf, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
+import { CLOCK_CHANGED, fetchTime, fetchTimeSettings, TIME_COLUMNS } from "@/lib/timeClock";
+import { byDay, clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, momentOf, msOf, placeName, shiftDay, timeOf, unpaidDrives, weekOf, workFor, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
 import { isOffOn, type TimeOff } from "@/lib/timeOff";
 
 const OWNERS = ["nathan@vasseurfencing.com", "cameron@vasseurfencing.com"];
@@ -28,7 +28,7 @@ const PICKER = { WebkitAppearance: "none", appearance: "none" } as const;
 
 type Editing = { entry: TimeEntry | null; userId: string; name: string; day: string };
 
-function EditForm({ editing, jobs, onDone, onClose }: { editing: Editing; jobs: JobOption[]; onDone: () => void; onClose: () => void }) {
+function EditForm({ editing, jobs, isOffice, onDone, onClose }: { editing: Editing; jobs: JobOption[]; isOffice: boolean; onDone: () => void; onClose: () => void }) {
   const e = editing.entry;
   const [place, setPlace] = React.useState(e ? (e.kind === "job" ? `job:${e.job_id}` : e.kind) : "");
   const [inDay, setInDay] = React.useState(e ? dayOf(e.in_at) : editing.day);
@@ -65,8 +65,7 @@ function EditForm({ editing, jobs, onDone, onClose }: { editing: Editing; jobs: 
         <label className="grid gap-1 text-[13px] font-extrabold">Working on
           <select required value={place} onChange={(ev) => setPlace(ev.target.value)} className={FIELD + " bg-[rgb(28,38,32)]"}>
             <option value="" disabled>Pick one</option>
-            <option value="shop">Shop</option>
-            <option value="drive">Drive</option>
+            {workFor(isOffice).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
             {options.map((j) => <option key={j.id} value={`job:${j.id}`}>{j.name}</option>)}
           </select>
         </label>
@@ -305,10 +304,13 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
     }, 0);
     const poll = window.setInterval(again, 30_000);
     document.addEventListener("visibilitychange", again);
+    // Your own clock, just now.
+    window.addEventListener(CLOCK_CHANGED, again);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(poll);
       document.removeEventListener("visibilitychange", again);
+      window.removeEventListener(CLOCK_CHANGED, again);
     };
   }, [back, load, showLast]);
 
@@ -342,8 +344,8 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
   const crew = staff.filter((s) => s.role === "crew");
   // The office's own time only goes toward what a job cost.
   const isOffice = (id: string) => staff.some((s) => s.user_id === id && s.role === "office");
-  const unpaid = unpaidDrives(all, settings.drive_paid);
   const crewTime = all.filter((e) => crew.some((s) => s.user_id === e.user_id));
+  const unpaid = unpaidDrives(crewTime, settings.drive_paid);
   const adpSettings = adp && adp !== "off" ? adp.adp : DEFAULT_ADP;
   const made = adp && adp !== "off" ? adp.made : null;
   const weekEntries = entriesIn(crewTime, days[0], days[6]);
@@ -483,7 +485,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
 
       {Array.isArray(entries) ? (
         <>
-          {meId && adp && adp !== "off" ? <TimeClock me={{ id: meId }} installs={installs} today={today} /> : null}
+          {meId && adp && adp !== "off" ? <TimeClock me={{ id: meId }} installs={installs} today={today} isOffice /> : null}
           <div>
             <div className="mb-2 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-[15px] font-black">
@@ -638,6 +640,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
           key={editing.entry?.id ?? "new"}
           editing={editing}
           jobs={jobs}
+          isOffice={isOffice(editing.userId)}
           onClose={() => setEditing(null)}
           onDone={() => {
             setEditing(null);

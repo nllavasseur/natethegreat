@@ -1,4 +1,9 @@
-export type TimeKind = "job" | "shop" | "drive";
+// What time can go toward besides a job.
+export const WORK = { shop: "Shop", drive: "Drive" } as const;
+// Only for the office, whose time isn't in payroll.
+export const OFFICE_WORK = { landfill: "Landfill", estimate: "Estimate", delivery: "Delivery", office: "Office work", app: "App work" } as const;
+export const workFor = (isOffice: boolean) => Object.entries({ ...WORK, ...(isOffice ? OFFICE_WORK : {}) }) as Array<[Exclude<TimeKind, "job">, string]>;
+export type TimeKind = "job" | keyof typeof WORK | keyof typeof OFFICE_WORK;
 export type TimeEntry = {
   id: string;
   user_id: string;
@@ -36,7 +41,7 @@ export function weekOf(day: string, weekStart: number) {
   return shiftDay(day, -((dow - weekStart + 7) % 7));
 }
 
-export const placeName = (e: { kind: TimeKind; job_name: string | null }) => (e.kind === "job" ? e.job_name || "Job" : e.kind === "shop" ? "Shop" : "Drive");
+export const placeName = (e: { kind: TimeKind; job_name: string | null }) => (e.kind === "job" ? e.job_name || "Job" : { ...WORK, ...OFFICE_WORK }[e.kind]);
 export const msOf = (e: { in_at: string; out_at: string | null }, now: number) => Math.max(0, (e.out_at ? Date.parse(e.out_at) : now) - Date.parse(e.in_at));
 export function duration(ms: number) {
   const min = Math.floor(ms / 60_000);

@@ -6,11 +6,11 @@ import { installDates, type Install } from "@/components/crew/CrewShell";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
 import { toKey } from "@/lib/schedule";
 import { CLOCK_CHANGED, currentClock, fetchTime, knowsClock, punch, saveClock, sendPunches, waitingPunches, type Clock, type Place } from "@/lib/timeClock";
-import { clockTime, dayName, dayOf, duration, placeName, shiftDay } from "@/lib/timeMath";
+import { clockTime, dayName, dayOf, duration, placeName, shiftDay, workFor } from "@/lib/timeMath";
 
 const CHECK_MS = 60_000;
 
-export default function TimeClock({ me, installs, today }: { me: { id: string }; installs: Install[]; today: Date }) {
+export default function TimeClock({ me, installs, today, isOffice = false }: { me: { id: string }; installs: Install[]; today: Date; isOffice?: boolean }) {
   const [clock, setClock] = React.useState<Clock | undefined>();
   const [isOff, setIsOff] = React.useState(true);
   const [waiting, setWaiting] = React.useState(0);
@@ -126,8 +126,7 @@ export default function TimeClock({ me, installs, today }: { me: { id: string };
             <div className="mt-3 grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain">
               {todays.length ? <div className="text-[13px] font-extrabold text-[rgb(150,240,190)]">Today</div> : null}
               {todays.map((j) => row({ kind: "job", jobId: j.id, name: j.name }, j.address))}
-              {row({ kind: "shop", jobId: null, name: "Shop" }, "")}
-              {row({ kind: "drive", jobId: null, name: "Drive" }, "")}
+              <div className="grid grid-cols-2 gap-2">{workFor(isOffice).map(([kind, label]) => row({ kind, jobId: null, name: label }, ""))}</div>
               {others.length ? <div className="mt-2 text-[13px] font-extrabold text-[rgba(255,255,255,.85)]">Other jobs</div> : null}
               {others.map((j) => row({ kind: "job", jobId: j.id, name: j.name }, [installDates(j), j.address].filter(Boolean).join(" · ")))}
             </div>
