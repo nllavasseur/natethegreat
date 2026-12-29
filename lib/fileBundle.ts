@@ -111,8 +111,10 @@ export function textPdf(title: string, lines: PdfLine[]): Uint8Array {
 }
 
 // To Files, Mail and the rest on a phone; a normal download on a computer.
-export async function saveFile(file: File) {
-  if (navigator.maxTouchPoints > 0 && navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] });
+export async function saveFile(file: File, ...more: File[]) {
+  const files = [file, ...more];
+  if (navigator.maxTouchPoints > 0 && navigator.canShare?.({ files })) return navigator.share({ files });
+  for (const f of more) await saveFile(f);
   const link = document.createElement("a");
   link.href = URL.createObjectURL(file);
   link.download = file.name;

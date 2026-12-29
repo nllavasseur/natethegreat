@@ -113,14 +113,18 @@ export function fileSigned(): Promise<void> {
   return filing;
 }
 
-export const contractLink = (token: string) => `${window.location.origin}/sign/${token}`;
+// isCopy: only their signed copy, with no invoice or pay button.
+export const contractLink = (token: string, isCopy = false) => `${window.location.origin}/sign/${token}${isCopy ? "?copy=1" : ""}`;
 export type Reach = { name: string; phone: string; email: string; total: number; was: number | null; owes?: { due: number; link: string } | null };
+// Theirs is on paper, so there's no link: just that we have it.
+export const PAPER = "";
 function words(c: Reach, token: string, isSigned: boolean) {
   const sender = readSavedMe()?.name ?? "";
   const first = customerFirstName(c.name);
   const hello = `Hi${first ? ` ${first}` : ""}, this is ${sender ? `${sender} with ` : ""}Vasseur Fencing.`;
+  if (isSigned && token === PAPER) return [hello, `Thank you for signing! This confirms we have your signed contract for ${money(c.total)}.`, "Any questions, just let me know."];
   return isSigned
-    ? [hello, `Thank you for signing! This confirms your ${c.was == null ? "" : "updated "}contract for ${money(c.total)}.`, `Here's your signed copy to keep, with your one year workmanship warranty:\n${contractLink(token)}`, ...(c.owes ? [`${c.was == null ? "The deposit to order your materials" : "With the added work, the deposit due now"} is ${money(c.owes.due)}. Here's your invoice, and you can pay right from it:\n${c.owes.link}`] : []), "Any questions, just let me know."]
+    ? [hello, `Thank you for signing! This confirms your ${c.was == null ? "" : "updated "}contract for ${money(c.total)}.`, `Here's your signed copy to keep, with your one year workmanship warranty:\n${contractLink(token, !c.owes)}`, ...(c.owes ? [`${c.was == null ? "The deposit to order your materials" : "With the added work, the deposit due now"} is ${money(c.owes.due)}. Here's your invoice, and you can pay right from it:\n${c.owes.link}`] : []), "Any questions, just let me know."]
     : [hello, c.was == null ? `Your fence contract for ${money(c.total)} is ready.` : `Here's your updated contract with the added work. The new total is ${money(c.total)}.`, `You can read it, along with your one year workmanship warranty, and sign right from your phone:\n${contractLink(token)}`, "Any questions, just let me know."];
 }
 export const contractTextUrl = (c: Reach, token: string, isSigned: boolean) => `sms:${c.phone.replace(/[^0-9+]/g, "")}?&body=${encodeURIComponent(words(c, token, isSigned).join("\n\n"))}`;

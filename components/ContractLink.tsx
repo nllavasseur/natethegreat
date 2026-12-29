@@ -8,7 +8,6 @@ import { customerFirstName } from "@/lib/contractEmail";
 import { saveFile } from "@/lib/fileBundle";
 import { money } from "@/lib/money";
 import { NATHAN } from "@/lib/salesperson";
-import { WARRANTY_SUBJECT } from "@/lib/warranty";
 
 const BUTTON = "mx-auto min-h-14 w-full max-w-[420px] rounded-full border-2 px-5 text-[17px] font-black shadow disabled:opacity-60 ";
 const GREEN = "border-[#123f1b] bg-[#1c7a34] text-white";
@@ -39,7 +38,9 @@ export default function ContractLink() {
   React.useEffect(() => {
     if (!signed) return;
     let stopped = false;
-    void dueAfterSigning(signed).then((x) => !stopped && setOwes(x), () => null);
+    // Sent without the invoice, like when they're paying by check.
+    const isCopy = new URLSearchParams(window.location.search).get("copy") === "1";
+    if (!isCopy) void dueAfterSigning(signed).then((x) => !stopped && setOwes(x), () => null);
     void signedPdf(signed).then((x) => !stopped && setPdf(x), () => !stopped && setError("Your copy couldn't be made. Refresh this page to try again."));
     return () => {
       stopped = true;
@@ -63,7 +64,6 @@ export default function ContractLink() {
   const { data } = contract;
   const first = customerFirstName(data.estimate.customer.name);
   const total = money(Number(data.totals.total));
-  const ask = `mailto:${data.company.email}?subject=${encodeURIComponent(`${WARRANTY_SUBJECT}: ${[data.estimate.customer.name, data.estimate.projectAddress].filter(Boolean).join(", ")}`)}&body=${encodeURIComponent(`Name: ${data.estimate.customer.name}\r\nAddress: ${data.estimate.projectAddress}\r\n\r\nWhat's wrong:\r\n\r\n\r\n(Please attach a few photos.)`)}`;
   return (
     <main className="min-h-dvh bg-white text-[#111]">
       <div className="mx-auto max-w-[760px] px-4 pb-12 pt-[calc(env(safe-area-inset-top)+16px)] text-center">
@@ -81,7 +81,6 @@ export default function ContractLink() {
                 </>
               ) : null}
               <button type="button" disabled={!pdf} onClick={() => void saveFile(pdf!.file).catch((e) => e?.name !== "AbortError" && setError("That didn't open. Try again."))} className={BUTTON + (owes ? PLAIN : GREEN)}>{pdf ? "Save my copy (PDF)" : error ? "No copy yet" : "Making your copy…"}</button>
-              <a href={ask} className={BUTTON + PLAIN + " grid place-items-center"}>Email a warranty request</a>
             </div>
             {error ? <div role="alert" className="mt-3 text-[15px] font-bold text-[#A52B2B]">{error}</div> : null}
             {pdf ? <div className="mt-6 border border-[#ccc]"><Pages images={pdf.images} label="Your signed contract" /></div> : null}

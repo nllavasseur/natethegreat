@@ -192,7 +192,7 @@ export default function JobFilePage() {
             )}
           </GlassCard>
 
-          <ContractsCard jobId={id} signHref={`/estimates/contract?draft=${encodeURIComponent(id)}&sign=1`} />
+          <ContractsCard jobId={id} signHref={`/estimates/contract?draft=${encodeURIComponent(id)}&sign=1`} files={fileList} to={{ name: String(draft.customerName || ""), phone: String(draft.phoneNumber || ""), email: String(draft.email || ""), total: Number(draft.totals?.total) || 0, was: null }} />
 
           <WarrantyCard jobId={id} />
 

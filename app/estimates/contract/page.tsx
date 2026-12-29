@@ -135,6 +135,9 @@ export default function EstimateContractPage() {
   const [embed, setEmbed] = React.useState(false);
   const [photos, setPhotos] = React.useState<JobPhoto[]>([]);
   const [startAt, setStartAt] = React.useState(0);
+  // Not until it's known whether one's been signed. After that, a new signature is from the Job file.
+  const [hasLooked, setHasLooked] = React.useState(false);
+  const canSign = hasLooked && !photos.some((p) => p.note.startsWith("Signed contract"));
   const photosRequestRef = React.useRef(0);
   const [draftId, setDraftId] = React.useState<string>("");
   // The contract as it was when they started, so nothing changes while they sign.
@@ -213,6 +216,7 @@ export default function EstimateContractPage() {
       const [signed, digs, saved, installed] = await Promise.all([isEmbed ? [] : signedContracts(id), isEmbed ? [] : digSlides(id), withoutMissingStyles(jobPhotos(...drafts)), fetchInstallPhotos(id)]);
       const next = [...signed, ...digs, ...saved, ...asJobPhotos(installed)];
       if (request !== photosRequestRef.current || isCancelled()) return;
+      setHasLooked(true);
       setPhotos((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     };
     if (localComplete && !isCancelled()) {
@@ -713,11 +717,11 @@ export default function EstimateContractPage() {
           ? createPortal(
           <div className="noPrint stickyBack" aria-label="Contract actions">
             <div className="stickyBackInner">
-              <div className="stickyBar">
+              <div className={"stickyBar" + (canSign ? " withSign" : "")}>
                 <button onClick={goBack} className="backBtnHalf">Back</button>
                 <button onClick={handleEmail} className="backBtnHalf" disabled={!estimate.customer.email}>Email</button>
                 <button onClick={handlePrint} className="backBtnHalf">Print / PDF</button>
-                <button onClick={() => void startSigning(data)} className="backBtnHalf signBtn" disabled={!draftId || signState === "Checking…"}>{signState === "Checking…" ? "Checking…" : "E-sign"}</button>
+                {canSign ? <button onClick={() => void startSigning(data)} className="backBtnHalf signBtn" disabled={!draftId || signState === "Checking…"}>{signState === "Checking…" ? "Checking…" : "E-sign"}</button> : null}
               </div>
               {signState && signState !== "Checking…" ? <div role="alert" className="signNote">{signState}</div> : null}
               <div className="stickyScaleRow">
@@ -1234,7 +1238,8 @@ body{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
 .stickyBack{ position:fixed; left:0; right:0; bottom:0; z-index:50; padding:0 16px calc(env(safe-area-inset-bottom) + 16px); }
 .stickyBackInner{ max-width:980px; margin:0 auto; padding-top:12px; }
-.stickyBar{ display:grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap:8px; }
+.stickyBar{ display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; }
+.stickyBar.withSign{ grid-template-columns: 1fr 1fr 1fr 1fr; }
 .backBtnHalf.signBtn{ background: rgb(31,110,62); border-color: rgb(75,229,143); }
 .signNote{ margin-top:8px; padding:10px 12px; border-radius:12px; background:rgb(96,28,26); color:#fff; font-size:14px; font-weight:800; }
 .stickyScaleRow{ margin-top:10px; display:flex; justify-content:center; align-items:center; gap:10px; }

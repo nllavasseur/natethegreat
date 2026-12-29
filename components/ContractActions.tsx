@@ -5,8 +5,9 @@ import React from "react";
 import { Panel } from "@/components/CrewNotes";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
 import type { ContractData } from "@/lib/contractDoc";
-import { cancelContract, contractError, contractLink, contractMailUrl, CONTRACTS_CHANGED, contractTextUrl, dueAfterSigning, fileSigned, listContracts, makeContract, openContract, signedPdf, toSign, type Reach, type SentContract } from "@/lib/contracts";
+import { cancelContract, contractError, contractLink, contractMailUrl, CONTRACTS_CHANGED, contractTextUrl, dueAfterSigning, fileSigned, listContracts, makeContract, openContract, PAPER, signedPdf, toSign, type Reach, type SentContract } from "@/lib/contracts";
 import { saveFile } from "@/lib/fileBundle";
+import type { JobFile } from "@/lib/jobFiles";
 import { money } from "@/lib/money";
 import { readSavedMe } from "@/lib/staff";
 import { fileWarrantyPhotos } from "@/lib/warrantyRequests";
@@ -21,6 +22,7 @@ export function ContractSend({ to, token, isSigned }: { to: Reach; token: string
   const [file, setFile] = React.useState<File | null>(null);
   // undefined: still looking.
   const [owes, setOwes] = React.useState<Reach["owes"]>(undefined);
+  const [withPay, setWithPay] = React.useState(true);
   const [message, setMessage] = React.useState("");
   // Made ahead of the tap: a phone only opens its share menu right after one.
   React.useEffect(() => {
@@ -39,10 +41,19 @@ export function ContractSend({ to, token, isSigned }: { to: Reach; token: string
   }, [isSigned, token]);
   const copy = (value: string, said: string) => void navigator.clipboard.writeText(value).then(() => setMessage(said), () => setMessage("Couldn't copy that. Try again."));
   const isLooking = isSigned && owes === undefined;
-  const full = { ...to, owes };
+  const full = { ...to, owes: withPay ? owes : null };
   return (
     <div className="grid grid-cols-2 gap-2">
-      {isSigned && owes ? <div className="col-span-2 text-[13px]">The confirmation has their invoice with it. <b>{money(owes.due)}</b> is due.</div> : null}
+      {isSigned && owes ? (
+        <div className="col-span-2 grid gap-2">
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="What to send">
+            {[[true, "With invoice"], [false, "No pay link"]].map(([on, label]) => (
+              <button key={String(label)} type="button" aria-pressed={withPay === on} onClick={() => setWithPay(Boolean(on))} className={"min-h-11 rounded-xl border text-[14px] font-extrabold " + (withPay === on ? "border-white bg-[rgba(255,255,255,.22)]" : "border-[rgba(255,255,255,.2)] bg-[rgba(255,255,255,.05)]")}>{withPay === on ? "✓ " : ""}{label}</button>
+            ))}
+          </div>
+          <div className="text-[13px]">{withPay ? <>The confirmation has their invoice with it. <b>{money(owes.due)}</b> is due.</> : "Only confirms the contract, with their signed copy. Good for when they're paying by check."}</div>
+        </div>
+      ) : null}
       <PrimaryButton type="button" className="min-h-12" disabled={!to.phone.trim() || isLooking} onClick={() => window.location.assign(contractTextUrl(full, token, isSigned))}>{to.phone.trim() ? (isSigned ? "Text confirmation" : "Text link") : "No phone"}</PrimaryButton>
       <PrimaryButton type="button" className="min-h-12" disabled={!to.email.trim() || isLooking} onClick={() => window.location.assign(contractMailUrl(full, token, isSigned))}>{to.email.trim() ? (isSigned ? "Email confirmation" : "Email link") : "No email"}</PrimaryButton>
       {isSigned ? <SecondaryButton type="button" className="col-span-2 min-h-11" disabled={!file} onClick={() => void saveFile(file!).catch((e) => e?.name !== "AbortError" && setMessage("That didn't open. Try again."))}>{file ? "Send the PDF itself" : "Making the PDF…"}</SecondaryButton> : <SecondaryButton type="button" className="col-span-2 min-h-11" onClick={() => copy(contractLink(token), "Link copied.")}>Copy the link</SecondaryButton>}
@@ -126,15 +137,57 @@ function Contract({ c, isNewest, withName }: { c: SentContract; isNewest: boolea
 }
 const contractRows = (list: SentContract[], withName: boolean) => list.map((c) => <Contract key={c.token} c={c} withName={withName} isNewest={list.find((x) => x.job === c.job)?.token === c.token} />);
 
+// One they signed on paper and someone added. Every page goes together.
+function PaperContract({ files, to }: { files: JobFile[]; to: Reach }) {
+  const [isOpen, setIsOpen] = React.useState(false);
+  const [made, setMade] = React.useState<File[] | null>(null);
+  const [message, setMessage] = React.useState("");
+  const paths = files.map((f) => f.path).join("|");
+  React.useEffect(() => {
+    if (!isOpen) return;
+    let stopped = false;
+    void Promise.all(files.map(async (f, i) => {
+      const res = await fetch(f.src);
+      if (!res.ok) throw new Error("not_read");
+      const isPdf = f.path!.endsWith(".pdf");
+      return new File([await res.blob()], `Signed contract${files.length > 1 ? ` ${i + 1}` : ""}.${isPdf ? "pdf" : "jpg"}`, { type: isPdf ? "application/pdf" : "image/jpeg" });
+    })).then((next) => !stopped && setMade(next), () => !stopped && setMessage("Couldn't get the contract. Check your signal and try again."));
+    return () => {
+      stopped = true;
+    };
+    // The links are new each time the files load; the files are the same.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, paths]);
+  return (
+    <div className={"py-2 text-sm " + LINE}>
+      <div className="font-extrabold">Signed on paper{files.length > 1 ? `, ${files.length} pages` : ""}</div>
+      <div className="text-[13px] font-extrabold text-[rgb(150,240,190)]">✓ Added by {files.at(-1)!.added_by_name}, {when(files.at(-1)!.created_at)}</div>
+      <button type="button" aria-expanded={isOpen} onClick={() => setIsOpen((v) => !v)} className="min-h-10 text-[13px] font-extrabold underline underline-offset-2">Send confirmation</button>
+      {isOpen ? (
+        <div className="mt-1 grid grid-cols-2 gap-2">
+          <div className="col-span-2 text-[13px]">Says you have their signed contract. There&apos;s no link and nothing to pay on it.</div>
+          <PrimaryButton type="button" className="min-h-12" disabled={!to.phone.trim()} onClick={() => window.location.assign(contractTextUrl(to, PAPER, true))}>{to.phone.trim() ? "Text confirmation" : "No phone"}</PrimaryButton>
+          <PrimaryButton type="button" className="min-h-12" disabled={!to.email.trim()} onClick={() => window.location.assign(contractMailUrl(to, PAPER, true))}>{to.email.trim() ? "Email confirmation" : "No email"}</PrimaryButton>
+          <SecondaryButton type="button" className="col-span-2 min-h-11" disabled={!made} onClick={() => void saveFile(made![0], ...made!.slice(1)).catch((e) => e?.name !== "AbortError" && setMessage("That didn't open. Try again."))}>{made ? "Send the contract itself" : "Getting the contract…"}</SecondaryButton>
+          {message ? <div role="alert" className="col-span-2 text-[13px] font-extrabold">{message}</div> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 // On a job: what's been sent, opened and signed.
-export function ContractsCard({ jobId, signHref }: { jobId: string; signHref: string }) {
+export function ContractsCard({ jobId, signHref, files, to }: { jobId: string; signHref: string; files: JobFile[]; to: Reach }) {
   const list = useContracts(jobId);
+  // The ones signed in the app are listed on their own.
+  const paper = files.filter((f) => f.kind === "contract" && f.path && f.src && !/^E-signed by |, e-signed by /.test(f.label));
   if (list === "off") return null;
   return (
     <GlassCard className="p-4">
       <div className="mb-2 text-base font-black">Contract</div>
-      {list?.length ? contractRows(list, false) : <div className={"py-2 text-sm " + LINE}>{list ? "Nothing signed in the app yet." : "Loading…"}</div>}
-      <Link href={signHref} className="mt-2 block"><PrimaryButton className="min-h-11 w-full">{list?.some((c) => c.signed_at) ? "Get a new signature" : "E-sign or send a link"}</PrimaryButton></Link>
+      {paper.length ? <PaperContract files={paper} to={to} /> : null}
+      {list?.length ? contractRows(list, false) : paper.length ? null : <div className={"py-2 text-sm " + LINE}>{list ? "Nothing signed in the app yet." : "Loading…"}</div>}
+      <Link href={signHref} className="mt-2 block"><PrimaryButton className="min-h-11 w-full">{paper.length || list?.some((c) => c.signed_at) ? "Get a new signature" : "E-sign or send a link"}</PrimaryButton></Link>
     </GlassCard>
   );
 }
