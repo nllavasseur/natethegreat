@@ -78,6 +78,10 @@ export function computeSpanDays(laborDays: unknown) {
   return Math.max(1, Math.ceil(roundedHalf));
 }
 
+// Set by hand, so the calendar doesn't lock it again by itself.
+export const UNLOCKED_BY_HAND = -1;
+export const isQueueLocked = (d: any) => d?.queueLocked !== false && (d?.queueLocked === true || Number(d?.queueLockedAt) > 0);
+
 export type Workdays = ReturnType<typeof createWorkdays>;
 
 export function createWorkdays(blocked: Set<string>) {
@@ -208,13 +212,39 @@ export function buildSoldQueue({ drafts, workdays, today0 }: { drafts: DraftEntr
   // that grows goes around it instead of pushing it off its date. Work already
   // under way comes first.
   const heldDays = new Map<string, Date[]>();
+  const daysFrom = (d: DraftEntry, iso: string) =>
+    workdaySequenceForJob(new Date(iso + "T12:00:00"), computeSpanDays((d as any).laborDays), asBool((d as any).allowSaturday), asBool((d as any).allowSunday));
+  // The day a job started, or "" if it hasn't. Its place in line doesn't matter after that:
+  // otherwise it would start over each midnight, and land wherever its days next fit.
+  const startedOn = (d: DraftEntry) => {
+    const today = toKey(today0);
+    const isLocked = isQueueLocked(d);
+    const raw = isLocked ? lockAnchorIso(d) || legacyAnchorIso(d) : "";
+    const lock = /^\d{4}-\d{2}-\d{2}$/.test(raw) && raw <= today ? raw : "";
+    const hold = holdOf(d);
+    if (!hold) return lock;
+    // Held for later since it started, or for today: the hold decides.
+    if (hold >= today) return "";
+    const iso = lock >= hold ? lock : hold;
+    const days = daysFrom(d, iso);
+    return toKey(days[days.length - 1]) >= today ? iso : "";
+  };
   const underWay = new Set<string>();
+  const underWayIds = new Set<string>();
   soldJobs.forEach((d) => {
-    const isLocked = (d as any).queueLocked !== false && ((d as any).queueLocked === true || Number((d as any).queueLockedAt) > 0);
-    const iso = isLocked && !holdOf(d) ? lockAnchorIso(d) || legacyAnchorIso(d) : "";
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso > toKey(today0)) return;
-    workdaySequenceForJob(new Date(iso + "T12:00:00"), computeSpanDays((d as any).laborDays), asBool((d as any).allowSaturday), asBool((d as any).allowSunday))
-      .forEach((day) => underWay.add(toKey(day)));
+    const iso = startedOn(d);
+    if (!iso) return;
+    const days = daysFrom(d, iso);
+    const end = days[days.length - 1];
+    if (end.getTime() < today0.getTime()) return;
+    underWayIds.add(String((d as any).id));
+    days.forEach((day) => {
+      underWay.add(toKey(day));
+      // Taken before the line is laid out, so a job ahead of it can't land on these days.
+      occupied.add(toKey(day));
+      const prev = occupiedEndByDay.get(toKey(day));
+      if (!prev || end.getTime() > prev.getTime()) occupiedEndByDay.set(toKey(day), end);
+    });
   });
   soldJobs.forEach((d) => {
     const hold = holdOf(d);
@@ -255,20 +285,16 @@ export function buildSoldQueue({ drafts, workdays, today0 }: { drafts: DraftEntr
     // is allowed to constrain scheduling; prior estimate scheduling should not.
     const holdRequested = holdOf(d);
 
-    const lockTs = Number((d as any).queueLockedAt);
-    const hasLockTs = Number.isFinite(lockTs) && lockTs > 0;
-    const isLocked = (d as any).queueLocked === false ? false : (d as any).queueLocked === true || hasLockTs;
-
+    const isLocked = isQueueLocked(d);
     const anchorIsoRaw = isLocked ? (lockAnchorIso(d) || legacyAnchorIso(d)) : "";
     const anchorIso = /^\d{4}-\d{2}-\d{2}$/.test(anchorIsoRaw) ? anchorIsoRaw : "";
-    const anchorStart = anchorIso ? new Date(anchorIso + "T12:00:00") : null;
-    const anchorStarted = Boolean(anchorStart) && startOfDay(anchorStart as Date).getTime() <= today0.getTime();
+    const started = startedOn(d);
     const requested = holdRequested || (isLocked ? anchorIso : "");
 
     // If a sold job has started, keep it anchored (start + full span) unless the user explicitly
     // changes it by setting a hold date.
-    if (isLocked && anchorStarted && anchorIso && anchorStart && !holdRequested) {
-      const seq = workdaySequenceForJob(anchorStart as Date, span, allowSat, allowSun);
+    if (started) {
+      const seq = daysFrom(d, started);
       const end = seq[seq.length - 1];
       // If the full anchored job is already fully in the past, keep it rendered
       // on its real days but do not occupy future capacity or advance the queue.
@@ -404,7 +430,8 @@ export function buildSoldQueue({ drafts, workdays, today0 }: { drafts: DraftEntr
     return { start: fallbackSeq[0], end: fallbackSeq[fallbackSeq.length - 1], seq: fallbackSeq };
   };
 
-  [...sold.filter((j) => heldDays.has(String(j.id))), ...sold.filter((j) => !heldDays.has(String(j.id)))].forEach((j) => {
+  const firstServed = (j: { id?: unknown }) => (underWayIds.has(String(j.id)) ? 0 : heldDays.has(String(j.id)) ? 1 : 2);
+  [...sold].sort((a, b) => firstServed(a) - firstServed(b)).forEach((j) => {
     const allowSat = asBool((j as any).allowSaturday);
     const allowSun = asBool((j as any).allowSunday);
     const spanDays = Math.max(1, Number((j as any).spanDays) || 1);

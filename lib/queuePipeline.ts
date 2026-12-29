@@ -2,6 +2,7 @@ import { recordStatusChange } from "@/lib/closedJobs";
 import { fetchClosedStatus, patchEntriesStatus, upsertDraft, type ClosedStatus } from "@/lib/draftsStore";
 import { deleteCanonicalJob, upsertCanonicalQuote } from "@/lib/canonicalStore";
 import { DEFAULT_WORKSPACE_ID, resolveWorkspaceId } from "@/lib/draftsStore";
+import { UNLOCKED_BY_HAND } from "@/lib/schedule";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
 // Single source of truth for queue mutations.
@@ -416,6 +417,8 @@ export async function setQueueLocked(params: {
   id: string;
   locked: boolean;
   startIso?: string;
+  // Someone tapped it, rather than the calendar tidying up.
+  byHand?: boolean;
   fallback?: QueueDraft;
 }) {
   const sid = String(params.id);
@@ -434,7 +437,7 @@ export async function setQueueLocked(params: {
       ? startIso
         ? new Date(startIso + "T12:00:00").getTime()
         : now()
-      : undefined,
+      : params.byHand ? UNLOCKED_BY_HAND : undefined,
     startDate: undefined,
     installDate: undefined,
     updatedAt: now()

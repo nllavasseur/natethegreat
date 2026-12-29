@@ -29,8 +29,10 @@ import {
   buildSoldQueue,
   computeSpanDays,
   createWorkdays,
+  isQueueLocked,
   startOfDay,
   toKey,
+  UNLOCKED_BY_HAND,
   type DraftEntry
 } from "@/lib/schedule";
 import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
@@ -836,7 +838,7 @@ export default function CalendarPage() {
     setDayPreviewOpen(true);
   }, [drafts]);
 
-  const setQueueLocked = React.useCallback((id: string, locked: boolean, startIso?: string, fallback?: DraftEntry) => {
+  const setQueueLocked = React.useCallback((id: string, locked: boolean, startIso?: string, fallback?: DraftEntry, byHand = false) => {
     const sid = String(id);
     localMutationEpochRef.current = Date.now();
     const save = (latestSaveRef.current[sid] = (latestSaveRef.current[sid] ?? 0) + 1);
@@ -847,7 +849,7 @@ export default function CalendarPage() {
       return next;
     });
     return (async () => {
-      const res = await setQueueLockedPipeline({ id: sid, locked, startIso, fallback: fallback as any });
+      const res = await setQueueLockedPipeline({ id: sid, locked, startIso, byHand, fallback: fallback as any });
       // Tapped again since: that save has the newest version.
       if (latestSaveRef.current[sid] !== save) return;
       setPendingSaveById((prev) => {
@@ -2313,51 +2315,18 @@ export default function CalendarPage() {
       void setQueueLocked(id, locked, startIso, job).finally(() => inFlight.delete(id));
     };
 
-    // Auto-lock only when the #1 job is active today (unless explicitly unlocked).
-    // This prevents future jobs from being anchored prematurely.
-    const first = (soldQueue || [])[0] as any;
-    if (!first) return;
-
-    // Only #1 may be locked. If older data has other rows locked, unlock them.
-    (soldQueue || []).slice(1).forEach((j: any) => {
-      if (!j) return;
-      if ((j as any).queueLocked === true) autoSetLocked(j, false);
-    });
-
+    // Once a job is on for today, remember the day it started, wherever it is in line and
+    // even if it was moved there. Without that it would start over at midnight.
     const todayIso = toKey(today0);
-    const startIso = String((first as any).installDate || (first as any).startDate || "").slice(0, 10);
-    const endIso = (() => {
-      if (!startIso) return "";
-      try {
-        const explicitEnd = (first as any).end;
-        if (explicitEnd instanceof Date && Number.isFinite(explicitEnd.getTime())) return toKey(explicitEnd);
-
-        const allowSat = asBool((first as any).allowSaturday);
-        const allowSun = asBool((first as any).allowSunday);
-        const spanDays = (() => {
-          const s = Number((first as any).spanDays);
-          if (Number.isFinite(s) && s > 0) return Math.max(1, Math.round(s));
-          return computeSpanDays((first as any).laborDays);
-        })();
-        const start = new Date(startIso + "T12:00:00");
-        const seq = workdaySequenceForJob(start, Math.max(1, spanDays), allowSat, allowSun);
-        const last = seq[seq.length - 1];
-        return last instanceof Date && Number.isFinite(last.getTime()) ? toKey(last) : "";
-      } catch {
-        return "";
+    (soldQueue || []).forEach((j: any, i) => {
+      const isOnToday = Boolean(j.installDate) && j.installDate <= todayIso && toKey(j.end) >= todayIso;
+      if (isOnToday) {
+        if (!isQueueLocked(j) && Number(j.queueLockedAt) !== UNLOCKED_BY_HAND) autoSetLocked(j, true, j.installDate);
+        return;
       }
-    })();
-
-    const isActiveToday = Boolean(startIso && endIso && startIso <= todayIso && endIso >= todayIso);
-    if (!isActiveToday) return;
-
-    if ((first as any).queueLocked === false) return;
-    const lockTs = Number((first as any).queueLockedAt);
-    const hasLockTs = Number.isFinite(lockTs) && lockTs > 0;
-    const isLocked = (first as any).queueLocked === true || hasLockTs;
-    if (isLocked) return;
-
-    autoSetLocked(first, true, startIso || undefined);
+      // Older data can have others locked to a day; those go back in line.
+      if (i && j.queueLocked === true) autoSetLocked(j, false);
+    });
   }, [soldQueue, setQueueLocked, today0]);
 
   React.useLayoutEffect(() => {
@@ -4356,7 +4325,7 @@ export default function CalendarPage() {
                             aria-pressed={locked}
                             onClick={() => {
                               // Unlocking lets it move with today; locking keeps the start date it has now.
-                              if (locked) setQueueLocked(j.id, false, undefined, j as any);
+                              if (locked) setQueueLocked(j.id, false, undefined, j as any, true);
                               else if (startIso) setQueueLocked(j.id, true, startIso, j as any);
                             }}
                             className={"h-8 shrink-0 px-3 " + (locked ? QUEUE_BTN_GREEN : QUEUE_BTN)}
