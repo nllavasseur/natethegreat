@@ -4388,7 +4388,7 @@ export default function CalendarPage() {
                             onClick={() => {
                               // Unlocking lets it move with today; locking keeps the start date it has now.
                               if (locked) setQueueLocked(j.id, false, undefined, j as any, true);
-                              else if (startIso) setQueueLocked(j.id, true, startIso, j as any);
+                              else if (startIso) setQueueLocked(j.id, true, startIso, j as any, true);
                             }}
                             className={"h-8 shrink-0 px-3 " + (locked ? QUEUE_BTN_GREEN : QUEUE_BTN)}
                           >

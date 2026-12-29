@@ -1,8 +1,8 @@
 import { recordStatusChange } from "@/lib/closedJobs";
-import { fetchClosedStatus, patchEntriesStatus, upsertDraft, type ClosedStatus } from "@/lib/draftsStore";
+import { fetchClosedStatus, fetchDraft, patchEntriesStatus, upsertDraft, type ClosedStatus } from "@/lib/draftsStore";
 import { deleteCanonicalJob, upsertCanonicalQuote } from "@/lib/canonicalStore";
 import { DEFAULT_WORKSPACE_ID, resolveWorkspaceId } from "@/lib/draftsStore";
-import { UNLOCKED_BY_HAND } from "@/lib/schedule";
+import { isQueueLocked, UNLOCKED_BY_HAND } from "@/lib/schedule";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
 // Single source of truth for queue mutations.
@@ -256,6 +256,66 @@ async function upsertNow(id: string, data: any, statusChange = false): Promise<R
   };
 }
 
+// Where a job is on the calendar. This device's copy can be from before someone else, or
+// the same person on another device, moved, held or started it.
+const PLACE_FIELDS = ["calendarHidden", "queueRank", "holdDate", "allowSaturday", "allowSunday", "queueLocked", "queueLockedAt", "laborDays", "originalLaborDays"] as const;
+const FRESH_WAIT_MS = 2500;
+const RECENT_MS = 120_000;
+// What was just changed here, until it's saved. The database doesn't have it yet.
+const recent = new Map<string, { draft: QueueDraft; at: number }>();
+const edits = new Map<string, Promise<unknown>>();
+
+async function latestCopy(sid: string, shown?: QueueDraft): Promise<{ draft: QueueDraft; isSure: boolean }> {
+  const mine = recent.get(sid);
+  if (mine && now() - mine.at < RECENT_MS) return { draft: mine.draft, isSure: true };
+  const saved = await Promise.race([
+    fetchDraft({ id: sid }).then((r) => (r.ok ? (r.draft as QueueDraft | null) : null), () => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), FRESH_WAIT_MS))
+  ]);
+  const next: QueueDraft = { ...ensureStoreEntry(readStore(), sid, saved ?? shown) };
+  for (const f of PLACE_FIELDS) {
+    if (saved) {
+      if (saved[f] == null) delete next[f];
+      else (next as any)[f] = saved[f];
+    } else if (shown?.[f] != null) (next as any)[f] = shown[f];
+  }
+  return { draft: next, isSure: Boolean(saved) };
+}
+
+// One change to where a job is, made to the newest copy. They take turns, so tapping
+// twice counts twice. change gives back null for nothing at all, or the same copy to only
+// catch this device up. isSure: it was read from the database just now.
+async function editPlace(id: string, shown: QueueDraft | undefined, change: (prev: QueueDraft, isSure: boolean) => QueueDraft | null) {
+  const sid = String(id);
+  const turn = (edits.get(sid) ?? Promise.resolve()).then(async () => {
+    const { draft: prev, isSure } = await latestCopy(sid, shown);
+    const next = change(prev, isSure);
+    if (!next) return null;
+    if (next === prev) {
+      const store = readStore();
+      store[sid] = prev;
+      writeStore(store);
+      return { next, saving: Promise.resolve<RemoteUpsertResult>({ ok: true, canonicalOk: true, draftOk: true }) };
+    }
+    const mine = { draft: next, at: now() };
+    recent.set(sid, mine);
+    const store = readStore();
+    store[sid] = next;
+    writeStore(store);
+    const saving = safeUpsert(sid, next).then((remote) => {
+      if (remote.ok && recent.get(sid) === mine) recent.delete(sid);
+      return remote;
+    });
+    return { next, saving };
+  });
+  edits.set(sid, turn.catch(() => null));
+  const made = await turn;
+  if (!made) return null;
+  const remote = await made.saving;
+  notifyDraftsChanged();
+  return { draft: { ...made.next, ...remote.closed } as QueueDraft, remote };
+}
+
 function isLockedSlot(d: QueueDraft) {
   try {
     if ((d as any).queueLocked === false) return false;
@@ -348,9 +408,8 @@ export async function placeInQueue(params: {
 }) {
   const sid = String(params.id);
   if (params.draft.status !== "sold") await setStatusFromQuotes({ id: sid, status: "sold", draftSnapshot: params.draft });
-  const store = readStore();
-  const next: QueueDraft = {
-    ...ensureStoreEntry(store, sid, params.draft),
+  const res = await editPlace(sid, params.draft, (prev) => ({
+    ...prev,
     id: sid,
     status: "sold",
     calendarHidden: false,
@@ -363,59 +422,32 @@ export async function placeInQueue(params: {
     startDate: undefined,
     installDate: undefined,
     updatedAt: now()
-  };
-  store[sid] = next;
-  writeStore(store);
-  const remote = await safeUpsert(sid, next);
-  notifyDraftsChanged();
-  return { draft: { ...next, ...remote.closed }, remote };
+  }));
+  return { draft: res!.draft, remote: res!.remote };
 }
 
 export async function adjustLaborDays(params: { id: string; delta: number; fallback?: QueueDraft }) {
-  const sid = String(params.id);
-  const store = readStore();
-  const prev = ensureStoreEntry(store, sid, params.fallback);
-
-  const cur = Number((prev as any).laborDays);
-  const base = Number.isFinite(cur) && cur > 0 ? Math.round(cur) : 1;
-  const nextDays = Math.max(1, base + Math.sign(params.delta || 0));
-
-  const existingOriginal = Number((prev as any).originalLaborDays);
-  const originalLaborDays = Number.isFinite(existingOriginal) && existingOriginal > 0 ? existingOriginal : base;
-
-  const next: QueueDraft = { ...prev, id: sid, laborDays: nextDays, originalLaborDays, updatedAt: now() };
-  store[sid] = next;
-  writeStore(store);
-  const remote = await safeUpsert(sid, next);
-  notifyDraftsChanged();
-  return { ok: true as const, draft: { ...next, ...remote.closed }, remoteOk: remote.ok, remote };
+  const res = await editPlace(params.id, params.fallback, (prev) => {
+    const cur = Number(prev.laborDays);
+    const base = Number.isFinite(cur) && cur > 0 ? Math.round(cur) : 1;
+    const original = Number(prev.originalLaborDays);
+    return { ...prev, id: String(params.id), laborDays: Math.max(1, base + Math.sign(params.delta || 0)), originalLaborDays: Number.isFinite(original) && original > 0 ? original : base, updatedAt: now() };
+  });
+  return { ok: true as const, draft: res!.draft, remoteOk: res!.remote.ok, remote: res!.remote };
 }
 
 export async function resetLaborDays(params: { id: string; fallback?: QueueDraft }) {
-  const sid = String(params.id);
-  const store = readStore();
-  const prev = ensureStoreEntry(store, sid, params.fallback);
-  const orig = Number((prev as any).originalLaborDays);
-  if (!Number.isFinite(orig) || orig <= 0) return { ok: false as const };
-
-  const next: QueueDraft = { ...prev, id: sid, laborDays: Math.max(1, Math.round(orig)), updatedAt: now() };
-  store[sid] = next;
-  writeStore(store);
-  const remote = await safeUpsert(sid, next);
-  notifyDraftsChanged();
-  return { ok: true as const, draft: { ...next, ...remote.closed }, remoteOk: remote.ok, remote };
+  const res = await editPlace(params.id, params.fallback, (prev) => {
+    const orig = Number(prev.originalLaborDays);
+    return Number.isFinite(orig) && orig > 0 ? { ...prev, id: String(params.id), laborDays: Math.max(1, Math.round(orig)), updatedAt: now() } : null;
+  });
+  if (!res) return { ok: false as const };
+  return { ok: true as const, draft: res.draft, remoteOk: res.remote.ok, remote: res.remote };
 }
 
 export async function setHoldDate(params: { id: string; iso?: string; fallback?: QueueDraft }) {
-  const sid = String(params.id);
-  const store = readStore();
-  const prev = ensureStoreEntry(store, sid, params.fallback);
-  const next: QueueDraft = { ...prev, id: sid, holdDate: params.iso, updatedAt: now() };
-  store[sid] = next;
-  writeStore(store);
-  const remote = await safeUpsert(sid, next);
-  notifyDraftsChanged();
-  return { ok: true as const, draft: { ...next, ...remote.closed }, remoteOk: remote.ok, remote };
+  const res = await editPlace(params.id, params.fallback, (prev) => ({ ...prev, id: String(params.id), holdDate: params.iso, updatedAt: now() }));
+  return { ok: true as const, draft: res!.draft, remoteOk: res!.remote.ok, remote: res!.remote };
 }
 
 export async function setQueueLocked(params: {
@@ -426,16 +458,15 @@ export async function setQueueLocked(params: {
   byHand?: boolean;
   fallback?: QueueDraft;
 }) {
-  const sid = String(params.id);
-  const store = readStore();
-  const prev = ensureStoreEntry(store, sid, params.fallback);
-
   const lock = Boolean(params.locked);
   const startIso = String(params.startIso || "").slice(0, 10);
 
-  const next: QueueDraft = {
+  // The calendar tidies up from what this device had. If the job has been held, moved or
+  // started since, that would undo it, so it only catches up.
+  const place = (d?: QueueDraft) => [isQueueLocked(d), Number(d?.queueLockedAt) || 0, String(d?.holdDate || "").slice(0, 10)].join();
+  const res = await editPlace(params.id, params.fallback, (prev, isSure) => !params.byHand && !isSure ? null : !params.byHand && place(prev) !== place(params.fallback) ? prev : ({
     ...prev,
-    id: sid,
+    id: String(params.id),
     queueLocked: lock,
     // Locking a sold job anchors it via queueLockedAt; we do not persist calendar start dates.
     queueLockedAt: lock
@@ -446,32 +477,17 @@ export async function setQueueLocked(params: {
     startDate: undefined,
     installDate: undefined,
     updatedAt: now()
-  };
-
-  store[sid] = next;
-  writeStore(store);
-  const remote = await safeUpsert(sid, next);
-  notifyDraftsChanged();
-  return { ok: true as const, draft: { ...next, ...remote.closed }, remoteOk: remote.ok, remote };
+  }));
+  if (!res) return { ok: false as const };
+  return { ok: true as const, draft: res.draft, remoteOk: res.remote.ok, remote: res.remote };
 }
 
 export async function toggleWeekendAllowed(params: { id: string; which: "sat" | "sun"; fallback?: QueueDraft }) {
-  const sid = String(params.id);
-  const store = readStore();
-  const prev = ensureStoreEntry(store, sid, params.fallback);
-  const curSat = Boolean((prev as any).allowSaturday);
-  const curSun = Boolean((prev as any).allowSunday);
-  const nextFlags =
-    params.which === "sat"
-      ? { allowSaturday: !curSat, allowSunday: curSun }
-      : { allowSaturday: curSat, allowSunday: !curSun };
-
-  const next: QueueDraft = { ...prev, id: sid, ...nextFlags, updatedAt: now() };
-  store[sid] = next;
-  writeStore(store);
-  const remote = await safeUpsert(sid, next);
-  notifyDraftsChanged();
-  return { ok: true as const, draft: { ...next, ...remote.closed }, remoteOk: remote.ok, remote };
+  const res = await editPlace(params.id, params.fallback, (prev) => {
+    const [sat, sun] = [Boolean(prev.allowSaturday), Boolean(prev.allowSunday)];
+    return { ...prev, id: String(params.id), allowSaturday: params.which === "sat" ? !sat : sat, allowSunday: params.which === "sun" ? !sun : sun, updatedAt: now() };
+  });
+  return { ok: true as const, draft: res!.draft, remoteOk: res!.remote.ok, remote: res!.remote };
 }
 
 function isHold(d: QueueDraft) {
@@ -495,8 +511,11 @@ function normalizeSoldRanksFromSnapshot(store: Record<string, QueueDraft>, soldS
     .forEach((d, idx) => {
       const id = String((d as any).id || "");
       if (!id) return;
-      ensureStoreEntry(store, id, d as any);
-      store[id] = { ...(store as any)[id], queueRank: idx + 1, updatedAt: now() };
+      const next: QueueDraft = { ...ensureStoreEntry(store, id, d as any) };
+      // Moving one job saves every job, so each goes by what's on screen, not an older copy here.
+      for (const f of PLACE_FIELDS) if ((d as any)[f] != null) (next as any)[f] = (d as any)[f];
+      if (!(d as any).holdDate) delete next.holdDate;
+      store[id] = { ...next, queueRank: idx + 1, updatedAt: now() };
     });
 }
 

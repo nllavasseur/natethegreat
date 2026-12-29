@@ -280,6 +280,10 @@ export async function upsertDraft(params: { id: string; data: any; workspaceId?:
               if (params.retry || (params.fromEstimate && isPastEstimate && !["sold", "complete", "void"].includes(merged.status))) {
                 for (const f of SCHEDULE_FIELDS) merged[f] = (remoteDraft as any)[f];
                 if (isPastEstimate) merged.status = (remoteDraft as any).status;
+              } else if (params.fromEstimate && (remoteDraft as any).status === "sold" && merged.status === "sold") {
+                // This device may not know it was moved, held or started since. Only the
+                // number of days can be changed on the estimate.
+                for (const f of SCHEDULE_FIELDS) if (f !== "laborDays" && f !== "originalLaborDays") merged[f] = (remoteDraft as any)[f];
               }
               // Even a full save only knows about the photos that device had.
               if (hasPreInstall(remoteDraft)) Object.assign(merged, combinePreInstall(incomingClean, remoteDraft));
