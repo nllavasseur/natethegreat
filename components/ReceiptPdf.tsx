@@ -4,7 +4,7 @@ import React from "react";
 import { PrimaryButton } from "@/components/ui";
 import { saveFile } from "@/lib/fileBundle";
 import { invoiceLink, paymentError, type Balance } from "@/lib/payments";
-import { receiptPdf } from "@/lib/receiptPdf";
+import { receiptPdf } from "@/lib/billPdf";
 
 // Made ahead of the tap: a phone only opens its share menu right after one. It can't
 // fill in who it's to when there's a file, so their number and email are here to copy.

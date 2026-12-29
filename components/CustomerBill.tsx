@@ -2,15 +2,14 @@
 
 import { useParams } from "next/navigation";
 import React from "react";
-import { dayOn, feetOf, fenceFacts, INCLUDED, leftAfter, longDay, THANKS, type Bill } from "@/lib/bill";
+import { billParts, dayOn, fenceFacts, INCLUDED, leftAfter, longDay, THANKS, whenDue, ZELLE, type Bill } from "@/lib/bill";
+import { billPdf } from "@/lib/billPdf";
+import { saveFile } from "@/lib/fileBundle";
 import { money } from "@/lib/money";
 import { dueNow, owedOn, PAYMENT_KINDS } from "@/lib/payments";
 import { NATHAN } from "@/lib/salesperson";
 import { readSavedMe } from "@/lib/staff";
 import { supabase } from "@/lib/supabaseClient";
-
-// The business account's Zelle tag.
-const ZELLE = "vasseurfencing";
 
 // The contract's colors.
 const GREEN = "bg-[#244B2A]";
@@ -35,6 +34,33 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
   const [pay, setPay] = React.useState<{ show: boolean; note: string }>({ show: false, note: "" });
   const [paying, setPaying] = React.useState("");
   const [justPaid, setJustPaid] = React.useState(false);
+  const [pdf, setPdf] = React.useState<File | "making" | null>(null);
+  const [saveError, setSaveError] = React.useState("");
+  // Printing does nothing in an app on an iPhone's home screen, so a phone gets the PDF
+  // and its own menu, which prints too. Made ahead: that menu only opens right after a tap.
+  React.useEffect(() => {
+    if (!bill || bill === "failed" || !navigator.maxTouchPoints) return;
+    let stopped = false;
+    void Promise.resolve()
+      .then(() => {
+        setPdf("making");
+        return billPdf(bill, kind);
+      })
+      .then((f) => !stopped && setPdf(f))
+      .catch(() => !stopped && setPdf(null));
+    return () => {
+      stopped = true;
+    };
+  }, [bill, kind]);
+  const save = async () => {
+    setSaveError("");
+    if (!pdf || pdf === "making" || !navigator.canShare?.({ files: [pdf] })) return window.print();
+    try {
+      await saveFile(pdf);
+    } catch (e: any) {
+      if (e?.name !== "AbortError") setSaveError("That didn't open. Try again.");
+    }
+  };
   React.useEffect(() => {
     if (kind === "receipt") return;
     let stopped = false;
@@ -96,13 +122,11 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
   const isDone = bill.status === "complete";
   const coming = Number(bill.coming) || 0;
   const price = Number(bill.price);
-  const { fence, parts } = bill;
-  // Each part only if they add up to the price they were given.
-  const isSplit = Boolean(parts) && Math.abs(Number(parts!.materials) + Number(parts!.labor) + Number(parts!.removal) - price) < 0.015;
-  const removalAbout = `Old fence and concrete removed and hauled away${fence?.torn_out ? `, ${feetOf(fence.torn_out)}` : ""}`;
+  const parts = billParts(bill);
   // The invoice has the extra work beside the price.
-  const facts = fenceFacts(bill, isReceipt || !isSplit);
+  const facts = fenceFacts(bill, isReceipt || !parts);
   const left = leftAfter(bill);
+  const when = whenDue(bill, isReceipt, owed, due);
   return (
     <main className="min-h-dvh bg-white text-[#111] print:min-h-0" style={{ WebkitPrintColorAdjust: "exact", printColorAdjust: "exact" }}>
       <style>{"@page{margin:.4in}@media print{html,body{background:#fff!important}.vf-bill{zoom:.66}}"}</style>
@@ -134,13 +158,7 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
         {isReceipt ? null : (
           <>
             <Bar left="Work" right="Price" />
-            {isSplit ? (
-              <>
-                {parts!.materials ? <Row title="Materials & Expenses" about="Fence materials, tax and job expenses" value={money(Number(parts!.materials))} /> : null}
-                {parts!.labor ? <Row title="Installation" about={["Labor", ...(bill.extras ?? [])].join(", ")} value={money(Number(parts!.labor))} isAlt /> : null}
-                {parts!.removal ? <Row title="Fence Removal" about={removalAbout} value={money(Number(parts!.removal))} /> : null}
-              </>
-            ) : <Row title="Fence installation" about={bill.address} value={money(price)} />}
+            {(parts ?? [{ name: "Fence installation", about: bill.address, amount: price }]).map((p, i) => <Row key={p.name} title={p.name} about={p.about} value={money(p.amount)} isAlt={i % 2 === 1} />)}
             <Total label="Total Price" value={money(price)} />
           </>
         )}
@@ -158,9 +176,9 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
             <div className={`mt-1 text-[28px] font-black leading-tight ${RED}`}>Paid in Full</div>
           ) : (
             <>
-              <div className={`mt-1 text-[17px] font-black ${RED}`}>{isReceipt ? "Balance Left" : isDone ? "Balance Due" : due ? "Deposit Due" : "Nothing Due Yet"}</div>
-              {isReceipt || due ? <div className="text-[26px] font-black leading-tight tabular-nums">{money(isReceipt ? owed : due)}</div> : null}
-              {!isDone && (isReceipt || owed > due) ? <div className="mt-1 text-[14px]">{isReceipt ? (due ? `${money(due)} of that is the deposit. The rest is due` : "Due") : `${due ? "The other " : ""}${money(owed - due)} is due`} when your fence is finished.</div> : null}
+              <div className={`mt-1 text-[17px] font-black ${RED}`}>{when.label}</div>
+              {when.amount ? <div className="text-[26px] font-black leading-tight tabular-nums">{money(when.amount)}</div> : null}
+              {when.note ? <div className="mt-1 text-[14px]">{when.note}</div> : null}
             </>
           )}
         </section>
@@ -196,7 +214,8 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
         <div className="mt-5 break-inside-avoid border-t border-black pt-2 text-[13px] leading-snug"><b>Included:</b> {INCLUDED}{isReceipt || !owed ? "" : isDone ? " The balance is due now that your fence is finished." : " The deposit is due before materials are ordered, and the rest when your fence is finished."}</div>
         <div className={`mt-4 break-inside-avoid px-3 py-2 text-center text-[14px] font-bold text-white ${BROWN}`}>{THANKS}<div className="font-normal">Questions? Call or text {NATHAN.phone}.</div></div>
         <div className="mt-5 grid gap-2 print:hidden">
-          <button type="button" onClick={() => window.print()} className="mx-auto min-h-12 w-full max-w-[420px] rounded-full border-2 border-[#244B2A] bg-white font-bold text-[#244B2A] shadow">Print or save as PDF</button>
+          <button type="button" disabled={pdf === "making"} onClick={() => void save()} className="mx-auto min-h-12 w-full max-w-[420px] rounded-full border-2 border-[#244B2A] bg-white font-bold text-[#244B2A] shadow">{pdf === "making" ? "Making the PDF…" : "Print or save as PDF"}</button>
+          {saveError ? <div role="alert" className={`text-center text-[14px] font-bold ${RED}`}>{saveError}</div> : null}
           {canGoBack ? <button type="button" onClick={() => window.history.back()} className="mx-auto min-h-12 w-full max-w-[420px] rounded-full border-2 border-neutral-400 bg-white font-bold text-black shadow">Back</button> : null}
         </div>
       </div>

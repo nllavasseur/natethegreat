@@ -1,7 +1,7 @@
-import { dayOn, fenceFacts, INCLUDED, leftAfter, THANKS, type Bill } from "@/lib/bill";
+import { billParts, dayOn, fenceFacts, INCLUDED, leftAfter, longDay, THANKS, whenDue, ZELLE, type Bill } from "@/lib/bill";
 import { jpegDataUrlToLetterPdfBytes } from "@/lib/contractDoc";
 import { money } from "@/lib/money";
-import { dueNow, owedOn, PAYMENT_KINDS } from "@/lib/payments";
+import { dueNow, owedOn, PAYMENT_KINDS, type BillKind } from "@/lib/payments";
 import { NATHAN } from "@/lib/salesperson";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -20,11 +20,17 @@ async function logo() {
   return img;
 }
 
-// The receipt page as one sheet, the way the contract's PDF is made.
-function draw(bill: Bill, mark: HTMLImageElement | null) {
+// The page as one sheet, the way the contract's PDF is made.
+function draw(bill: Bill, kind: BillKind, mark: HTMLImageElement | null) {
+  const isReceipt = kind === "receipt";
+  const title = isReceipt ? "Receipt" : "Invoice";
+  const paid = bill.payments.reduce((n, p) => n + Number(p.amount), 0);
+  const owed = owedOn({ ...bill, paid });
+  const due = dueNow({ ...bill, paid });
+  const parts = billParts(bill);
   const sheet = document.createElement("canvas");
   // Room for a long list of payments, shrunk to one page after.
-  const tall = 1400 + bill.payments.length * 60;
+  const tall = 2000 + bill.payments.length * 60;
   sheet.width = W * DPR;
   sheet.height = tall * DPR;
   const c = sheet.getContext("2d")!;
@@ -85,15 +91,16 @@ function draw(bill: Bill, mark: HTMLImageElement | null) {
   });
   y += 128;
   font(34, 900);
-  text("Receipt", W / 2, y, "center");
+  text(title, W / 2, y, "center");
   y += 42;
   c.fillStyle = "rgba(0,0,0,.6)";
   c.fillRect(PAD, y, INNER, 2);
   y += 10;
   const last = bill.payments.at(-1);
-  pair("Receipt number:", String(bill.number));
-  if (last) pair("Last payment:", dayOn(last.paid_on));
-  pair("Received from:", bill.name);
+  pair(`${title} number:`, String(bill.number));
+  if (!isReceipt) pair("Balance as of:", longDay(new Date()));
+  else if (last) pair("Last payment:", dayOn(last.paid_on));
+  pair(isReceipt ? "Received from:" : "Invoice for:", bill.name);
   font(14);
   text(bill.address, W / 2, y, "center");
   y += 28;
@@ -103,7 +110,7 @@ function draw(bill: Bill, mark: HTMLImageElement | null) {
   text((bill.style || "Fence installation").replace(/\b[a-z]/g, (x) => x.toUpperCase()), W / 2, y + 7, "center", "#fff");
   y += 40;
 
-  const facts = fenceFacts(bill, true);
+  const facts = fenceFacts(bill, isReceipt || !parts);
   if (facts.length) bar(GREEN, "Your Fence");
   facts.forEach(([label, value], i) => {
     font(14);
@@ -117,40 +124,69 @@ function draw(bill: Bill, mark: HTMLImageElement | null) {
   });
   y += 14;
 
-  bar(GREEN, "Payments Received", "Amount");
-  const left = leftAfter(bill);
-  bill.payments.forEach((p, i) => {
-    box(50, i % 2 === 1);
-    font(15, 700);
-    text(PAYMENT_KINDS[p.kind], PAD + 12, y + 8);
-    text(money(Number(p.amount)), W - PAD - 12, y + 8, "right");
+  const item = (name: string, about: string, value: string, i: number) => {
     font(13);
-    text([[dayOn(p.paid_on), p.method].filter(Boolean).join(", "), left[i] ? `${money(left[i])} left after this` : "Paid in full with this one"].join(". "), PAD + 12, y + 28);
-    y += 50;
-  });
-  y += 8;
-  const paid = bill.payments.reduce((n, p) => n + Number(p.amount), 0);
-  bar(BROWN, "Total Paid", money(paid), W - PAD - 300, 300);
+    const lines = wrap(about, INNER - 190);
+    const high = 32 + lines.length * 18;
+    box(high, i % 2 === 1);
+    lines.forEach((l, n) => text(l, PAD + 12, y + 28 + n * 18));
+    font(15, 700);
+    text(name, PAD + 12, y + 8);
+    text(value, W - PAD - 12, y + 8, "right");
+    y += high;
+  };
+  const total = (label: string, value: number) => {
+    y += 8;
+    bar(BROWN, label, money(value), W - PAD - 300, 300);
+  };
+  if (!isReceipt) {
+    bar(GREEN, "Work", "Price");
+    (parts ?? [{ name: "Fence installation", about: bill.address, amount: Number(bill.price) }]).forEach((p, i) => item(p.name, p.about, money(p.amount), i));
+    total("Total Price", Number(bill.price));
+    y += 14;
+  }
+  if (bill.payments.length) {
+    bar(GREEN, "Payments Received", "Amount");
+    const left = leftAfter(bill);
+    bill.payments.forEach((p, i) => item(PAYMENT_KINDS[p.kind], [[dayOn(p.paid_on), p.method].filter(Boolean).join(", "), left[i] ? `${money(left[i])} left after this` : "Paid in full with this one"].join(". "), money(Number(p.amount)), i));
+    total("Total Paid", paid);
+  }
   y += 20;
 
-  const owed = owedOn({ ...bill, paid });
-  const due = dueNow({ ...bill, paid });
-  pair("Total price:", money(Number(bill.price)), 15);
+  if (isReceipt) pair("Total price:", money(Number(bill.price)), 15);
   if (!owed) {
     font(32, 900);
     text("Paid in Full", W / 2, y + 2, "center", RED);
     y += 48;
   } else {
+    const w = whenDue(bill, isReceipt, owed, due);
     font(18, 900);
-    text("Balance Left", W / 2, y + 2, "center", RED);
-    font(28, 900);
-    text(money(owed), W / 2, y + 26, "center");
-    y += 64;
-    if (bill.status !== "complete") {
-      font(14);
-      text(due ? `${money(due)} of that is the deposit. The rest is due when your fence is finished.` : "Due when your fence is finished.", W / 2, y, "center");
-      y += 26;
+    text(w.label, W / 2, y + 2, "center", RED);
+    y += 26;
+    if (w.amount) {
+      font(28, 900);
+      text(money(w.amount), W / 2, y, "center");
+      y += 38;
     }
+    if (w.note) {
+      font(14);
+      text(w.note, W / 2, y, "center");
+      y += 24;
+    }
+  }
+  const coming = Number(bill.coming) || 0;
+  if (!isReceipt && coming) {
+    font(15, 800);
+    text(`${money(coming)} is on its way from your bank. Nothing else to do.`, W / 2, y + 6, "center");
+    y += 32;
+  } else if (!isReceipt && due) {
+    y += 8;
+    bar(GREEN, "How to Pay");
+    box(66, false);
+    font(14);
+    text(`Zelle: send ${money(due)} to our tag, ${ZELLE}. Put "Invoice ${bill.number}" in the memo.`, PAD + 12, y + 12);
+    text("Check: make it payable to Vasseur Fencing.", PAD + 12, y + 36);
+    y += 72;
   }
   y += 6;
   c.fillStyle = "#000";
@@ -185,12 +221,15 @@ function draw(bill: Bill, mark: HTMLImageElement | null) {
   return { jpeg, size };
 }
 
+export async function billPdf(bill: Bill, kind: BillKind): Promise<File> {
+  const { jpeg, size } = draw(bill, kind, await logo().catch(() => null));
+  const title = `Vasseur Fencing ${kind} ${bill.number}, ${bill.name}`.replace(/[\\/:*?"<>|]+/g, "-").trim();
+  return new File([jpegDataUrlToLetterPdfBytes(jpeg, size[0], size[1], title).slice().buffer as ArrayBuffer], `${title}.pdf`, { type: "application/pdf" });
+}
+
 // link: the job's own invoice link, so it has the same numbers as the receipt page.
 export async function receiptPdf(link: string): Promise<File> {
-  const [{ data, error }, mark] = await Promise.all([supabase.rpc("vf_open_invoice", { p_token: link.split("/").pop() }), logo().catch(() => null)]);
+  const { data, error } = await supabase.rpc("vf_open_invoice", { p_token: link.split("/").pop() });
   if (error || !data) throw error ?? new Error("no_receipt");
-  const bill = data as Bill;
-  const { jpeg, size } = draw(bill, mark);
-  const title = `Vasseur Fencing receipt ${bill.number}, ${bill.name}`.replace(/[\\/:*?"<>|]+/g, "-").trim();
-  return new File([jpegDataUrlToLetterPdfBytes(jpeg, size[0], size[1], title).slice().buffer as ArrayBuffer], `${title}.pdf`, { type: "application/pdf" });
+  return billPdf(data as Bill, "receipt");
 }

@@ -1,3 +1,4 @@
+import { money } from "@/lib/money";
 import type { PaymentKind } from "@/lib/payments";
 
 // What an invoice or receipt says, from vf_open_invoice.
@@ -24,3 +25,23 @@ export function fenceFacts(bill: Bill, withExtras: boolean): Array<[string, stri
 export const leftAfter = (bill: Bill) => bill.payments.map((_, i) => Math.max(0, Number(bill.price) - bill.payments.slice(0, i + 1).reduce((n, p) => n + Number(p.amount), 0)));
 export const INCLUDED = "all labor, materials, taxes, the 811 dig ticket and a 12 month workmanship warranty, as in your contract.";
 export const THANKS = "Thank you for trusting us with your fence!";
+// The business account's Zelle tag.
+export const ZELLE = "vasseurfencing";
+
+// The price the way the contract splits it, or null if the parts don't add up to it.
+export function billParts(bill: Bill): Array<{ name: string; about: string; amount: number }> | null {
+  const { parts, fence } = bill;
+  if (!parts || Math.abs(Number(parts.materials) + Number(parts.labor) + Number(parts.removal) - Number(bill.price)) >= 0.015) return null;
+  return [
+    { name: "Materials & Expenses", about: "Fence materials, tax and job expenses", amount: Number(parts.materials) },
+    { name: "Installation", about: ["Labor", ...(bill.extras ?? [])].join(", "), amount: Number(parts.labor) },
+    { name: "Fence Removal", about: `Old fence and concrete removed and hauled away${fence?.torn_out ? `, ${feetOf(fence.torn_out)}` : ""}`, amount: Number(parts.removal) }
+  ].filter((p) => p.amount);
+}
+// What's left, or due, when it isn't paid in full.
+export function whenDue(bill: Bill, isReceipt: boolean, owed: number, due: number): { label: string; amount: number; note: string } {
+  const isDone = bill.status === "complete";
+  const label = isReceipt ? "Balance Left" : isDone ? "Balance Due" : due ? "Deposit Due" : "Nothing Due Yet";
+  const start = isReceipt ? (due ? `${money(due)} of that is the deposit. The rest is due` : "Due") : `${due ? "The other " : ""}${money(owed - due)} is due`;
+  return { label, amount: isReceipt ? owed : due, note: !isDone && (isReceipt || owed > due) ? `${start} when your fence is finished.` : "" };
+}
