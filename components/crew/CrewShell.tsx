@@ -250,7 +250,7 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
           <NotePopup
             key={unread[0].id}
             note={unread[0]}
-            title={unread[0].day ? "Today's note" : "Note from the office"}
+            title={unread[0].is_task ? (unread[0].day ? "Today's tasks" : "Tasks from the office") : unread[0].day ? "Today's note" : "Note from the office"}
             left={unread.length - 1}
             onRead={() => {
               markRead(unread[0].id);

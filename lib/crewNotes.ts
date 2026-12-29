@@ -22,6 +22,9 @@ export type CrewNote = {
   high?: boolean;
   edited_at?: string | null;
   edited_by_name?: string | null;
+  // Every line is something to check off.
+  is_task?: boolean;
+  checks?: Record<string, { by: string; at: string }>;
   posted_by: string;
   posted_by_name: string;
   job_id: string | null;
@@ -40,7 +43,7 @@ export const NOTE_MAX = 1000;
 const NOTE_COLUMNS_BEFORE_PHOTOS = "id,audience,to_user,to_name,day,body,posted_by,posted_by_name,job_id,job_name,done_by_name,done_at,created_at";
 const NOTE_COLUMNS = `${NOTE_COLUMNS_BEFORE_PHOTOS},photos,high`;
 // Newest first. One the database doesn't have yet falls back to the next.
-const COLUMN_SETS = [`${NOTE_COLUMNS},edited_at,edited_by_name`, NOTE_COLUMNS, NOTE_COLUMNS_BEFORE_PHOTOS];
+const COLUMN_SETS = [`${NOTE_COLUMNS},edited_at,edited_by_name,is_task,checks`, `${NOTE_COLUMNS},edited_at,edited_by_name`, NOTE_COLUMNS, NOTE_COLUMNS_BEFORE_PHOTOS];
 let columnsAt = 0;
 
 // Notes keep working before the updates in scripts/supabase_crew_notes.sql.
@@ -54,6 +57,7 @@ async function selectNotes<T extends { error: { code?: string } | null }>(run: (
 
 export async function fetchCrewNotes(): Promise<{ notes: CrewNote[]; reads: NoteRead[] } | null> {
   if (!supabaseConfigured) return null;
+  await sendChecks();
   try {
     const [notes, reads] = await Promise.all([
       selectNotes((columns) => supabase.from("vf_crew_notes").select(columns).order("created_at", { ascending: false }).limit(300)),
@@ -103,10 +107,10 @@ export async function fetchPeople(): Promise<Person[] | null> {
   }
 }
 
-export type NewNote = { audience: Audience; toUser?: string | null; body: string; day?: string | null; jobId?: string | null; photos?: string[]; high?: boolean };
+export type NewNote = { audience: Audience; toUser?: string | null; body: string; day?: string | null; jobId?: string | null; photos?: string[]; high?: boolean; isTask?: boolean };
 
-export async function postCrewNote({ audience, toUser = null, body, day = null, jobId = null, photos = [], high = false }: NewNote) {
-  const { data, error } = await supabase.from("vf_crew_notes").insert({ audience, to_user: toUser, body: body.trim(), day, job_id: jobId, ...(photos.length ? { photos } : {}), ...(high ? { high } : {}) }).select("id").single();
+export async function postCrewNote({ audience, toUser = null, body, day = null, jobId = null, photos = [], high = false, isTask = false }: NewNote) {
+  const { data, error } = await supabase.from("vf_crew_notes").insert({ audience, to_user: toUser, body: body.trim(), day, job_id: jobId, ...(photos.length ? { photos } : {}), ...(high ? { high } : {}), ...(isTask ? { is_task: true } : {}) }).select("id").single();
   if (error) throw error;
   return String(data.id);
 }
@@ -190,6 +194,50 @@ export async function sendReads() {
   }
 }
 
+export const taskLines = (n: CrewNote) => [...new Set(n.body.split("\n").map((l) => l.trim()).filter(Boolean))];
+
+// Tasks checked off with no signal wait here, with the time they were tapped.
+const CHECKS_KEY = "vf_task_checks_pending_v1";
+type Check = { note: string; line: string; done: boolean; at: string };
+function pendingChecks(): Check[] {
+  try {
+    const list = JSON.parse(window.localStorage.getItem(CHECKS_KEY) || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function saveChecks(list: Check[]) {
+  try {
+    window.localStorage.setItem(CHECKS_KEY, JSON.stringify(list));
+  } catch {
+    // ignore
+  }
+}
+export const checkTask = (note: string, line: string, done: boolean) =>
+  saveChecks([...pendingChecks().filter((c) => c.note !== note || c.line !== line), { note, line, done, at: new Date().toISOString() }]);
+// One at a time, so two taps on the same box can't land out of order. False if any are
+// still waiting, or one was refused.
+let sending: Promise<boolean> = Promise.resolve(true);
+export function sendChecks(): Promise<boolean> {
+  sending = sending.then(async () => {
+    let isOk = true;
+    for (const c of pendingChecks()) {
+      try {
+        const { error } = await supabase.rpc("vf_check_task", { p_note: c.note, p_line: c.line, p_done: c.done, p_at: c.at });
+        // With a code, the database said no, like when it's been deleted. Without one, there's no signal.
+        if (error && !error.code) return false;
+        if (error) isOk = false;
+      } catch {
+        return false;
+      }
+      saveChecks(pendingChecks().filter((x) => x.note !== c.note || x.line !== c.line || x.at !== c.at));
+    }
+    return isOk;
+  });
+  return sending;
+}
+
 const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 // A day's note comes up that morning at 7, with its notification, not at midnight.
@@ -217,12 +265,17 @@ export function highNotes(notes: CrewNote[], reads: NoteRead[], people: Person[]
   return notes.filter((n) => {
     if (!n.high || n.done_at || !isNoteUp(n.day)) return false;
     const isMine = n.posted_by === me.id;
+    // Tasks stay until they're all checked off.
+    if (n.is_task) return true;
     if (n.audience === "office" || people.some((p) => p.id === n.to_user && p.role === "office")) return isMine || isFor(n, me);
     return isMine ? people.some((p) => p.id !== me.id && isFor(n, p) && !read.has(`${n.id} ${p.id}`)) : isFor(n, me) && !read.has(`${n.id} ${me.id}`);
   });
 }
 
-export const forgetPendingReads = () => savePending({});
+export const forgetPendingReads = () => {
+  savePending({});
+  saveChecks([]);
+};
 
 export const noteTime = (iso: string) =>
   new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });

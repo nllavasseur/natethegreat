@@ -244,9 +244,55 @@ end $$;
 revoke all on function public.vf_edit_note(uuid, text) from public, anon, authenticated;
 grant execute on function public.vf_edit_note(uuid, text) to authenticated;
 
+-- Tasks for the crew: a note where every line is something to check off.
+-- checks: {"the line": {"by", "at"}}. Rewording a line makes it a new task.
+alter table public.vf_crew_notes add column if not exists is_task boolean not null default false;
+alter table public.vf_crew_notes add column if not exists checks jsonb not null default '{}';
+grant insert (is_task) on public.vf_crew_notes to authenticated;
+
+-- Done once every line is.
+create or replace function public.vf_settle_task()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  lines text[] := array(select distinct trim(l) from regexp_split_to_table(new.body, E'\n') l where trim(l) <> '');
+begin
+  new.checks := coalesce((select jsonb_object_agg(c.key, c.value) from jsonb_each(new.checks) c where c.key = any (lines)), '{}');
+  if cardinality(lines) > 0 and new.checks ?& lines then
+    new.done_at := coalesce(old.done_at, now());
+    new.done_by_name := (select c.value ->> 'by' from jsonb_each(new.checks) c order by c.value ->> 'at' desc limit 1);
+  else
+    new.done_at := null;
+    new.done_by_name := null;
+  end if;
+  return new;
+end $$;
+drop trigger if exists vf_settle_task on public.vf_crew_notes;
+create trigger vf_settle_task before update of body, checks on public.vf_crew_notes
+  for each row when (new.is_task) execute function public.vf_settle_task();
+revoke all on function public.vf_settle_task() from public, anon, authenticated;
+
+-- By anyone it's for, or the office. p_at: when they tapped it, if there was no signal.
+create or replace function public.vf_check_task(p_note uuid, p_line text, p_done boolean, p_at timestamptz)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  me public.vf_staff;
+begin
+  select * into me from public.vf_staff s where s.user_id = auth.uid() and s.active;
+  update public.vf_crew_notes n set checks = case when p_done
+      then case when n.checks ? trim(p_line) then n.checks else n.checks || jsonb_build_object(trim(p_line), jsonb_build_object('by', me.name, 'at', greatest(n.created_at, least(coalesce(p_at, now()), now())))) end
+      else n.checks - trim(p_line) end
+  where n.id = p_note and n.is_task and n.workspace_id = me.workspace_id
+    and (me.role = 'office' or public.vf_note_is_for(n.audience, n.to_user, me.user_id, me.role) and public.vf_can_see_crew_note(n.workspace_id, n.audience, n.to_user, n.posted_by, n.day, n.created_at));
+  if not found then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+end $$;
+revoke all on function public.vf_check_task(uuid, text, boolean, timestamptz) from public, anon, authenticated;
+grant execute on function public.vf_check_task(uuid, text, boolean, timestamptz) to authenticated;
+
 drop function if exists public.vf_take_morning_notes(text);
 create function public.vf_take_morning_notes(p_token text)
-returns table (high boolean, note_id uuid, body text, posted_by_name text, job_name text, endpoint text, user_id uuid, role text, p256dh text, auth text)
+returns table (is_task boolean, high boolean, note_id uuid, body text, posted_by_name text, job_name text, endpoint text, user_id uuid, role text, p256dh text, auth text)
 language plpgsql security definer set search_path = '' as $$
 declare
   here timestamp := now() at time zone 'America/New_York';
@@ -265,7 +311,7 @@ begin
         and (n.created_at at time zone 'America/New_York') < n.day + time '07:00'
       returning n.*
     )
-    select d.high, d.id, d.body, d.posted_by_name, d.job_name, p.endpoint, p.user_id, s.role, p.p256dh, p.auth
+    select d.is_task, d.high, d.id, d.body, d.posted_by_name, d.job_name, p.endpoint, p.user_id, s.role, p.p256dh, p.auth
     from due d -- to everyone it's for, whoever wrote it and whether or not they've read it
     join public.vf_staff s on s.workspace_id = d.workspace_id and s.active
       and public.vf_note_is_for(d.audience, d.to_user, s.user_id, s.role)

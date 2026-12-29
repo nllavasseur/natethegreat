@@ -40,7 +40,7 @@ export default function CrewNotesPage() {
   const inTrash = (notes ?? []).filter((n) => trash.hidden.has(n.id) && trash.isInTrash(n.id)).sort((a, b) => trash.hidden.get(b.id)!.localeCompare(trash.hidden.get(a.id)!));
   // An office login previewing this has its own list on the Notes page.
   const away = (id: string, card: React.ReactElement) => (isCrew && trash.ready ? <SwipeAway key={id} onAway={() => void trash.hide(id).then(failed)}>{card}</SwipeAway> : card);
-  const general = (notes ?? []).filter((n) => isFor(n, { id: me.id, role: "crew" }) && !n.day && !(isCrew && trash.hidden.has(n.id)));
+  const general = (notes ?? []).filter((n) => isFor(n, { id: me.id, role: "crew" }) && !n.day && !n.is_task && !(isCrew && trash.hidden.has(n.id)));
   const sent = isCrew ? (notes ?? []).filter((n) => n.posted_by === me.id && !trash.hidden.has(n.id)) : [];
   return (
     <div className="space-y-3">

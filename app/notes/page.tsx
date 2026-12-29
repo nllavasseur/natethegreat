@@ -112,7 +112,7 @@ export default function NotesPage() {
   const found = (data?.notes ?? [])
     .filter((n) => (onlyHigh ? Boolean(n.high) : Boolean(n.day) === (page === "daily")) && !trash.hidden.has(n.id))
     .filter((n) => !person || n.posted_by === person.id || isFor(n, person))
-    .filter((n) => kind === "all" || (canFinish(n, people) && Boolean(n.done_at) === (kind === "done")))
+    .filter((n) => kind === "all" || ((n.is_task || canFinish(n, people)) && Boolean(n.done_at) === (kind === "done")))
     .filter((n) => searchRank(query, [n.body, n.job_name, n.posted_by_name, noteTo(n), longDay(dateOf(n)), monthName(dateOf(n).slice(0, 7))]) !== null)
     // Soonest first for what's coming up, newest first for looking back.
     .sort((a, b) => (listOf(a) === UPCOMING && listOf(b) === UPCOMING ? dateOf(a).localeCompare(dateOf(b)) : dateOf(b).localeCompare(dateOf(a))) || b.created_at.localeCompare(a.created_at));

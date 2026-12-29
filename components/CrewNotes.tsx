@@ -4,6 +4,7 @@ import Link from "next/link";
 import React from "react";
 import { createPortal } from "react-dom";
 import NotePhotos from "@/components/NotePhotos";
+import TaskLines from "@/components/TaskLines";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
 import { editNote, finishNote, isFor, NOTE_MAX, notesChanged, noteTime, noteTo, notifyCrew, postCrewNote, setNoteHigh, type Audience, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { MAX_NOTE_PHOTOS, removeNotePhotos, uploadNotePhotos } from "@/lib/notePhotos";
@@ -76,7 +77,7 @@ export function useNoteEdit(note: CrewNote, className = "") {
       setState(e?.code === "PGRST202" ? "Editing isn't set up in Supabase yet." : /note_gone/.test(String(e?.message)) ? "That note was deleted." : "That didn't save. Check your signal and try again.");
     }
   };
-  const words = text === null ? (
+  const words = text === null && note.is_task ? <TaskLines note={{ ...note, body }} /> : text === null ? (
     <div className={"whitespace-pre-wrap break-words text-[15px]" + className}>{body}</div>
   ) : (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-2" onClick={(e) => e.stopPropagation()}>
@@ -136,7 +137,7 @@ export function OfficeNote({ note, reads, people, onError, children }: React.Pro
           {note.job_id && note.job_name ? <>{" · "}<Link href={`/quotes/${encodeURIComponent(note.job_id)}`} className="font-extrabold text-white underline underline-offset-2">{note.job_name}</Link></> : null}
         </div>
         <Edited note={note} />
-        {done && note.done_by_name ? <div className="text-[12px] text-[rgb(120,225,170)]">Done by {note.done_by_name}</div> : null}
+        {done && note.done_by_name && !note.is_task ? <div className="text-[12px] text-[rgb(120,225,170)]">Done by {note.done_by_name}</div> : null}
         <div className="mt-1.5"><NoteReaders note={note} reads={reads} people={people} /></div>
         {edit.button}
       </div>
@@ -169,14 +170,20 @@ export function officeTargets(day: string | null, meId: string, people: Person[]
   ];
 }
 
-export function NoteForm({ title, targets, day = null, dayField, dayInfo, job, onClose, onPosted }: { title: string; targets: NoteTarget[]; day?: string | null; dayField?: React.ReactNode; dayInfo?: React.ReactNode; job?: { id: string; name: string }; onClose: () => void; onPosted: (message: string) => void }) {
+// The same, for tasks: only the people who can check them off.
+export const crewTargets = (day: string | null, meId: string, people: Person[]) => {
+  const crew = new Set(people.filter((p) => p.role === "crew").map((p) => p.id));
+  return officeTargets(day, meId, people).filter((t) => t.key === "crew" || crew.has(t.key)).reverse();
+};
+
+export function NoteForm({ title, targets, isTask = false, day = null, dayField, dayInfo, job, onClose, onPosted }: { title: string; targets: NoteTarget[]; isTask?: boolean; day?: string | null; dayField?: React.ReactNode; dayInfo?: React.ReactNode; job?: { id: string; name: string }; onClose: () => void; onPosted: (message: string) => void }) {
   const [body, setBody] = React.useState("");
   const [picked, setPicked] = React.useState(targets.length === 1 ? targets[0].key : "");
   const to = targets.find((t) => t.key === picked);
   const [photos, setPhotos] = React.useState<Array<{ file: File; src: string }>>([]);
   const [high, setHigh] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
-  const isEmpty = !body.trim() && !photos.length;
+  const isEmpty = !body.trim() && (isTask || !photos.length);
 
   const addPhotos = (files: FileList | null) => {
     const added = [...(files ?? [])].slice(0, MAX_NOTE_PHOTOS - photos.length).map((file) => ({ file, src: URL.createObjectURL(file) }));
@@ -192,10 +199,10 @@ export function NoteForm({ title, targets, day = null, dayField, dayInfo, job, o
     let id = "";
     try {
       paths = await uploadNotePhotos(photos.map((p) => p.file));
-      id = await postCrewNote({ audience: to.audience, toUser: to.toUser, body, day, jobId: job?.id, photos: paths, high });
+      id = await postCrewNote({ audience: to.audience, toUser: to.toUser, body, isTask, day, jobId: job?.id, photos: paths, high });
       notesChanged();
       const sent = await notifyCrew(id);
-      if (day && (day !== toKey(new Date()) || isBeforeSeven())) return onPosted(sent.ok ? "Note saved. They get a notification that morning." : "Note saved. It pops up when they open the app that day.");
+      if (day && (day !== toKey(new Date()) || isBeforeSeven())) return onPosted(sent.ok ? "Saved. They get a notification that morning." : "Saved. It pops up when they open the app that day.");
       onPosted(
         sent.ok
           ? sent.phones
@@ -215,7 +222,7 @@ export function NoteForm({ title, targets, day = null, dayField, dayInfo, job, o
   };
 
   return (
-    <Panel label={title} onClose={() => !busy && isEmpty && onClose()}>
+    <Panel label={title} onClose={() => !busy && isEmpty && !photos.length && onClose()}>
       <div className="text-lg font-black">{title}</div>
       {job ? <div className="break-words text-sm font-extrabold">About {job.name}</div> : null}
       {targets.length > 1 || dayField ? (
@@ -235,7 +242,8 @@ export function NoteForm({ title, targets, day = null, dayField, dayInfo, job, o
       ) : null}
       {dayInfo}
       <div className="mt-2 text-[13px] text-[var(--muted)]">{to?.help ?? "Pick who it's for."}</div>
-      <textarea autoFocus rows={5} maxLength={NOTE_MAX} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Note" placeholder="Write your note…" className="mt-3 w-full resize-none rounded-xl border px-3 py-2.5 text-[16px] outline-none" />
+      {isTask ? <div className="mt-2 text-[13px] font-extrabold">Put each task on its own line. Each one gets a box to check off.</div> : null}
+      <textarea autoFocus rows={5} maxLength={NOTE_MAX} value={body} onChange={(e) => setBody(e.target.value)} aria-label={isTask ? "Tasks" : "Note"} placeholder={isTask ? "Load the trailer\nPick up concrete\nFill the gas cans" : "Write your note…"} className="mt-3 w-full resize-none rounded-xl border px-3 py-2.5 text-[16px] outline-none" />
       <button type="button" aria-pressed={high} disabled={busy} onClick={() => setHigh((v) => !v)} className={"mt-2 flex min-h-11 items-center justify-center gap-2 rounded-xl border text-[15px] font-extrabold " + (high ? "border-[rgb(255,120,120)] bg-[rgb(150,32,30)]" : "border-[rgba(255,255,255,.25)] bg-[rgba(255,255,255,.06)]")}>
         <span aria-hidden="true" className={"grid h-6 w-6 place-items-center rounded-full border-2 text-sm font-black leading-none " + (high ? "border-white bg-white text-[rgb(170,30,30)]" : "border-[rgba(255,255,255,.6)]")}>!</span>
         High priority

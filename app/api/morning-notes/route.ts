@@ -6,7 +6,7 @@ import { dueTasks, taskMessage, type AlertInputs } from "@/lib/taskAlerts";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-type Due = Phone & { high: boolean; note_id: string; body: string; posted_by_name: string; job_name: string | null };
+type Due = Phone & { is_task?: boolean; high: boolean; note_id: string; body: string; posted_by_name: string; job_name: string | null };
 
 async function sendTaskAlerts(db: SupabaseClient) {
   try {
@@ -68,7 +68,7 @@ export async function GET() {
     const byNote = new Map<string, Due[]>();
     for (const row of data as Due[]) byNote.set(row.note_id, [...(byNote.get(row.note_id) ?? []), row]);
     const sent = await Promise.all(
-      [...byNote].map(([id, rows]) => pushNote({ id, daily: true, high: rows[0].high, body: rows[0].body, posted_by_name: rows[0].posted_by_name, job_name: rows[0].job_name }, rows, undefined, MORNING_TTL_SECONDS))
+      [...byNote].map(([id, rows]) => pushNote({ id, daily: true, isTask: rows[0].is_task, high: rows[0].high, body: rows[0].body, posted_by_name: rows[0].posted_by_name, job_name: rows[0].job_name }, rows, undefined, MORNING_TTL_SECONDS))
     );
     return NextResponse.json({ ok: true, sent: sent.reduce((n, who) => n + who.size, 0), tasks, reviews });
   } catch (e: any) {

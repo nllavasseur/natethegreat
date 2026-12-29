@@ -42,7 +42,9 @@ import { markDigsSeen } from "@/lib/dig";
 import { useWarranty, WarrantyBar, WarrantyPanel } from "@/components/WarrantyRequests";
 import { needsYou } from "@/lib/warrantyRequests";
 import WaitingDigs, { useDigAlerts, useNewDigs, WaitingBar } from "@/components/WaitingDigs";
-import { NoteForm, NoteMessage, canFinish, OfficeNote, officeTargets, Panel } from "@/components/CrewNotes";
+import { NoteForm, NoteMessage, canFinish, crewTargets, OfficeNote, officeTargets, Panel } from "@/components/CrewNotes";
+import CrewTasksPanel from "@/components/CrewTasksPanel";
+import TaskLines from "@/components/TaskLines";
 import NotePhotos from "@/components/NotePhotos";
 import CopyAddress from "@/components/CopyAddress";
 import AddJobFile from "@/components/AddJobFile";
@@ -63,7 +65,7 @@ import { leadScheduled } from "@/lib/leads";
 import { addVisit, changeVisit, fetchVisits, removeVisit, visitError, type NewVisit, type SiteVisit } from "@/lib/siteVisits";
 import { useJobTasks } from "@/lib/useJobTasks";
 import { useNoteTrash } from "@/lib/useNoteTrash";
-import { deleteCrewNote, fetchCrewNotes, fetchPeople, noteTo, NOTES_CHANGED, highNotes, notesChanged, unreadNotes, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
+import { deleteCrewNote, fetchCrewNotes, fetchPeople, noteTo, NOTES_CHANGED, highNotes, notesChanged, taskLines, unreadNotes, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { readSavedMe } from "@/lib/staff";
 import QuotePicker, { type PickedQuote, type PickerKind } from "@/components/QuotePicker";
 import SiteVisitForm from "@/components/SiteVisitForm";
@@ -2085,7 +2087,8 @@ export default function CalendarPage() {
   }, [loadVisits]);
   const visitsOn = (dayKey: string) => visits.filter((v) => toKey(new Date(v.at)) === dayKey);
   // day: null for a general note.
-  const [noteForm, setNoteForm] = React.useState<{ day: string | null } | null>(null);
+  const [noteForm, setNoteForm] = React.useState<{ day: string | null; isTask?: boolean } | null>(null);
+  const [crewTasksOpen, setCrewTasksOpen] = React.useState(false);
   const noteDayJobs = useDayJobs(Boolean(noteForm?.day));
   const [noteMessage, setNoteMessage] = React.useState("");
   const clearNoteMessage = React.useCallback(() => setNoteMessage(""), []);
@@ -2122,6 +2125,7 @@ export default function CalendarPage() {
   }, [loadCrewNotes]);
   const meId = readSavedMe()?.id ?? "";
   // Notes to you, or to the whole office, that no one has checked off.
+  const openCrewTasks = crewNotes.notes.filter((n) => n.is_task && !n.done_at).reduce((sum, n) => sum + taskLines(n).filter((l) => !n.checks?.[l]).length, 0);
   const toDo = crewNotes.notes.filter((n) => canFinish(n, people) && (n.audience === "office" || n.to_user === meId) && !n.done_at && (!n.day || n.day <= toKey(new Date())));
   const { hidden: hiddenNotes, load: loadHiddenNotes } = useNoteTrash();
   React.useEffect(() => {
@@ -3039,6 +3043,7 @@ export default function CalendarPage() {
             actions={[
               { label: "To do", note: "Tasks, notes and upcoming jobs", onSelect: () => setToDoOpen(true) },
               { label: "New note", note: "To one person, the crew or everyone", onSelect: () => setNoteForm({ day: null }) },
+              { label: "Crew tasks", note: openCrewTasks ? `${openCrewTasks} not done` : "For a day or any time", onSelect: () => setCrewTasksOpen(true) },
               { label: "All notes", note: "Look back and see who's read them", onSelect: () => router.push("/notes") },
               { label: "Dig tickets", note: digAlerts.waiting.length ? `${digAlerts.waiting.length} need a job picked` : "From your email", onSelect: () => setDigsOpen(true) },
               { label: "Contracts", note: unsigned ? `${unsigned} waiting to be signed` : "Sent, opened and signed", onSelect: () => setContractsOpen(true) },
@@ -3531,6 +3536,12 @@ export default function CalendarPage() {
       onSelect: () => setNoteForm({ day: toKey(day) })
     },
     {
+      label: "Crew tasks",
+      note: startOfDay(day).getTime() < today0.getTime() ? "Pick today or later" : "They check them off",
+      disabled: startOfDay(day).getTime() < today0.getTime(),
+      onSelect: () => setNoteForm({ day: toKey(day), isTask: true })
+    },
+    {
       label: "Add job",
       note: startOfDay(day).getTime() < today0.getTime() ? "Pick today or later" : "From your quotes",
       disabled: startOfDay(day).getTime() < today0.getTime(),
@@ -3589,7 +3600,7 @@ export default function CalendarPage() {
 
               {crewNotes.notes.filter((n) => n.day === toKey(day)).map((n) => (
                 <div key={n.id} className="mt-3 rounded-2xl border border-[rgba(255,214,10,.45)] bg-[rgba(255,214,10,.10)] px-3 py-2">
-                  <div className="mb-1 text-[12px] font-extrabold text-[rgb(255,214,10)]">Note for {noteTo(n)}</div>
+                  <div className="mb-1 text-[12px] font-extrabold text-[rgb(255,214,10)]">{n.is_task ? "Tasks" : "Note"} for {noteTo(n)}</div>
                   <OfficeNote note={n} reads={crewNotes.reads} people={people} onError={setNoteMessage}>
                     <DotsButton
                       label="Options for this note"
@@ -4185,13 +4196,15 @@ export default function CalendarPage() {
           onClose={() => setOrderJob(null)}
         />
       ) : null}
+      {crewTasksOpen ? <CrewTasksPanel notes={crewNotes.notes} reads={crewNotes.reads} people={people} onError={setNoteMessage} onAdd={(day) => setNoteForm({ day, isTask: true })} onClose={() => setCrewTasksOpen(false)} /> : null}
       {noteForm ? (
         <NoteForm
-          title={noteForm.day ? "New daily note" : "New note"}
+          title={noteForm.isTask ? (noteForm.day ? "Crew tasks for a day" : "Crew tasks, any time") : noteForm.day ? "New daily note" : "New note"}
+          isTask={noteForm.isTask}
           day={noteForm.day}
-          dayField={noteForm.day ? <DayField day={noteForm.day} jobs={noteDayJobs} onPick={(day) => setNoteForm({ day })} /> : undefined}
+          dayField={noteForm.day ? <DayField day={noteForm.day} jobs={noteDayJobs} onPick={(day) => setNoteForm({ ...noteForm, day })} /> : undefined}
           dayInfo={noteForm.day ? <DayJobNames day={noteForm.day} jobs={noteDayJobs} /> : undefined}
-          targets={officeTargets(noteForm.day, meId, people)}
+          targets={(noteForm.isTask ? crewTargets : officeTargets)(noteForm.day, meId, people)}
           onClose={() => setNoteForm(null)}
           onPosted={(message) => {
             setNoteMessage(message);
@@ -5433,8 +5446,8 @@ export default function CalendarPage() {
         <GlassCard className="p-4">
           {crewNotes.notes.filter((n) => n.day === toKey(selected)).map((n) => (
             <div key={n.id} className="mb-3 rounded-2xl border border-[rgba(255,214,10,.45)] bg-[rgba(255,214,10,.10)] px-3 py-2">
-              <div className="text-[12px] font-extrabold text-[rgb(255,214,10)]">{n.posted_by_name}&apos;s note for {noteTo(n)}{n.done_at ? " · Done" : ""}</div>
-              <div className="mt-0.5 whitespace-pre-wrap break-words text-sm font-semibold">{n.body}</div>
+              <div className="text-[12px] font-extrabold text-[rgb(255,214,10)]">{n.posted_by_name}&apos;s {n.is_task ? "tasks" : "note"} for {noteTo(n)}{n.done_at ? " · Done" : ""}</div>
+              {n.is_task ? <div onClick={(e) => e.stopPropagation()}><TaskLines note={n} /></div> : <div className="mt-0.5 whitespace-pre-wrap break-words text-sm font-semibold">{n.body}</div>}
               <div onClick={(e) => e.stopPropagation()}><NotePhotos paths={n.photos} /></div>
             </div>
           ))}

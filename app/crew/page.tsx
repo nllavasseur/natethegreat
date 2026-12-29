@@ -3,7 +3,9 @@
 import Link from "next/link";
 import React from "react";
 import { createPortal } from "react-dom";
+import MyTasks from "@/components/crew/MyTasks";
 import NotePhotos from "@/components/NotePhotos";
+import TaskLines from "@/components/TaskLines";
 import PullToRefresh from "@/components/PullToRefresh";
 import PushCard from "@/components/PushCard";
 import TimeClock from "@/components/crew/TimeClock";
@@ -148,9 +150,9 @@ export default function CrewSchedulePage() {
         {offLabel(key) ? <div className="mt-1 text-sm font-extrabold text-[rgb(255,214,10)]">{offLabel(key)}</div> : null}
         {notesOn(key).map((n) => (
           <div key={n.id} className="mt-3 whitespace-pre-wrap break-words rounded-xl border border-[rgba(255,214,10,.5)] bg-[rgba(255,214,10,.12)] p-3 text-[15px]">
-            {n.body}
+            {n.is_task ? <TaskLines note={n} readOnly={me.role !== "crew"} /> : n.body}
             <NotePhotos paths={n.photos} />
-            <div className="mt-1 text-[12px] text-[var(--muted)]">Note from {n.posted_by_name}</div>
+            <div className="mt-1 text-[12px] text-[var(--muted)]">{n.is_task ? "Tasks" : "Note"} from {n.posted_by_name}</div>
           </div>
         ))}
         <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-4">
@@ -169,6 +171,7 @@ export default function CrewSchedulePage() {
     <div className="space-y-4">
       <PullToRefresh onRefresh={refresh} />
       {me.role === "crew" ? <TimeClock me={me} installs={installs} today={today} /> : null}
+      <MyTasks />
       {me.role === "crew" ? <PushCard scope="/crew" about="Get a notification when the office posts a note." /> : null}
       <div
         ref={area}
