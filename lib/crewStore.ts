@@ -3,9 +3,10 @@ import { forgetMe, isNotSetUp } from "@/lib/staff";
 import type { DraftEntry } from "@/lib/schedule";
 import type { JobColors } from "@/lib/jobColors";
 import { supabase } from "@/lib/supabaseClient";
+import { fetchWeekends } from "@/lib/weekends";
 
 export type CrewCalendarJob = DraftEntry & { style?: string; lf?: number };
-export type CrewCalendar = { jobs: CrewCalendarJob[]; blocked: Array<{ startIso: string; endIso: string }>; colors: JobColors };
+export type CrewCalendar = { jobs: CrewCalendarJob[]; blocked: Array<{ startIso: string; endIso: string }>; colors: JobColors; open?: string[] };
 
 export type CrewJob = {
   id: string;
@@ -61,8 +62,9 @@ async function call<T>(fn: string, args?: Record<string, unknown>): Promise<Resu
 export const readSavedCrewCalendar = () => read<{ at: number; calendar: CrewCalendar }>(CALENDAR_KEY);
 
 export async function fetchCrewCalendar() {
-  const res = await call<CrewCalendar>("vf_crew_calendar");
+  const [res, weekends] = await Promise.all([call<CrewCalendar>("vf_crew_calendar"), fetchWeekends()]);
   if (res.ok) {
+    res.data.open = weekends ?? readSavedCrewCalendar()?.calendar.open ?? [];
     write(CALENDAR_KEY, { at: Date.now(), calendar: res.data });
     // A job that left the calendar is no longer theirs to look at.
     const open = new Set(res.data.jobs.map((j) => j.id));

@@ -1,5 +1,6 @@
 -- Notifies the office about day-off requests, and each morning about urgent job
--- tasks. Run once, after scripts/supabase_crew_notes.sql. Safe to run again.
+-- tasks. Run once, after scripts/supabase_crew_notes.sql and
+-- scripts/supabase_weekends.sql. Safe to run again.
 
 begin;
 
@@ -63,7 +64,8 @@ begin
           )), '[]'),
       'blocked', coalesce((
         select jsonb_agg(jsonb_build_object('startIso', b.start_date, 'endIso', b.end_date))
-        from public.vf_calendar_blockouts b where b.workspace_id = o.workspace_id), '[]')
+        from public.vf_calendar_blockouts b where b.workspace_id = o.workspace_id), '[]'),
+      'open', coalesce((select jsonb_agg(w.day) from public.vf_weekend_days w where w.workspace_id = o.workspace_id), '[]')
     )), '[]')
     from (
       select s.workspace_id, jsonb_agg(jsonb_build_object('endpoint', p.endpoint, 'user_id', p.user_id, 'role', s.role, 'p256dh', p.p256dh, 'auth', p.auth)) as phones

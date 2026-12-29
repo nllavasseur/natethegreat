@@ -45,6 +45,7 @@ import CopyAddress from "@/components/CopyAddress";
 import AddJobFile from "@/components/AddJobFile";
 import { DayField, DayJobNames, useDayJobs } from "@/components/DayPicker";
 import { LostDayForm, type Move } from "@/components/LostDays";
+import WeekendPicker, { useWeekends, WeekendButton, type WeekendPlan } from "@/components/Weekends";
 import { addInstallPhoto } from "@/lib/installPhotos";
 import { lostReason } from "@/lib/lostDays";
 import { AddPayment } from "@/components/Payments";
@@ -1702,7 +1703,9 @@ export default function CalendarPage() {
     [isNonWorkingDay, nextWorkdayNW]
   );
 
-  const workdays = React.useMemo(() => createWorkdays(blockedDays.set), [blockedDays.set]);
+  const weekends = useWeekends();
+  const [weekendsOpen, setWeekendsOpen] = React.useState(false);
+  const workdays = React.useMemo(() => createWorkdays(blockedDays.set, weekends.days), [blockedDays.set, weekends.days]);
   const { workdaySequenceForJob } = workdays;
 
   const moveQueue = React.useCallback(async (id: string, dir: -1 | 1) => {
@@ -2317,6 +2320,9 @@ export default function CalendarPage() {
       void setQueueLocked(id, locked, startIso, job).finally(() => inFlight.delete(id));
     };
 
+    // Someone may have just picked or dropped today.
+    if (!weekends.isFresh) return;
+
     // Once a job is on for today, remember the day it started, wherever it is in line and
     // even if it was moved there. Without that it would start over at midnight.
     const todayIso = toKey(today0);
@@ -2329,7 +2335,7 @@ export default function CalendarPage() {
       // Older data can have others locked to a day; those go back in line.
       if (i && j.queueLocked === true) autoSetLocked(j, false);
     });
-  }, [soldQueue, setQueueLocked, today0]);
+  }, [soldQueue, setQueueLocked, today0, weekends.isFresh]);
 
   React.useLayoutEffect(() => {
     const snap = queueAnchorRef.current;
@@ -3015,7 +3021,8 @@ export default function CalendarPage() {
     return (
       <GlassCard className="p-4">
         <div className="grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2">
-          <div className="col-start-2 text-center text-2xl font-black tracking-tight">{lbl}</div>
+          <WeekendButton count={[...weekends.days].filter((d) => d >= toKey(today0)).length} onOpen={() => setWeekendsOpen(true)} />
+          <div className="text-center text-2xl font-black tracking-tight">{lbl}</div>
           <DotsButton
             label="Calendar options"
             title="Calendar"
@@ -3437,13 +3444,26 @@ export default function CalendarPage() {
     void saveBlockOutsRemote();
   };
   // What losing this day does to the queue.
-  const movesWithout = (dayKey: string): Move[] => {
-    const next = new Map(buildSoldQueue({ drafts: draftsPatched, workdays: createWorkdays(new Set([...blockedDays.set, dayKey])), today0 }).map((j) => [String(j.id), j]));
+  const movesWithout = (dayKey: string) => movesTo(buildSoldQueue({ drafts: draftsPatched, workdays: createWorkdays(new Set([...blockedDays.set, dayKey]), weekends.days), today0 }));
+  const movesTo = React.useCallback((queue: typeof soldQueue): Move[] => {
+    const next = new Map(queue.map((j) => [String(j.id), j]));
     return soldQueue.flatMap((j) => {
       const to = next.get(String(j.id));
       return to && (to.installDate !== j.installDate || toKey(to.end) !== toKey(j.end)) ? [{ id: String(j.id), name: String(j.customerName || j.title || j.projectAddress || "Job"), from: j.installDate, to: to.installDate }] : [];
     });
-  };
+  }, [soldQueue]);
+  const weekendPlan = React.useCallback((days: Set<string>): WeekendPlan => {
+    const plan = createWorkdays(blockedDays.set, days);
+    const queue = buildSoldQueue({ drafts: draftsPatched, workdays: plan, today0 });
+    const byDay: WeekendPlan["byDay"] = new Map();
+    for (const j of buildMonthJobs({ drafts: draftsPatched, workdays: plan, today0, soldQueue: queue, monthStart: startOfMonth(today0), moveMonthsAway: 13 }) as any[]) {
+      if (j.status === "estimate") continue;
+      const id = String(j.id);
+      const job = { id, name: String(j.customerName || j.title || j.projectAddress || "Job"), color: installColorMap.get(id) ?? colorForInstallId(id) };
+      for (const d of plan.workdaySequenceForJob(j.install, Number(j.spanDays) || computeSpanDays(j.laborDays), asBool(j.allowSaturday), asBool(j.allowSunday))) byDay.set(toKey(d), [...(byDay.get(toKey(d)) ?? []), job]);
+    }
+    return { byDay, moves: movesTo(queue) };
+  }, [blockedDays.set, draftsPatched, installColorMap, movesTo, today0]);
 
   const dayActions = (day: Date): MenuAction[] => [
     {
@@ -4103,6 +4123,7 @@ export default function CalendarPage() {
           if (files.length && photoJobRef.current) void addPhotos(photoJobRef.current, files);
         }}
       />
+      {weekendsOpen ? <WeekendPicker days={weekends.days} today={toKey(today0)} blocked={blockedDays.set} planFor={weekendPlan} onClose={() => setWeekendsOpen(false)} /> : null}
       {losingDay ? <LostDayForm day={losingDay} moves={movesWithout(losingDay)} onClose={() => setLosingDay("")} onSave={(why) => { addBlockOut(losingDay, losingDay, why); setLosingDay(""); }} /> : null}
       {digJob ? (
         <Panel label="Dig tickets" onClose={() => setDigJobOpen(null)}>

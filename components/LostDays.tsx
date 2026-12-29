@@ -6,6 +6,7 @@ import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/u
 import { fetchCanonicalCalendarBlockouts } from "@/lib/canonicalStore";
 import { LOST_REASONS, lostInYear, lostText, type LostReason, type LostYear } from "@/lib/lostDays";
 import { dayName } from "@/lib/timeMath";
+import { fetchWeekends } from "@/lib/weekends";
 
 const LINE = "border-t border-[rgba(255,255,255,.2)]";
 export type Move = { id: string; name: string; from: string; to: string };
@@ -51,11 +52,13 @@ export function LostDayForm({ day, moves, onSave, onClose }: { day: string; move
 // For one year, on the Analytics page.
 export function LostDaysCard({ year, today, refreshKey }: { year: string; today: string; refreshKey: number }) {
   const [blocks, setBlocks] = React.useState<Parameters<typeof lostInYear>[0] | null>(null);
+  const [open, setOpen] = React.useState<Set<string>>(new Set());
   const [failed, setFailed] = React.useState(false);
   React.useEffect(() => {
     let stopped = false;
-    void fetchCanonicalCalendarBlockouts().then((res) => {
+    void Promise.all([fetchCanonicalCalendarBlockouts(), fetchWeekends()]).then(([res, weekends]) => {
       if (stopped) return;
+      if (weekends) setOpen(new Set(weekends));
       setFailed(!res.ok);
       if (res.ok) setBlocks(res.blockouts.map((b) => ({ startIso: b.start_date, endIso: b.end_date, description: b.description })));
     });
@@ -64,7 +67,7 @@ export function LostDaysCard({ year, today, refreshKey }: { year: string; today:
     };
   }, [refreshKey]);
   if (!blocks) return failed ? <GlassCard className="p-4 text-sm">Couldn&apos;t load your lost days. Check your signal and pull down to try again.</GlassCard> : null;
-  const y: LostYear = lostInYear(blocks, year, today);
+  const y: LostYear = lostInYear(blocks, year, today, open);
   const past = y.lost.filter((d) => d.day <= today).length;
   const isNow = year === today.slice(0, 4);
   const reasons = LOST_REASONS.map((r) => ({ reason: r, days: y.lost.filter((d) => d.reason === r).length })).filter((r) => r.days).sort((a, b) => b.days - a.days);

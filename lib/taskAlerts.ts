@@ -2,15 +2,15 @@ import { nextJobs, tasksFor, toTaskRow } from "@/lib/jobReminders";
 import { addDays, buildSoldQueue, createWorkdays, toKey, type DraftEntry } from "@/lib/schedule";
 import { dayOf } from "@/lib/timeMath";
 
-export type AlertInputs = { jobs: Array<DraftEntry & { jobTasks?: any; row?: any }>; blocked: Array<{ startIso: string; endIso: string }> };
+export type AlertInputs = { jobs: Array<DraftEntry & { jobTasks?: any; row?: any }>; blocked: Array<{ startIso: string; endIso: string }>; open?: string[] };
 
 // What's red or yellow on the office's To do list, worked out the same way.
-export function dueTasks({ jobs, blocked }: AlertInputs, todayKey: string) {
+export function dueTasks({ jobs, blocked, open }: AlertInputs, todayKey: string) {
   const days = new Set<string>();
   for (const b of blocked) for (let d = new Date(`${b.startIso}T12:00:00`), n = 0; toKey(d) <= b.endIso && n < 366; d = addDays(d, 1), n++) days.add(toKey(d));
   // The server's clock is on UTC, where an evening lock would land on the next day.
   const drafts = jobs.map((j) => (Number(j.queueLockedAt) > 0 ? { ...j, queueLockedAt: new Date(`${dayOf(Number(j.queueLockedAt))}T12:00:00`).getTime() } : j));
-  const queue = buildSoldQueue({ drafts, workdays: createWorkdays(days), today0: new Date(`${todayKey}T00:00:00`) });
+  const queue = buildSoldQueue({ drafts, workdays: createWorkdays(days, new Set(open)), today0: new Date(`${todayKey}T00:00:00`) });
   const byId = new Map(jobs.map((j) => [String(j.id), j]));
   const upcoming = queue.map((j) => ({ id: String(j.id), name: String(j.customerName || j.title || j.projectAddress || "Job"), startIso: String(j.installDate || "") }));
   return nextJobs(upcoming, todayKey).flatMap((job) => {

@@ -63,7 +63,7 @@ export function buildInstalls(calendar: CrewCalendar, today: Date) {
   const blocked = new Set<string>();
   for (const b of calendar.blocked)
     for (let d = new Date(b.startIso + "T12:00:00"), n = 0; toKey(d) <= b.endIso && n < 366; d = addDays(d, 1), n++) blocked.add(toKey(d));
-  const workdays = createWorkdays(blocked);
+  const workdays = createWorkdays(blocked, new Set(calendar.open));
   const soldQueue = buildSoldQueue({ drafts: calendar.jobs, workdays, today0: today });
   const colors = assignJobColors(calendar.colors, soldQueue.map((j) => j.id));
   const jobs = buildMonthJobs({

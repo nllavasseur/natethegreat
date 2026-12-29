@@ -84,11 +84,13 @@ export const isQueueLocked = (d: any) => d?.queueLocked !== false && (d?.queueLo
 
 export type Workdays = ReturnType<typeof createWorkdays>;
 
-export function createWorkdays(blocked: Set<string>) {
+// open: Saturdays and Sundays every job can use, as well as any of its own.
+export function createWorkdays(blocked: Set<string>, open: Set<string> = new Set()) {
   const isNonWorkingDayForJob = (d: Date, allowSaturday: boolean, allowSunday: boolean) => {
     const d0 = startOfDay(d);
     if (blocked.has(toKey(d0))) return true;
     const day = d0.getDay();
+    if (open.has(toKey(d0))) return false;
     if (day === 6) return !allowSaturday;
     if (day === 0) return !allowSunday;
     return false;
@@ -214,27 +216,31 @@ export function buildSoldQueue({ drafts, workdays, today0 }: { drafts: DraftEntr
   const heldDays = new Map<string, Date[]>();
   const daysFrom = (d: DraftEntry, iso: string) =>
     workdaySequenceForJob(new Date(iso + "T12:00:00"), computeSpanDays((d as any).laborDays), asBool((d as any).allowSaturday), asBool((d as any).allowSunday));
-  // The day a job started, or "" if it hasn't. Its place in line doesn't matter after that:
+  // The day a job started, for ones under way. Its place in line doesn't matter after that:
   // otherwise it would start over each midnight, and land wherever its days next fit.
-  const startedOn = (d: DraftEntry) => {
+  // isSure: the calendar saved the day. If not, all there is to go by is a hold that's passed.
+  const startOf = (d: DraftEntry): { iso: string; isSure: boolean } | null => {
     const today = toKey(today0);
-    const isLocked = isQueueLocked(d);
-    const raw = isLocked ? lockAnchorIso(d) || legacyAnchorIso(d) : "";
+    const raw = isQueueLocked(d) ? lockAnchorIso(d) || legacyAnchorIso(d) : "";
     const lock = /^\d{4}-\d{2}-\d{2}$/.test(raw) && raw <= today ? raw : "";
     const hold = holdOf(d);
-    if (!hold) return lock;
+    if (!hold) return lock ? { iso: lock, isSure: true } : null;
     // Held for later since it started, or for today: the hold decides.
-    if (hold >= today) return "";
-    const iso = lock >= hold ? lock : hold;
+    if (hold >= today) return null;
+    const isSure = lock >= hold;
+    const iso = isSure ? lock : hold;
     const days = daysFrom(d, iso);
-    return toKey(days[days.length - 1]) >= today ? iso : "";
+    return toKey(days[days.length - 1]) >= today ? { iso, isSure } : null;
   };
+  const startedById = new Map<string, string>();
   const underWay = new Set<string>();
   const underWayIds = new Set<string>();
-  soldJobs.forEach((d) => {
-    const iso = startedOn(d);
-    if (!iso) return;
-    const days = daysFrom(d, iso);
+  const starts = soldJobs.map((d) => ({ d, start: startOf(d) })).filter((x) => x.start);
+  // The sure ones first: two can be held for one day, and only one of them started.
+  [...starts.filter((x) => x.start!.isSure), ...starts.filter((x) => !x.start!.isSure)].forEach(({ d, start }) => {
+    const days = daysFrom(d, start!.iso);
+    if (!start!.isSure && days.some((day) => occupied.has(toKey(day)))) return;
+    startedById.set(String((d as any).id), start!.iso);
     const end = days[days.length - 1];
     if (end.getTime() < today0.getTime()) return;
     underWayIds.add(String((d as any).id));
@@ -288,7 +294,7 @@ export function buildSoldQueue({ drafts, workdays, today0 }: { drafts: DraftEntr
     const isLocked = isQueueLocked(d);
     const anchorIsoRaw = isLocked ? (lockAnchorIso(d) || legacyAnchorIso(d)) : "";
     const anchorIso = /^\d{4}-\d{2}-\d{2}$/.test(anchorIsoRaw) ? anchorIsoRaw : "";
-    const started = startedOn(d);
+    const started = startedById.get(String((d as any).id));
     const requested = holdRequested || (isLocked ? anchorIso : "");
 
     // If a sold job has started, keep it anchored (start + full span) unless the user explicitly

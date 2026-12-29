@@ -26,8 +26,8 @@ function daysOf(b: Block) {
 }
 
 // available: Monday to Friday, less the days blocked off on purpose, like holidays. A
-// weekend day counts only when it was going to be worked and got lost. soFar: up to today.
-export function lostInYear(blocks: Block[], year: string, today: string): LostYear {
+// weekend day counts only when it was picked to work, or got lost. soFar: up to today.
+export function lostInYear(blocks: Block[], year: string, today: string, open: Set<string> = new Set()): LostYear {
   const lost = new Map<string, LostDay>();
   const off = new Set<string>();
   for (const b of blocks) {
@@ -35,7 +35,7 @@ export function lostInYear(blocks: Block[], year: string, today: string): LostYe
     for (const day of daysOf(b)) {
       if (!day.startsWith(year)) continue;
       if (why) lost.set(day, { day, ...why });
-      else if (!isWeekend(day)) off.add(day);
+      else if (!isWeekend(day) || open.has(day)) off.add(day);
     }
   }
   for (const day of lost.keys()) off.delete(day);
@@ -43,7 +43,7 @@ export function lostInYear(blocks: Block[], year: string, today: string): LostYe
   let soFar = 0;
   for (let d = new Date(`${year}-01-01T12:00:00`); toKey(d).startsWith(year); d = addDays(d, 1)) {
     const day = toKey(d);
-    if (off.has(day) || (isWeekend(day) && !lost.has(day))) continue;
+    if (off.has(day) || (isWeekend(day) && !lost.has(day) && !open.has(day))) continue;
     available++;
     if (day <= today) soFar++;
   }
