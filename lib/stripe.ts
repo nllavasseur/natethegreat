@@ -7,6 +7,13 @@ export const isStripeTest = () => /^(sk|rk)_test_/.test(key());
 // Customers don't see the button until this is set, or ever with a test key.
 export const isPayOpen = () => canPayOnline() && !isStripeTest() && (process.env.STRIPE_PAY_ON || "").trim().toLowerCase() === "yes";
 
+// Stripe's own reason, with anything like a key taken out.
+export class StripeError extends Error {
+  constructor(status: number, reason: string) {
+    super(`Stripe ${status}: ${reason.replace(/\b(sk|rk|pk|whsec)_\S+/g, "[key]").slice(0, 300)}`);
+  }
+}
+
 type Session = { id: string; url: string | null; status: "open" | "complete" | "expired" };
 
 async function startSession(params: Record<string, string>, idempotencyKey: string): Promise<Session> {
@@ -17,13 +24,14 @@ async function startSession(params: Record<string, string>, idempotencyKey: stri
     signal: AbortSignal.timeout(20_000)
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(`stripe ${res.status} ${data?.error?.code ?? data?.error?.type ?? ""}`);
+  if (!res.ok) throw new StripeError(res.status, String(data?.error?.message ?? data?.error?.code ?? data?.error?.type ?? ""));
   return data as Session;
 }
 async function readSession(id: string): Promise<Session> {
   const res = await fetch(`${process.env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/checkout/sessions/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${key()}` }, signal: AbortSignal.timeout(20_000) });
-  if (!res.ok) throw new Error(`stripe ${res.status}`);
-  return (await res.json()) as Session;
+  const data = await res.json();
+  if (!res.ok) throw new StripeError(res.status, String(data?.error?.message ?? ""));
+  return data as Session;
 }
 
 // Where to send the customer, or null when they've already paid from an earlier tap.

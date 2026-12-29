@@ -47,6 +47,7 @@ export async function POST(req: Request) {
     return page ? NextResponse.json({ ok: true, url: page }) : fail("on_its_way", 409);
   } catch (e: any) {
     console.error("pay", e?.message);
-    return fail("error", 502);
+    // Customers can't get this far until it's open.
+    return NextResponse.json({ ok: false, reason: "error", ...(isPayOpen() ? {} : { why: String(e?.message ?? "").slice(0, 400) }) }, { status: 502 });
   }
 }

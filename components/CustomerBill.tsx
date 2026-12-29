@@ -57,9 +57,9 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
     try {
       const { data } = await supabase.auth.getSession();
       const res = await fetch("/api/pay", { method: "POST", headers: { "content-type": "application/json", ...(data.session ? { authorization: `Bearer ${data.session.access_token}` } : {}) }, body: JSON.stringify({ token }) });
-      const out = (await res.json()) as { ok: boolean; url?: string; reason?: string };
+      const out = (await res.json()) as { ok: boolean; url?: string; reason?: string; why?: string };
       if (out.ok && out.url) return window.location.assign(out.url);
-      setPaying(out.reason === "on_its_way" ? "A payment is already on its way, so there's nothing to do." : `That didn't open. Try again, or pay another way below.`);
+      setPaying(out.reason === "on_its_way" ? "A payment is already on its way, so there's nothing to do." : `That didn't open. Try again, or pay another way below.${pay.note ? ` (Only you see this: ${out.why || out.reason})` : ""}`);
     } catch {
       setPaying("That didn't open. Check your connection and try again.");
     }
@@ -161,16 +161,16 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
             <div className="border-x border-b border-[#E6E6E6] px-3 py-3 text-[15px]">
               {pay.show ? (
                 <div className="mb-3 border-b border-[#E6E6E6] pb-3 print:hidden">
-                  <button type="button" disabled={paying === "Opening…"} onClick={() => void goPay()} className={`min-h-14 w-full text-[18px] font-black text-white ${GREEN}`}>{paying === "Opening…" ? paying : `Pay ${money(due)} from your bank`}</button>
-                  <div className="mt-1 text-[13px]">Opens a secure page from Stripe, where you sign in to your bank. No fee to you.</div>
-                  {pay.note ? <div className="mt-1 text-[13px] font-bold">{pay.note}</div> : null}
-                  {paying && paying !== "Opening…" ? <div role="alert" className={`mt-1 text-[14px] font-bold ${RED}`}>{paying}</div> : null}
+                  <button type="button" disabled={paying === "Opening…"} onClick={() => void goPay()} className="mx-auto flex min-h-[60px] w-full max-w-[420px] items-center justify-center gap-3 rounded-full border-2 border-[#123f1b] bg-[#1c7a34] px-5 text-[18px] font-black leading-tight text-white shadow-[0_5px_0_#123f1b,0_10px_18px_rgba(0,0,0,.28)] transition active:translate-y-[4px] active:shadow-[0_1px_0_#123f1b] disabled:opacity-70">{paying === "Opening…" ? paying : <><span>Pay {money(due)} from your bank</span><span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-[24px] leading-none text-[#1c7a34]">›</span></>}</button>
+                  <div className="mt-4 text-center text-[13px]">Opens a secure page from Stripe, where you sign in to your bank. No fee to you.</div>
+                  {pay.note ? <div className="mt-1 text-center text-[13px] font-bold">{pay.note}</div> : null}
+                  {paying && paying !== "Opening…" ? <div role="alert" className={`mt-2 break-words text-center text-[14px] font-bold ${RED}`}>{paying}</div> : null}
                 </div>
               ) : null}
               <b>Zelle:</b> in your bank&apos;s app, send {money(due)} to our Zelle tag
               <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
                 <span className="break-all text-[17px] font-black">{ZELLE}</span>
-                <button type="button" onClick={() => void navigator.clipboard.writeText(ZELLE).then(() => setCopied(true), () => null)} className="min-h-11 border border-[#8A5A2B] bg-white px-4 font-bold text-black print:hidden">{copied ? "Copied" : "Copy"}</button>
+                <button type="button" onClick={() => void navigator.clipboard.writeText(ZELLE).then(() => setCopied(true), () => null)} className="min-h-11 rounded-full border-2 border-[#8A5A2B] bg-white px-5 font-bold text-[#6d4520] shadow print:hidden">{copied ? "Copied" : "Copy"}</button>
               </div>
               <div className="mt-1">Put &quot;Invoice {bill.number}&quot; in the memo.</div>
               <div className="mt-3 border-t border-[#E6E6E6] pt-3"><b>Check:</b> make it payable to Vasseur Fencing.</div>
@@ -179,8 +179,8 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
         ) : null}
         <div className={`mt-5 break-inside-avoid px-3 py-2 text-center text-[14px] font-bold text-white ${BROWN}`}>Thank you for trusting us with your fence!<div className="font-normal">Questions? Call or text {NATHAN.phone}.</div></div>
         <div className="mt-5 grid gap-2 print:hidden">
-          <button type="button" onClick={() => window.print()} className={`min-h-12 w-full font-bold text-white ${GREEN}`}>Print or save as PDF</button>
-          {canGoBack ? <button type="button" onClick={() => window.history.back()} className="min-h-12 w-full border border-neutral-400 bg-white font-bold text-black">Back</button> : null}
+          <button type="button" onClick={() => window.print()} className="mx-auto min-h-12 w-full max-w-[420px] rounded-full border-2 border-[#244B2A] bg-white font-bold text-[#244B2A] shadow">Print or save as PDF</button>
+          {canGoBack ? <button type="button" onClick={() => window.history.back()} className="mx-auto min-h-12 w-full max-w-[420px] rounded-full border-2 border-neutral-400 bg-white font-bold text-black shadow">Back</button> : null}
         </div>
       </div>
     </main>
