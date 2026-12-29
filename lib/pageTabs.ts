@@ -2,9 +2,9 @@
 // through them in this order.
 export const PAGE_TABS = [
   { href: "/estimates", label: "Estimates" },
-  { href: "/team", label: "Crew" },
-  { href: "/calendar", label: "Calendar" },
   { href: "/quotes", label: "Quotes" },
+  { href: "/calendar", label: "Calendar" },
+  { href: "/team", label: "Crew" },
   { href: "/totals", label: "Totals" },
   { href: "/portfolio", label: "Prices" }
 ] as const;
