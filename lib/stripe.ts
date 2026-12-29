@@ -10,6 +10,14 @@ export const isStripeTest = () => /^(sk|rk)_test_/.test(key());
 // Customers don't see the button until this is set, or ever with a test key.
 export const isPayOpen = () => canPayOnline() && !isStripeTest() && (process.env.STRIPE_PAY_ON || "").trim().toLowerCase() === "yes";
 
+// Asks Stripe, since a key can look right and not work. Never says what the key is.
+export async function keyCheck() {
+  const kind = /^(sk|rk)_live_/.test(key()) ? "live" : isStripeTest() ? "test" : key().startsWith("pk_") ? "publishable, not secret" : key().startsWith("whsec_") ? "webhook code, not a key" : "not a Stripe key";
+  const webhook = (process.env.STRIPE_WEBHOOK_SECRET || "").trim();
+  const res = await fetch(`${process.env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/checkout/sessions?limit=1`, { headers: { authorization: `Bearer ${key()}`, "stripe-version": API_VERSION }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  return { kind, works: Boolean(res?.ok), isCut: /[*…]|\.\.\./.test(key()) || /\s/.test(key()), webhook: webhook.startsWith("whsec_") };
+}
+
 // Stripe's own reason, with anything like a key taken out.
 export class StripeError extends Error {
   constructor(status: number, reason: string) {

@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { dueNow } from "@/lib/payments";
-import { canPayOnline, isPayOpen, isStripeTest, payPage } from "@/lib/stripe";
+import { canPayOnline, isPayOpen, isStripeTest, keyCheck, payPage } from "@/lib/stripe";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -10,7 +10,9 @@ const fail = (reason: string, status: number) => NextResponse.json({ ok: false, 
 
 // Whether to show the button: to everyone, only to the office, or not at all.
 export async function GET() {
-  return NextResponse.json({ on: canPayOnline(), open: isPayOpen(), test: isStripeTest() }, { headers: { "cache-control": "no-store" } });
+  // While it's being set up. Once it's open, the page only needs to know that.
+  const check = canPayOnline() && !isPayOpen() ? await keyCheck() : undefined;
+  return NextResponse.json({ on: canPayOnline(), open: isPayOpen(), test: isStripeTest(), check }, { headers: { "cache-control": "no-store" } });
 }
 
 // The amount comes from the job, never from the page that asked.
