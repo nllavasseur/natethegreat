@@ -158,6 +158,7 @@ export default function JobFilePage() {
                 <div className="mt-2 grid grid-cols-2 gap-2">
                   {(Object.keys(FILE_KINDS) as FileKind[]).map((k) => <SecondaryButton key={k} className="min-h-11" onClick={() => setAdding(k)}>{FILE_KINDS[k].add}</SecondaryButton>)}
                 </div>
+                <Link href={`/estimates/contract?draft=${encodeURIComponent(id)}&sign=1`} className="mt-2 block"><PrimaryButton className="min-h-11 w-full">E-sign the contract</PrimaryButton></Link>
                 {fileList.map((f) => (
                   <div key={f.id} className={"mt-2 flex items-start justify-between gap-3 pt-2 text-sm " + LINE}>
                     <div className="min-w-0">

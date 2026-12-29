@@ -12,6 +12,7 @@ import { NATHAN, useSalesperson } from "@/lib/salesperson";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
 import { DEFAULT_WORKSPACE_ID, fetchDraft, resolveWorkspaceId } from "@/lib/draftsStore";
 import { digSlides } from "@/lib/dig";
+import SignContract from "@/components/SignContract";
 import { signedContracts } from "@/lib/signedContracts";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 import { buildContractFromDraft, formatContractDate, renderContractPdfFile, type ContractData, type ContractRow } from "@/lib/contractDoc";
@@ -133,6 +134,26 @@ export default function EstimateContractPage() {
   const [startAt, setStartAt] = React.useState(0);
   const photosRequestRef = React.useRef(0);
   const [draftId, setDraftId] = React.useState<string>("");
+  // The contract as it was when they started, so nothing changes while they sign.
+  const [signing, setSigning] = React.useState<ContractData | null>(null);
+  const [signState, setSignState] = React.useState("");
+  const startSigning = React.useCallback(async (shown: ContractData) => {
+    setSignState("Checking…");
+    const remote = await fetchContractDraft(draftId).catch(() => null);
+    if (!remote || !hasContractDetail(remote)) return setSignState("Couldn't check this against the saved quote. Check your signal and try again.");
+    // What they sign has to be what the job charges.
+    const saved = hasLineItems(remote) ? buildContractFromDraft(draftId, remote) : (remote.contract as ContractData);
+    if (Math.abs(Number(saved.totals.total) - Number(shown.totals.total)) > 0.005) return setSignState(`This says ${money(Number(shown.totals.total))}, but the saved quote is ${money(Number(saved.totals.total))}. Save the estimate, then open this again.`);
+    setSignState("");
+    setSigning(shown);
+  }, [draftId]);
+  // From a job's "E-sign contract", it opens by itself.
+  const autoSignRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!data || !draftId || autoSignRef.current || new URLSearchParams(window.location.search).get("sign") !== "1") return;
+    autoSignRef.current = true;
+    void startSigning(data);
+  }, [data, draftId, startSigning]);
   const removePhoto = React.useCallback(async (photo: JobPhoto) => {
     if (!photo.install) return;
     await removeInstallPhoto(photo.install);
@@ -685,8 +706,10 @@ export default function EstimateContractPage() {
               <div className="stickyBar">
                 <button onClick={goBack} className="backBtnHalf">Back</button>
                 <button onClick={handleEmail} className="backBtnHalf" disabled={!estimate.customer.email}>Email</button>
-                <button onClick={handlePrint} className="backBtnHalf">Print / Save PDF</button>
+                <button onClick={handlePrint} className="backBtnHalf">Print / PDF</button>
+                <button onClick={() => void startSigning(data)} className="backBtnHalf signBtn" disabled={!draftId || signState === "Checking…"}>{signState === "Checking…" ? "Checking…" : "E-sign"}</button>
               </div>
+              {signState && signState !== "Checking…" ? <div role="alert" className="signNote">{signState}</div> : null}
               <div className="stickyScaleRow">
                 <div className="stickyScaleLabel">Print scale</div>
                 <select
@@ -727,6 +750,7 @@ export default function EstimateContractPage() {
           : null)
         : null}
 
+      {signing ? <SignContract data={signing} jobId={draftId} title={computeDocTitle(signing)} hasSigned={photos.some((p) => p.note.startsWith("Signed contract"))} onClose={() => setSigning(null)} /> : null}
       {portalReady && !embed && photos.length ? <ContractPhotos photos={photos} startAt={startAt && startAt + photos.filter((p) => p.isFront).length} onRemove={removePhoto} /> : null}
 
       <div className="printOuter">
@@ -1176,7 +1200,9 @@ body{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
 .stickyBack{ position:fixed; left:0; right:0; bottom:0; z-index:50; padding:0 16px calc(env(safe-area-inset-bottom) + 16px); }
 .stickyBackInner{ max-width:980px; margin:0 auto; padding-top:12px; }
-.stickyBar{ display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px; }
+.stickyBar{ display:grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap:8px; }
+.backBtnHalf.signBtn{ background: rgb(31,110,62); border-color: rgb(75,229,143); }
+.signNote{ margin-top:8px; padding:10px 12px; border-radius:12px; background:rgb(96,28,26); color:#fff; font-size:14px; font-weight:800; }
 .stickyScaleRow{ margin-top:10px; display:flex; justify-content:center; align-items:center; gap:10px; }
 .stickyScaleLabel{ color:#fff; font-size:12px; font-weight:900; letter-spacing:.01em; opacity:.92; }
 .stickyScaleSelect{
@@ -1198,9 +1224,10 @@ body{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   border:1px solid rgba(255,255,255,.12);
   background: rgba(20,30,24,.55);
   color:#fff;
-  font-size:16px;
+  font-size:15px;
   font-weight:900;
-  letter-spacing:.02em;
+  letter-spacing:0;
+  padding:0 4px;
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   box-shadow: 0 12px 30px rgba(0,0,0,.35);

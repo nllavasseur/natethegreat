@@ -878,7 +878,29 @@ export function jpegDataUrlToLetterPdfBytes(jpegDataUrl: string, imgW: number, i
   return out;
 }
 
-export function renderContractPdfFile(data: ContractData, docTitle: string, scaleMode: string): { file: File; blob: Blob } | null {
+export type SignaturePoint = { x: number; y: number };
+// strokes: each time the finger was down.
+export type ContractSignature = { strokes: SignaturePoint[][]; name: string; at: Date };
+
+// Curves through the points, so a quick loop isn't made of corners.
+export function traceStroke(c: CanvasRenderingContext2D, points: SignaturePoint[]) {
+  c.beginPath();
+  c.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length - 1; i++) c.quadraticCurveTo(points[i].x, points[i].y, (points[i].x + points[i + 1].x) / 2, (points[i].y + points[i + 1].y) / 2);
+  c.lineTo(points.at(-1)!.x, points.at(-1)!.y);
+  c.stroke();
+}
+
+// Who the contract has signature lines for, in the order they're drawn.
+export function contractSigners(data: ContractData): Array<{ role: string; name: string }> {
+  const estimate = data.estimate as any;
+  const parties = estimate?.splitWithNeighborsEnabled && Array.isArray(estimate?.partyBreakdown?.parties) ? (estimate.partyBreakdown.parties as any[]) : [];
+  if (parties.length < 2) return [{ role: "Homeowner", name: String(estimate?.customer?.name || "").trim() }];
+  return parties.map((p, i) => ({ role: String(p?.name || "").trim() || `Party ${i + 1}`, name: String(p?.name || "").trim() }));
+}
+
+// signatures: one for each of contractSigners, or null for a line left blank.
+export function renderContractPdfFile(data: ContractData, docTitle: string, scaleMode: string, signatures: Array<ContractSignature | null> = []): { file: File; blob: Blob; image: string } | null {
   if (typeof window === "undefined" || typeof document === "undefined") return null;
   const { company, estimate, sections, totals } = data;
   const totalLf = Number(estimate.totalLf ?? sections.labor?.[0]?.qty ?? 0);
@@ -1321,7 +1343,7 @@ export function renderContractPdfFile(data: ContractData, docTitle: string, scal
   y += contractBoxH + 14;
 
   // Signature lines
-  const drawSigRow = (sigLabel: string, printLabel: string) => {
+  const drawSigRow = (sigLabel: string, printLabel: string, signed?: ContractSignature | null) => {
     const gap = 10;
     const w1 = (INNER_W - gap * 2) * (1 / 2.8);
     const w2 = w1;
@@ -1329,6 +1351,27 @@ export function renderContractPdfFile(data: ContractData, docTitle: string, scal
     const x1 = PAD_X;
     const x2 = x1 + w1 + gap;
     const x3 = x2 + w2 + gap;
+    if (signed) {
+      // Room above the line, only on a copy that's signed.
+      const room = 38;
+      y += room;
+      const points = signed.strokes.flat();
+      const [left, top] = [Math.min(...points.map((p) => p.x)), Math.min(...points.map((p) => p.y))];
+      const [wide, high] = [Math.max(...points.map((p) => p.x)) - left, Math.max(...points.map((p) => p.y)) - top];
+      const scale = Math.min((w1 - 12) / Math.max(1, wide), (room + 2) / Math.max(1, high), 1);
+      ctx.save();
+      ctx.translate(x1 + 6, y - 2 - high * scale);
+      ctx.strokeStyle = "#0b1f5c";
+      ctx.lineWidth = 1.5;
+      ctx.lineCap = ctx.lineJoin = "round";
+      for (const s of signed.strokes) traceStroke(ctx, s.map((p) => ({ x: (p.x - left) * scale, y: (p.y - top) * scale })));
+      ctx.restore();
+      ctx.fillStyle = TEXT;
+      ctx.font = `600 11px ${FONT}`;
+      ctx.textAlign = "left";
+      ctx.fillText(signed.name, x2 + 4, y - 15, w2 - 8);
+      ctx.fillText(signed.at.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" }), x3 + 4, y - 15);
+    }
     ctx.fillStyle = "rgba(0,0,0,0.8)";
     ctx.fillRect(x1, y, w1, 1);
     ctx.fillRect(x2, y, w2, 1);
@@ -1339,16 +1382,21 @@ export function renderContractPdfFile(data: ContractData, docTitle: string, scal
     ctx.fillText(sigLabel, x1, y + 4);
     ctx.fillText(printLabel, x2, y + 4);
     ctx.fillText("Date", x3, y + 4);
+    if (signed) {
+      ctx.font = `400 6.5px ${FONT}`;
+      ctx.fillText(`Signed electronically by ${signed.name}, ${signed.at.toLocaleString("en-US", { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })}`, x1, y + 16);
+      y += 8;
+    }
     y += 22;
   };
 
   if (splitMode && partyBreakdown && Array.isArray(partyBreakdown.parties)) {
     (partyBreakdown.parties as any[]).forEach((p: any, idx: number) => {
       const name = String(p?.name || "").trim() || `Party ${idx + 1}`;
-      drawSigRow(`${name} Signature`, `${name} Print`);
+      drawSigRow(`${name} Signature`, `${name} Print`, signatures[idx]);
     });
   } else {
-    drawSigRow("Homeowner Signature", "Homeowner Print");
+    drawSigRow("Homeowner Signature", "Homeowner Print", signatures[0]);
   }
 
   const contentH = y + 8;
@@ -1394,5 +1442,5 @@ export function renderContractPdfFile(data: ContractData, docTitle: string, scal
   const ab = pdfBytes.buffer.slice(pdfBytes.byteOffset, pdfBytes.byteOffset + pdfBytes.byteLength) as ArrayBuffer;
   const blob = new Blob([ab], { type: "application/pdf" });
   const file = new File([blob], fileName, { type: "application/pdf" });
-  return { file, blob };
+  return { file, blob, image: jpegDataUrl };
 }

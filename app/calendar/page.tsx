@@ -649,14 +649,14 @@ function totalLfFromDraft(d: DraftEntry) {
   return segments.reduce((sum, s) => sum + (Number(s.length) || 0), 0);
 }
 
-function openContractPreview(d: DraftEntry) {
+function openContractPreview(d: DraftEntry, isSigning = false) {
   try {
     try {
       if (d && (d as any).contract) window.localStorage.setItem("vf_contract_preview_v1", JSON.stringify((d as any).contract));
     } catch {
     }
     const id = String((d as any).id || "").trim();
-    window.location.assign(`/estimates/contract${id ? `?draft=${encodeURIComponent(id)}` : ""}`);
+    window.location.assign(`/estimates/contract${id ? `?draft=${encodeURIComponent(id)}${isSigning ? "&sign=1" : ""}` : ""}`);
   } catch {
     // ignore
   }
@@ -3766,6 +3766,17 @@ export default function CalendarPage() {
                         }
                       },
                       ...(isEstimate ? [] : [{ label: "Call Ohio 811", note: address.trim(), divider: true, onSelect: () => window.location.assign("tel:+18003622764") }, { label: "Dig tickets", isNew: newDigs.has(String(j.id)), note: digAlerts.warned.has(String(j.id)) ? "High priority line. Read it" : "Answers from your email", onSelect: () => setDigJobOpen({ id: String(j.id), name: String(j.customerName || (j as any).title || "Job") }) }]),
+                      {
+                        label: "E-sign contract",
+                        note: "They sign on this screen",
+                        divider: isEstimate,
+                        onSelect: () => {
+                          const box = document.querySelector(`.vf-day-track > :not([inert]) [data-job-id="${CSS.escape(String(j.id))}"]`);
+                          const card = box?.closest(".vf-day-track > *");
+                          saveCalendarPlace({ month: toKey(cursor), day: toKey(day), pageTop: pageScroller()?.scrollTop ?? 0, jobId: String(j.id), jobTop: box && card ? box.getBoundingClientRect().top - card.getBoundingClientRect().top : 80 });
+                          openContractPreview(j, true);
+                        }
+                      },
                       ...(["receipt", "dig", "contract"] as const)
                         .filter((kind) => !isEstimate || kind === "contract")
                         .map((kind): MenuAction => ({ label: kind === "contract" ? "Add signed contract" : kind === "dig" ? "Add dig ticket #" : "Add expense", note: kind === "receipt" ? "Receipt photo is optional" : undefined, onSelect: () => setAddingFile({ kind, job: { id: String(j.id), name: String(j.customerName || (j as any).title || "Job") } }) })),
