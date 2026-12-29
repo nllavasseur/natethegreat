@@ -6,8 +6,9 @@ import { supabase } from "@/lib/supabaseClient";
 export const PAYMENT_KINDS = { deposit: "Deposit", final: "Final payment", other: "Payment" } as const;
 export type PaymentKind = keyof typeof PAYMENT_KINDS;
 export type Payment = { id: string; quote_id: string; amount: number; paid_on: string; kind: PaymentKind; method: string; added_by_name: string };
+// coming: paid online from their bank, but not cleared yet.
 // settled: finished before payments were tracked, so it's taken as paid.
-export type Balance = { id: string; status: "sold" | "complete"; name: string; address: string; phone: string; email: string; price: number; deposit: number; paid: number; settled: boolean; updated_at: string };
+export type Balance = { id: string; status: "sold" | "complete"; name: string; address: string; phone: string; email: string; price: number; deposit: number; paid: number; settled: boolean; coming?: number; updated_at: string };
 export type Balances = { jobs: Balance[]; payments: Payment[] };
 
 type Owed = { status: string; price: number; deposit: number; paid: number; settled: boolean };

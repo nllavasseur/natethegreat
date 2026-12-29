@@ -1,0 +1,67 @@
+import { createHmac, timingSafeEqual } from "crypto";
+
+// Server only. Stripe's own page takes the bank details, so none ever come here.
+const key = () => (process.env.STRIPE_SECRET_KEY || "").trim();
+export const canPayOnline = () => Boolean(key());
+export const isStripeTest = () => /^(sk|rk)_test_/.test(key());
+// Customers don't see the button until this is set, or ever with a test key.
+export const isPayOpen = () => canPayOnline() && !isStripeTest() && (process.env.STRIPE_PAY_ON || "").trim().toLowerCase() === "yes";
+
+type Session = { id: string; url: string | null; status: "open" | "complete" | "expired" };
+
+async function startSession(params: Record<string, string>, idempotencyKey: string): Promise<Session> {
+  const res = await fetch(`${process.env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/checkout/sessions`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${key()}`, "content-type": "application/x-www-form-urlencoded", "idempotency-key": idempotencyKey },
+    body: new URLSearchParams(params),
+    signal: AbortSignal.timeout(20_000)
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(`stripe ${res.status} ${data?.error?.code ?? data?.error?.type ?? ""}`);
+  return data as Session;
+}
+async function readSession(id: string): Promise<Session> {
+  const res = await fetch(`${process.env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/checkout/sessions/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${key()}` }, signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`stripe ${res.status}`);
+  return (await res.json()) as Session;
+}
+
+// Where to send the customer, or null when they've already paid from an earlier tap.
+// Asking again for the same amount gives back the same page, so two taps, or two people
+// with the link, can't pay twice.
+export async function payPage(p: { token: string; number: number; cents: number; label: string; origin: string; tries: number }): Promise<string | null> {
+  const back = `${p.origin}/invoice/${p.token}`;
+  const params = {
+    mode: "payment",
+    "payment_method_types[0]": "us_bank_account",
+    "line_items[0][quantity]": "1",
+    "line_items[0][price_data][currency]": "usd",
+    "line_items[0][price_data][unit_amount]": String(p.cents),
+    "line_items[0][price_data][product_data][name]": p.label,
+    client_reference_id: p.token,
+    "metadata[invoice]": p.token,
+    "payment_intent_data[metadata][invoice]": p.token,
+    "payment_intent_data[description]": `Invoice ${p.number}`,
+    success_url: `${back}?paid=1`,
+    cancel_url: back
+  };
+  for (let n = 0; n < 5; n++) {
+    const made = await startSession(params, `vf-${p.token}-${p.cents}-${p.tries}-${n}`);
+    // What comes back for a repeat is how it was when it was made.
+    const now = await readSession(made.id);
+    if (now.status === "open" && now.url) return now.url;
+    if (now.status === "complete") return null;
+  }
+  throw new Error("stripe expired");
+}
+
+const FRESH_SECONDS = 300;
+// Whether Stripe really sent this. body has to be exactly what came in.
+export function isFromStripe(body: string, header: string, now = Date.now()) {
+  const secret = (process.env.STRIPE_WEBHOOK_SECRET || "").trim();
+  const parts = header.split(",").map((x) => x.trim().split("="));
+  const at = parts.find(([k]) => k === "t")?.[1] ?? "";
+  if (!secret || !/^\d+$/.test(at) || Math.abs(now / 1000 - Number(at)) > FRESH_SECONDS) return false;
+  const want = Buffer.from(createHmac("sha256", secret).update(`${at}.${body}`).digest("hex"));
+  return parts.some(([k, v]) => k === "v1" && v?.length === want.length && timingSafeEqual(Buffer.from(v), want));
+}

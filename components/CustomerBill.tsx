@@ -8,7 +8,7 @@ import { NATHAN } from "@/lib/salesperson";
 import { readSavedMe } from "@/lib/staff";
 import { supabase } from "@/lib/supabaseClient";
 
-type Bill = { number: number; status: string; name: string; address: string; style: string; price: number; deposit: number; settled: boolean; payments: Array<{ amount: number; paid_on: string; kind: PaymentKind; method?: string }> };
+type Bill = { number: number; status: string; name: string; address: string; style: string; price: number; deposit: number; settled: boolean; coming?: number; payments: Array<{ amount: number; paid_on: string; kind: PaymentKind; method?: string }> };
 const longDay = (d: Date) => d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 const dayOn = (iso: string) => longDay(new Date(`${iso}T12:00:00`));
 
@@ -35,16 +35,51 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
   const [bill, setBill] = React.useState<Bill | null | "failed">();
   const [copied, setCopied] = React.useState(false);
   const [canGoBack, setCanGoBack] = React.useState(false);
+  const [pay, setPay] = React.useState<{ show: boolean; note: string }>({ show: false, note: "" });
+  const [paying, setPaying] = React.useState("");
+  const [justPaid, setJustPaid] = React.useState(false);
+  React.useEffect(() => {
+    if (kind === "receipt") return;
+    let stopped = false;
+    void fetch("/api/pay").then((r) => r.json()).then((p: { on: boolean; open: boolean; test: boolean }) => {
+      if (!stopped && p.on) setPay({ show: p.open || readSavedMe()?.role === "office", note: p.open ? "" : p.test ? "Test only. No real money moves, and customers can't see this." : "Only you and Cam can see this until it's turned on. It moves real money." });
+    }).catch(() => null);
+    // Back from Stripe's page by the back button, the page is as it was left.
+    const onShow = () => setPaying("");
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      stopped = true;
+      window.removeEventListener("pageshow", onShow);
+    };
+  }, [kind]);
+  const goPay = async () => {
+    setPaying("Opening…");
+    try {
+      const { data } = await supabase.auth.getSession();
+      const res = await fetch("/api/pay", { method: "POST", headers: { "content-type": "application/json", ...(data.session ? { authorization: `Bearer ${data.session.access_token}` } : {}) }, body: JSON.stringify({ token }) });
+      const out = (await res.json()) as { ok: boolean; url?: string; reason?: string };
+      if (out.ok && out.url) return window.location.assign(out.url);
+      setPaying(out.reason === "on_its_way" ? "A payment is already on its way, so there's nothing to do." : `That didn't open. Try again, or pay another way below.`);
+    } catch {
+      setPaying("That didn't open. Check your connection and try again.");
+    }
+  };
   React.useEffect(() => {
     let stopped = false;
-    void (async () => {
+    let again = 0;
+    const isBack = new URLSearchParams(window.location.search).get("paid") === "1";
+    const read = async () => {
       const { data, error } = await supabase.rpc("vf_open_invoice", { p_token: token });
       if (stopped) return;
+      setJustPaid(isBack);
+      // Stripe's word can take a moment to get here.
+      if (isBack && data && !Number((data as Bill).coming) && again++ < 5) window.setTimeout(() => void read().catch(() => null), 3000);
       // Only for the office, looking at it from the app.
       setCanGoBack(Boolean(readSavedMe()) && window.history.length > 1);
       // 22P02: not a real link.
       setBill(error && error.code !== "22P02" ? "failed" : ((data as Bill | null) ?? null));
-    })().catch(() => !stopped && setBill("failed"));
+    };
+    void read().catch(() => !stopped && setBill("failed"));
     return () => {
       stopped = true;
     };
@@ -62,6 +97,7 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
   const due = dueNow({ ...bill, paid });
   const last = bill.payments.at(-1);
   const isDone = bill.status === "complete";
+  const coming = Number(bill.coming) || 0;
   return (
     <main className="min-h-dvh bg-white text-[#111] print:min-h-0" style={{ WebkitPrintColorAdjust: "exact", printColorAdjust: "exact" }}>
       <style>{"@page{margin:.4in}@media print{html,body{background:#fff!important}}"}</style>
@@ -113,10 +149,24 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
           )}
         </section>
 
-        {due && !isReceipt ? (
+        {coming || (justPaid && due) ? (
+          <div role="status" className="mt-4 border-2 border-[#244B2A] px-3 py-3 text-center text-[15px]">
+            <b>Thank you! Your {coming ? `${money(coming)} ` : ""}payment is on its way.</b>
+            <div>Bank payments take about 4 business days to clear. There&apos;s nothing else to do.</div>
+          </div>
+        ) : null}
+        {due && !isReceipt && !coming && !justPaid ? (
           <section className="break-inside-avoid">
             <Bar left="How to Pay" />
             <div className="border-x border-b border-[#E6E6E6] px-3 py-3 text-[15px]">
+              {pay.show ? (
+                <div className="mb-3 border-b border-[#E6E6E6] pb-3 print:hidden">
+                  <button type="button" disabled={paying === "Opening…"} onClick={() => void goPay()} className={`min-h-14 w-full text-[18px] font-black text-white ${GREEN}`}>{paying === "Opening…" ? paying : `Pay ${money(due)} from your bank`}</button>
+                  <div className="mt-1 text-[13px]">Opens a secure page from Stripe, where you sign in to your bank. No fee to you.</div>
+                  {pay.note ? <div className="mt-1 text-[13px] font-bold">{pay.note}</div> : null}
+                  {paying && paying !== "Opening…" ? <div role="alert" className={`mt-1 text-[14px] font-bold ${RED}`}>{paying}</div> : null}
+                </div>
+              ) : null}
               <b>Zelle:</b> in your bank&apos;s app, send {money(due)} to our Zelle tag
               <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
                 <span className="break-all text-[17px] font-black">{ZELLE}</span>

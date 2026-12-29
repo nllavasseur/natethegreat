@@ -1,5 +1,6 @@
 -- What customers have paid, what they still owe, and invoices they can open from a
--- text or email. Run once, after scripts/supabase_bills.sql. Safe to run again.
+-- text or email. Run once, after scripts/supabase_bills.sql. Safe to run again, but then run
+-- scripts/supabase_online_payments.sql again too, which adds to three of these functions.
 
 begin;
 

@@ -44,7 +44,7 @@ export function waitingOn(quotes: Quote[], leadIds: Set<string>, now: number): W
 // Finished and not paid off, however long ago.
 const owing = (list: Balance[], now: number): Waiting[] =>
   list
-    .filter((b) => b.status === "complete" && owedOn(b) > 0)
+    .filter((b) => b.status === "complete" && owedOn(b) - Number(b.coming ?? 0) > 0.004)
     .map((b): Waiting => ({ ...toQuote({ id: b.id, status: b.status, customerName: b.name, projectAddress: b.address, phoneNumber: b.phone, totals: { total: owedOn(b) }, updatedAt: Date.parse(b.updated_at) }), why: "pay", days: Math.max(0, Math.floor((now - Date.parse(b.updated_at)) / DAY_MS)), key: `${b.id}:pay`, balance: b }))
     .sort((a, b) => b.days - a.days);
 
@@ -97,7 +97,7 @@ export function useFollowUps(known: any[], leadIds: Set<string>) {
     if (!supabaseConfigured) return setState("failed");
     const params = { limit: 4000, sinceMs: Date.now() - (GIVE_UP_DAYS + 1) * DAY_MS };
     const [quotes, entries, marks, balances] = await Promise.all([fetchCanonicalQuoteSummaries(params), fetchQuotesEntries(params), fetchFollowUps(), fetchBalances()]);
-    if (balances) setOwed(balances === "off" ? [] : balances.jobs.filter((b) => b.status === "complete" && owedOn(b) > 0));
+    if (balances) setOwed(balances === "off" ? [] : balances.jobs.filter((b) => b.status === "complete" && owedOn(b) - Number(b.coming ?? 0) > 0.004));
     const ok = (quotes.ok || entries.ok) && marks !== null;
     if (quotes.ok || entries.ok) setLoaded([...quotes.quotes, ...entries.drafts]);
     // Not while a tap is still saving: these could be from before it.
