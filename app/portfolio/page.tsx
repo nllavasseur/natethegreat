@@ -17,6 +17,8 @@ import {
 } from "@/lib/priceSheet";
 import { DAY_RATE, isRate, MARKUP, REMOVAL } from "@/lib/rates";
 import { pageScroller } from "@/lib/quotesPlace";
+import { OldMark } from "@/components/OldPrice";
+import { categorize, checkedText, usePriceChecks, type SheetCat } from "@/lib/priceChecks";
 import { searchMaterials } from "@/lib/search";
 import { reloadSafely } from "@/lib/supabaseClient";
 import { VINYL_PRICES_DATE, vinylPriceList } from "@/lib/weatherables";
@@ -37,8 +39,6 @@ const TOP_RATES = [
 
 const NEW = "new material";
 
-type SheetCat = "aluminum" | "vinyl" | "wood" | "misc";
-
 type SheetRow = {
   key: string;
   name: string;
@@ -46,15 +46,6 @@ type SheetRow = {
   builtin: boolean;
   cat: SheetCat;
 };
-
-function categorize(name: string, source?: SheetCat): SheetCat {
-  if (source) return source;
-  const n = String(name || "").toLowerCase();
-  if (/mansfield|atlantic|pacific|toledo|terrier|aluminum/.test(n)) return "aluminum";
-  if (/vinyl/.test(n)) return "vinyl";
-  if (/delivery|disposal|equipment|fee|labor|permit|deposit/.test(n)) return "misc";
-  return "wood";
-}
 
 const CATS: Array<{ key: SheetCat | "all"; label: string }> = [
   { key: "wood", label: "Wood" },
@@ -131,6 +122,18 @@ export default function PriceSheetPage() {
     setSaveReason(e instanceof Error ? e.message : "");
   };
   const isDirty = dirty || edited.size > 0;
+  const checks = usePriceChecks();
+  const isOld = (r: SheetRow) => r.cat === "wood" && !isRate(r.key) && Number(r.price) > 0 && checks.isOld(r.name);
+  const [onlyOld, setOnlyOld] = useState(false);
+  const [keepError, setKeepError] = useState("");
+  const keep = async (r: SheetRow) => {
+    setKeepError("");
+    try {
+      await checks.check([r.key, r.name]);
+    } catch {
+      setKeepError(r.key);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -380,6 +383,7 @@ export default function PriceSheetPage() {
       }
       setSavedAt(await savePriceSheet(prices));
       setEdited((prev) => new Set([...prev].filter((k) => k !== row.key)));
+      if (row.cat === "wood") void checks.check([row.key, row.name]).catch(() => null);
       return true;
     } catch (e) {
       failed(where, e);
@@ -414,6 +418,8 @@ export default function PriceSheetPage() {
       }
       const ts = await savePriceSheet(prices);
       setSavedAt(ts);
+      const priced = rows.filter((r) => edited.has(r.key) && r.cat === "wood" && isValidPrice(r.price)).flatMap((r) => [r.key, r.name]);
+      if (priced.length) void checks.check(priced).catch(() => null);
       setDirty(false);
       setEdited(new Set());
     } catch (e) {
@@ -521,13 +527,23 @@ export default function PriceSheetPage() {
         onAt={(n) => pickTab(CATS[n].key)}
         onHeading={setHeading}
         render={(n) => {
-          const list = lists.get(CATS[n].key) ?? [];
+          const whole = lists.get(CATS[n].key) ?? [];
+          const toCheck = whole.filter(isOld);
+          // One being typed in stays, even right after it's checked.
+          const isOnlyOld = onlyOld && CATS[n].key === "wood";
+          const list = isOnlyOld ? whole.filter((r) => isOld(r) || edited.has(r.key)) : whole;
           return (
             <GlassCard className="p-2 overflow-hidden">
+              {CATS[n].key === "wood" && loaded && (toCheck.length || isOnlyOld) ? (
+                <div className="mb-2 rounded-xl border border-[rgba(255,214,10,.5)] bg-[rgba(255,214,10,.10)] p-3">
+                  <div className="text-[13px]">{toCheck.length ? <><b className="text-[rgb(255,214,10)]">* {toCheck.length} price{toCheck.length === 1 ? "" : "s"} not updated in a month.</b> Tap No change if it&apos;s the same, or type the new price and tap Save.</> : <b>✓ Every wood price has been checked.</b>}</div>
+                  <SecondaryButton type="button" aria-pressed={isOnlyOld} className="mt-2 min-h-11 w-full" onClick={() => setOnlyOld((v) => !v)}>{isOnlyOld ? "Show all wood" : "Show only the ones to check"}</SecondaryButton>
+                </div>
+              ) : null}
               {!loaded ? (
                 <div className="p-3 text-sm text-[var(--muted)]">Loading price sheet…</div>
               ) : list.length === 0 ? (
-                <div className="p-3 text-sm text-[var(--muted)]">No matching items.</div>
+                <div className="p-3 text-sm text-[var(--muted)]">{isOnlyOld ? "Nothing left to check here." : "No matching items."}</div>
               ) : (
                 <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
                   {list.slice(0, n === at ? shownRows : NEXT_ROWS).map((r) => {
@@ -545,7 +561,8 @@ export default function PriceSheetPage() {
                         }
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="text-[12px] font-black truncate">{r.name}</div>
+                          <div className={"text-[12px] font-black " + (isOld(r) ? "break-words" : "truncate")}>{r.name}{isOld(r) ? <OldMark /> : null}</div>
+                          {isOld(r) ? <div className="text-[10px] font-bold text-[rgb(255,214,10)]">{keepError === r.key ? "Didn't save. Try again." : checkedText(checks.checkedAt(r.name))}</div> : null}
                           {overridden ? (
                             <div className="text-[10px] text-[var(--muted)]">was ${base.price.toFixed(2)}</div>
                           ) : null}
@@ -564,6 +581,7 @@ export default function PriceSheetPage() {
                             />
                           </div>
                           {saveButton(r)}
+                          {isOld(r) && !edited.has(r.key) ? <SecondaryButton type="button" className="min-h-10 shrink-0 !px-2 text-[12px]" aria-label={`No change to ${r.name}`} onClick={() => void keep(r)}>No change</SecondaryButton> : null}
                           {!r.builtin ? (
                             <button
                               type="button"
