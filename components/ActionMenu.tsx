@@ -10,6 +10,8 @@ export type MenuAction = {
   note?: string;
   disabled?: boolean;
   danger?: boolean;
+  // A small dot, for something new inside.
+  isNew?: boolean;
   // A line above it, to set it apart from the ones before.
   divider?: boolean;
 };
@@ -17,6 +19,8 @@ export type MenuAction = {
 export type OpenMenu = { title: string; actions: MenuAction[]; anchor: { top: number; bottom: number; right: number } };
 
 const EDGE_PX = 8;
+
+export const NewDot = ({ label, className = "" }: { label: string; className?: string }) => <span role="img" aria-label={label} className={"inline-block h-2 w-2 shrink-0 rounded-full bg-[rgb(255,90,80)] " + className} />;
 
 export function DotsButton({ label, title, actions, onOpen }: { label: string; title: string; actions: MenuAction[]; onOpen: (menu: OpenMenu) => void }) {
   return (
@@ -31,13 +35,14 @@ export function DotsButton({ label, title, actions, onOpen }: { label: string; t
         const { top, bottom, right } = e.currentTarget.getBoundingClientRect();
         onOpen({ title, actions, anchor: { top, bottom, right } });
       }}
-      className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.08)] hover:bg-[rgba(255,255,255,.14)]"
+      className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.08)] hover:bg-[rgba(255,255,255,.14)]"
     >
       <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true">
         <circle cx="5" cy="12" r="2" />
         <circle cx="12" cy="12" r="2" />
         <circle cx="19" cy="12" r="2" />
       </svg>
+      {actions.some((a) => a.isNew) ? <NewDot label="Something new" className="absolute right-1.5 top-1.5" /> : null}
     </button>
   );
 }
@@ -96,7 +101,7 @@ export function ActionMenu({ menu, onClose }: { menu: OpenMenu; onClose: () => v
               (a.danger ? "text-[rgb(255,150,150)]" : "")
             }
           >
-            {a.label}
+            {a.label}{a.isNew ? <NewDot label="New" className="ml-2 align-middle" /> : null}
             {a.note ? <span className="block text-[12px] font-normal text-[var(--muted)]">{a.note}</span> : null}
           </button>
         ))}

@@ -37,7 +37,8 @@ import {
 } from "@/lib/schedule";
 import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
 import DigTickets, { DigSetupLink } from "@/components/DigTickets";
-import WaitingDigs, { useDigAlerts, WaitingBar } from "@/components/WaitingDigs";
+import { markDigsSeen } from "@/lib/dig";
+import WaitingDigs, { useDigAlerts, useNewDigs, WaitingBar } from "@/components/WaitingDigs";
 import { NoteForm, NoteMessage, canFinish, OfficeNote, officeTargets, Panel } from "@/components/CrewNotes";
 import NotePhotos from "@/components/NotePhotos";
 import CopyAddress from "@/components/CopyAddress";
@@ -63,7 +64,7 @@ import { readSavedMe } from "@/lib/staff";
 import QuotePicker, { type PickedQuote, type PickerKind } from "@/components/QuotePicker";
 import SiteVisitForm from "@/components/SiteVisitForm";
 import { useRouter } from "next/navigation";
-import { ActionMenu, DotsButton, type MenuAction, type OpenMenu } from "@/components/ActionMenu";
+import { ActionMenu, DotsButton, NewDot, type MenuAction, type OpenMenu } from "@/components/ActionMenu";
 import { searchItems } from "@/lib/search";
 import { getCalendarDraftsSession, setCalendarDraftsSession } from "@/lib/sessionDraftsCache";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
@@ -2150,6 +2151,7 @@ export default function CalendarPage() {
   const [digJob, setDigJobOpen] = React.useState<{ id: string; name: string } | null>(null);
   const [digsOpen, setDigsOpen] = React.useState(false);
   const digAlerts = useDigAlerts();
+  const newDigs = useNewDigs();
   const [losingDay, setLosingDay] = React.useState("");
   const [addingFile, setAddingFile] = React.useState<{ kind: FileKind; job: { id: string; name: string } } | null>(null);
   const [orderJob, setOrderJob] = React.useState<ToDoJob | null>(null);
@@ -3730,7 +3732,7 @@ export default function CalendarPage() {
                           photoInputRef.current?.click();
                         }
                       },
-                      ...(isEstimate ? [] : [{ label: "Call Ohio 811", note: address.trim(), divider: true, onSelect: () => window.location.assign("tel:+18003622764") }, { label: "Dig tickets", note: digAlerts.warned.has(String(j.id)) ? "High priority line. Read it" : "Answers from your email", onSelect: () => setDigJobOpen({ id: String(j.id), name: String(j.customerName || (j as any).title || "Job") }) }]),
+                      ...(isEstimate ? [] : [{ label: "Call Ohio 811", note: address.trim(), divider: true, onSelect: () => window.location.assign("tel:+18003622764") }, { label: "Dig tickets", isNew: newDigs.has(String(j.id)), note: digAlerts.warned.has(String(j.id)) ? "High priority line. Read it" : "Answers from your email", onSelect: () => setDigJobOpen({ id: String(j.id), name: String(j.customerName || (j as any).title || "Job") }) }]),
                       ...(["receipt", "dig", "contract"] as const)
                         .filter((kind) => !isEstimate || kind === "contract")
                         .map((kind): MenuAction => ({ label: kind === "contract" ? "Add signed contract" : kind === "dig" ? "Add dig ticket #" : "Add expense", note: kind === "receipt" ? "Receipt photo is optional" : undefined, onSelect: () => setAddingFile({ kind, job: { id: String(j.id), name: String(j.customerName || (j as any).title || "Job") } }) })),
@@ -4107,7 +4109,7 @@ export default function CalendarPage() {
           <div className="text-lg font-black">Dig tickets</div>
           <div className="break-words text-sm">{digJob.name}</div>
           <div className="mt-3 min-h-0 touch-pan-y overflow-y-auto overflow-x-hidden overscroll-contain">
-            <DigTickets key={digJob.id} jobId={digJob.id} isOffice empty={<div className="text-sm">None yet. They show up here when a utility emails you or Cam about this address.<div><DigSetupLink /></div></div>} />
+            <DigTickets key={digJob.id} jobId={digJob.id} isOffice onShown={markDigsSeen} empty={<div className="text-sm">None yet. They show up here when a utility emails you or Cam about this address.<div><DigSetupLink /></div></div>} />
           </div>
           <SecondaryButton className="mt-3 min-h-11" onClick={() => setDigJobOpen(null)}>Close</SecondaryButton>
         </Panel>
@@ -5428,8 +5430,9 @@ export default function CalendarPage() {
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="text-sm font-black truncate">
-                        {j.customerName || j.title || j.projectAddress || j.selectedStyle?.name || "Job"}
+                      <div className="flex items-center gap-2 text-sm font-black">
+                        <span className="min-w-0 truncate">{j.customerName || j.title || j.projectAddress || j.selectedStyle?.name || "Job"}</span>
+                        {(j as any).status !== "estimate" && newDigs.has(String(j.id)) ? <NewDot label="New dig ticket" /> : null}
                       </div>
                       <div className="text-[11px] text-[var(--muted)] mt-1 truncate">
                         {j.title && j.customerName ? j.title : ""}

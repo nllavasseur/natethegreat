@@ -72,7 +72,7 @@ function Ticket({ dig, jobId, isOffice, canAdd, photos, onPhotos }: { dig: DigTi
 }
 
 // Every dig ticket on one job. empty: what to show when there are none.
-export default function DigTickets({ jobId, isOffice, canAdd = true, empty = null, frame = (x) => x }: { jobId: string; isOffice: boolean; canAdd?: boolean; empty?: React.ReactNode; frame?: (x: React.ReactNode) => React.ReactNode }) {
+export default function DigTickets({ jobId, isOffice, canAdd = true, empty = null, frame = (x) => x, onShown }: { onShown?: (digs: DigTicket[]) => void; jobId: string; isOffice: boolean; canAdd?: boolean; empty?: React.ReactNode; frame?: (x: React.ReactNode) => React.ReactNode }) {
   const [digs, setDigs] = React.useState<DigTicket[] | "off" | null>(null);
   const [photos, setPhotos] = React.useState<InstallPhoto[]>([]);
   const [failed, setFailed] = React.useState(false);
@@ -98,6 +98,9 @@ export default function DigTickets({ jobId, isOffice, canAdd = true, empty = nul
       document.removeEventListener("visibilitychange", load);
     };
   }, [jobId, loadPhotos]);
+  React.useEffect(() => {
+    if (Array.isArray(digs)) onShown?.(digs);
+  }, [digs, onShown]);
   if (digs === "off") return isOffice && empty ? <div className="text-sm">Dig tickets aren&apos;t set up in Supabase yet.</div> : null;
   if (!digs) return empty ? <div className="text-sm">{failed ? "Couldn't load these. Check your signal." : "Loading…"}</div> : null;
   if (!digs.length) return empty;

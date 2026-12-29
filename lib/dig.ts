@@ -7,6 +7,7 @@ export type DigReply = { id: string; ticket: string; utility: string; subject: s
 export type DigTicket = { ticket: string; address: string; place: string; quote_id: string | null; matched_by: string | null; dismissed: boolean; note: string; created_at: string; replies: DigReply[] };
 
 export const DIG_CHANGED = "vf-dig-changed";
+export const DIGS_SEEN = "vf-digs-seen";
 const changed = () => window.dispatchEvent(new Event(DIG_CHANGED));
 
 async function withReplies(tickets: any[]): Promise<DigTicket[] | null> {
@@ -36,6 +37,51 @@ export async function fetchDigAlerts(): Promise<{ waiting: DigTicket[]; warned: 
   const jobs = names.length ? await supabase.from("vf_dig_tickets").select("quote_id").in("ticket", names) : { data: [], error: null };
   if (!waiting || jobs.error) return null;
   return { waiting, warned: new Set((jobs.data as Array<{ quote_id: string | null }>).map((t) => t.quote_id ?? "").filter(Boolean)) };
+}
+
+// Which emails this phone has opened. The other phones keep their own.
+const SEEN = "vf_digs_seen_v1";
+const RECENT = 500;
+function readSeen(): Set<string> | null {
+  try {
+    const list = JSON.parse(window.localStorage.getItem(SEEN) || "null");
+    return Array.isArray(list) ? new Set(list) : null;
+  } catch {
+    return null;
+  }
+}
+function saveSeen(ids: string[]) {
+  try {
+    window.localStorage.setItem(SEEN, JSON.stringify(ids));
+  } catch {
+    // storage is full or off
+  }
+}
+// Jobs with a ticket email this phone hasn't opened. Null when it couldn't be read.
+export async function fetchNewDigJobs(): Promise<Set<string> | null> {
+  const { data, error } = await supabase.from("vf_dig_mails").select("id,ticket").order("received_at", { ascending: false }).limit(RECENT);
+  if (error) return null;
+  const mails = data as Array<{ id: string; ticket: string }>;
+  const seen = readSeen();
+  // The first time, only what comes after this is new.
+  if (!seen) {
+    saveSeen(mails.map((m) => m.id));
+    return new Set();
+  }
+  const tickets = [...new Set(mails.filter((m) => !seen.has(m.id)).map((m) => m.ticket))];
+  if (!tickets.length) return new Set();
+  const jobs = await supabase.from("vf_dig_tickets").select("quote_id").in("ticket", tickets);
+  if (jobs.error) return null;
+  return new Set((jobs.data as Array<{ quote_id: string | null }>).map((t) => t.quote_id ?? "").filter(Boolean));
+}
+export function markDigsSeen(digs: DigTicket[]) {
+  const seen = readSeen();
+  if (!seen) return;
+  const fresh = digs.flatMap((d) => d.replies.map((r) => r.id)).filter((id) => !seen.has(id));
+  if (!fresh.length) return;
+  // Newest last. More than are ever looked at, so none come back as new.
+  saveSeen([...seen, ...fresh].slice(-RECENT * 4));
+  window.dispatchEvent(new Event(DIGS_SEEN));
 }
 
 async function call(name: string, args: Record<string, unknown>) {

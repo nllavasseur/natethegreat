@@ -7,7 +7,7 @@ import DigReplies from "@/components/DigReplies";
 import { DigSetupLink } from "@/components/DigTickets";
 import QuotePicker from "@/components/QuotePicker";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
-import { DIG_CHANGED, fetchDigAlerts, setDigJob, type DigTicket } from "@/lib/dig";
+import { DIG_CHANGED, DIGS_SEEN, fetchDigAlerts, fetchNewDigJobs, setDigJob, type DigTicket } from "@/lib/dig";
 
 const CHECK_MS = 60_000;
 
@@ -31,6 +31,32 @@ export function useDigAlerts() {
     };
   }, []);
   return alerts;
+}
+
+// Jobs with a ticket this phone hasn't opened yet.
+export function useNewDigs() {
+  const [jobs, setJobs] = React.useState<Set<string>>(new Set());
+  React.useEffect(() => {
+    let latest = 0;
+    const load = () => {
+      if (document.visibilityState !== "visible") return;
+      const mine = ++latest;
+      void fetchNewDigJobs().catch(() => null).then((next) => next && mine === latest && setJobs(next));
+    };
+    const first = window.setTimeout(load, 0);
+    const poll = window.setInterval(load, CHECK_MS);
+    const events = [DIG_CHANGED, DIGS_SEEN];
+    events.forEach((e) => window.addEventListener(e, load));
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      latest = -1;
+      window.clearTimeout(first);
+      window.clearInterval(poll);
+      events.forEach((e) => window.removeEventListener(e, load));
+      document.removeEventListener("visibilitychange", load);
+    };
+  }, []);
+  return jobs;
 }
 
 export const WaitingBar = ({ count, onOpen }: { count: number; onOpen: () => void }) =>
