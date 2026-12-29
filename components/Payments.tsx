@@ -163,6 +163,7 @@ export function PaymentsCard({ job, refreshKey }: { job: { id: string; name: str
       ) : b ? (
         <>
           <div className={"mt-2 flex items-baseline justify-between gap-3 pt-2 text-lg font-black " + LINE}><span>{owed ? "Still owes" : "Paid in full"}</span><span className={"tabular-nums " + (owed ? "text-[rgb(255,214,10)]" : "text-[rgb(150,240,190)]")}>{money(owed || Number(b.paid))}</span></div>
+          {(all?.online ?? []).filter((p) => p.quote_id === job.id && p.status !== "pending").map((p) => <div key={p.id} role="alert" className="mt-1 rounded-xl border border-[rgb(255,120,120)] bg-[rgb(96,28,26)] p-3 text-[13px] font-extrabold">{money(Number(p.amount))} {p.status === "failed" ? "didn't go through. Their bank turned it down." : "was taken back by their bank after it cleared."}</div>)}
           {Number(b.coming) ? <div className="mt-1 rounded-xl border border-[rgba(255,214,10,.6)] p-3 text-[13px] font-extrabold">{money(Number(b.coming))} is on its way from their bank. It isn&apos;t counted until it clears, in about 4 business days.</div> : null}
           {b.status === "sold" && dueNow(b) && !Number(b.coming) ? <div className="text-[13px]">{money(dueNow(b))} of that is the deposit.</div> : null}
           {dueNow(b) && !Number(b.coming) ? <div className="mt-3"><BillButtons balance={b} /></div> : null}

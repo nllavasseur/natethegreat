@@ -2,14 +2,17 @@ import { customerFirstName } from "@/lib/contractEmail";
 import { money } from "@/lib/money";
 import { isNotSetUp } from "@/lib/staff";
 import { supabase } from "@/lib/supabaseClient";
+import { dayOf, shiftDay } from "@/lib/timeMath";
 
 export const PAYMENT_KINDS = { deposit: "Deposit", final: "Final payment", other: "Payment" } as const;
 export type PaymentKind = keyof typeof PAYMENT_KINDS;
-export type Payment = { id: string; quote_id: string; amount: number; paid_on: string; kind: PaymentKind; method: string; added_by_name: string };
+export type Payment = { id: string; quote_id: string; amount: number; paid_on: string; kind: PaymentKind; method: string; added_by_name: string; name?: string | null };
+// Paid from their bank through Stripe, and either not cleared yet or turned down.
+export type OnlinePayment = { id: string; quote_id: string; name: string; amount: number; status: "pending" | "failed" | "returned"; is_test: boolean; at: string; changed_at: string };
 // coming: paid online from their bank, but not cleared yet.
 // settled: finished before payments were tracked, so it's taken as paid.
 export type Balance = { id: string; status: "sold" | "complete"; name: string; address: string; phone: string; email: string; price: number; deposit: number; paid: number; settled: boolean; coming?: number; updated_at: string };
-export type Balances = { jobs: Balance[]; payments: Payment[] };
+export type Balances = { jobs: Balance[]; payments: Payment[]; online?: OnlinePayment[] };
 
 type Owed = { status: string; price: number; deposit: number; paid: number; settled: boolean };
 const cents = (n: number) => Math.round(n * 100) / 100;
@@ -42,6 +45,33 @@ export async function setSettled(jobId: string, isSettled: boolean) {
   const { error } = await supabase.rpc("vf_set_settled", { p_job: jobId, p_settled: isSettled });
   if (error) throw error;
   changed();
+}
+export async function handleOnline(id: string) {
+  const { error } = await supabase.rpc("vf_handle_online", { p_session: id });
+  if (error) throw error;
+  changed();
+}
+// Asks Stripe itself, in case its message never got here. True if something changed.
+export async function checkStripe(): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const res = await fetch("/api/pay/check", { method: "POST", headers: { authorization: `Bearer ${data.session?.access_token ?? ""}` } });
+    const news = Number(((await res.json()) as { news?: number }).news) || 0;
+    if (news) changed();
+    return news > 0;
+  } catch {
+    return false;
+  }
+}
+// About when a bank payment clears: four days the banks are open.
+export function clearsOn(at: string) {
+  let day = dayOf(at);
+  for (let left = 4; left; ) {
+    day = shiftDay(day, 1);
+    const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
+    if (weekday && weekday !== 6 && !/-(01-01|07-04|12-25)$/.test(day)) left--;
+  }
+  return day;
 }
 export async function invoiceLink(jobId: string) {
   const { data, error } = await supabase.rpc("vf_invoice_link", { p_job: jobId });

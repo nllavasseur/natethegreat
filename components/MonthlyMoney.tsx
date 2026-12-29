@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import React from "react";
 import { GasRow } from "@/components/AddGas";
 import { Panel } from "@/components/CrewNotes";
@@ -10,7 +9,7 @@ import { csv, type JobNumbers } from "@/lib/jobReport";
 import { gasPlace, gasTotal, type Gas } from "@/lib/gas";
 import { money } from "@/lib/money";
 import { endBill, EVERY, isDue, monthAfter, monthlyMoney, saveBill, type Bill, type MoneyRow, type MonthWages } from "@/lib/monthly";
-import { owedOn, type Balances } from "@/lib/payments";
+import { type Balances } from "@/lib/payments";
 import { isNotSetUp } from "@/lib/staff";
 import { lastMonthly, loadMonthly } from "@/lib/totalsData";
 
@@ -232,7 +231,6 @@ export default function MonthlyMoney({ jobs, weekly, year, since, today, refresh
   const isAll = year === "all";
   const list = Array.isArray(bills) ? bills : [];
   const paid = balances === "off" ? null : balances;
-  const owing = (paid?.jobs ?? []).filter((b) => b.status === "complete" && owedOn(b) > 0).sort((a, b) => owedOn(b) - owedOn(a));
   // Only up to now: what hasn't happened would look like money lost.
   const span = (y: string) => [...Array(12).keys()].map((n) => `${y}-${String(n + 1).padStart(2, "0")}`);
   const rowsFor = (y: string) => monthlyMoney({ months: span(y).filter((m) => m <= thisMonth), jobs, wages: wages ?? {}, bills: list, balances: paid, gas, weekly, since, today });
@@ -298,12 +296,6 @@ export default function MonthlyMoney({ jobs, weekly, year, since, today, refresh
             {old.length ? <details className="mt-3"><summary className="min-h-10 cursor-pointer text-[13px] font-extrabold">Stopped and past, {old.length}</summary>{old.map(billRow)}</details> : null}
           </GlassCard>
           <GasCard gas={gas.filter((g) => isAll || g.bought_on.startsWith(year))} names={new Map((paid?.jobs ?? []).map((b) => [b.id, b.name]))} onChanged={onChanged} />
-          {owing.length ? (
-            <GlassCard className="p-4">
-              <div className="flex items-baseline justify-between gap-3"><div className="text-base font-black">Customers owe you</div><div className="text-[15px] font-black tabular-nums text-[rgb(255,214,10)]">{money(owing.reduce((n, b) => n + owedOn(b), 0))}</div></div>
-              {owing.map((b) => <Link key={b.id} href={`/jobs/${encodeURIComponent(b.id)}`} className={"mt-2 flex min-h-11 items-start justify-between gap-3 pt-2 text-sm " + LINE}><span className="min-w-0 break-words font-extrabold underline underline-offset-2">{b.name}</span><span className="shrink-0 font-extrabold tabular-nums">{money(owedOn(b))}</span></Link>)}
-            </GlassCard>
-          ) : null}
           {past.length > 1 ? (
             <GlassCard className="p-4"><div className="text-base font-black">{isAll ? "All years" : `All of ${year}${year === today.slice(0, 4) ? " so far" : ""}`}</div>{detail(total)}</GlassCard>
           ) : null}

@@ -17,6 +17,8 @@ create table if not exists public.vf_online_payments (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- One that bounced stays on the Payments page until someone says it's handled.
+alter table public.vf_online_payments add column if not exists handled_at timestamptz null;
 create index if not exists vf_online_payments_idx on public.vf_online_payments (workspace_id, quote_id);
 alter table public.vf_online_payments enable row level security;
 revoke all on public.vf_online_payments from anon, authenticated;
@@ -102,6 +104,18 @@ end $$;
 revoke all on function public.vf_online_event(text, uuid, text, text, text, numeric, boolean) from public, anon, authenticated;
 grant execute on function public.vf_online_event(text, uuid, text, text, text, numeric, boolean) to anon;
 
+create or replace function public.vf_handle_online(p_session text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.vf_is_office() then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  update public.vf_online_payments o set handled_at = now()
+  where o.session_id = p_session and o.workspace_id = public.vf_my_workspace() and o.status in ('failed', 'returned');
+end $$;
+revoke all on function public.vf_handle_online(text) from public, anon, authenticated;
+grant execute on function public.vf_handle_online(text) to authenticated;
+
 -- Every sold or finished job with what's been paid, what's on its way, and every payment.
 create or replace function public.vf_balances()
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -123,7 +137,11 @@ begin
       left join (select z.quote_id, sum(z.amount) as coming from public.vf_online_payments z where z.workspace_id = ws and z.status = 'pending' group by 1) o on o.quote_id = q.id
       left join public.vf_settled_jobs x on x.workspace_id = ws and x.quote_id = q.id
       where q.workspace_id = ws and q.status in ('sold', 'complete') and not starts_with(q.id, 'vf_')), '[]'),
-    'payments', coalesce((select jsonb_agg(jsonb_build_object('id', y.id, 'quote_id', y.quote_id, 'amount', y.amount, 'paid_on', y.paid_on, 'kind', y.kind, 'method', y.method, 'added_by_name', y.added_by_name) order by y.paid_on, y.created_at)
+    'online', coalesce((select jsonb_agg(jsonb_build_object('id', o.session_id, 'quote_id', o.quote_id, 'name', coalesce(nullif(trim(q.customer_name), ''), nullif(trim(q.title), ''), 'Job'),
+        'amount', o.amount, 'status', o.status, 'is_test', o.is_test, 'at', o.created_at, 'changed_at', o.updated_at) order by o.created_at desc)
+      from public.vf_online_payments o left join public.vf_quotes q on q.workspace_id = ws and q.id = o.quote_id
+      where o.workspace_id = ws and (o.status = 'pending' or (o.status in ('failed', 'returned') and o.handled_at is null))), '[]'),
+    'payments', coalesce((select jsonb_agg(jsonb_build_object('name', (select coalesce(nullif(trim(q.customer_name), ''), nullif(trim(q.title), ''), 'Job') from public.vf_quotes q where q.workspace_id = ws and q.id = y.quote_id), 'id', y.id, 'quote_id', y.quote_id, 'amount', y.amount, 'paid_on', y.paid_on, 'kind', y.kind, 'method', y.method, 'added_by_name', y.added_by_name) order by y.paid_on, y.created_at)
       from public.vf_payments y where y.workspace_id = ws), '[]'));
 end $$;
 

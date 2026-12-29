@@ -80,6 +80,26 @@ export async function payPage(p: { token: string; number: number; cents: number;
   throw new Error("stripe expired");
 }
 
+type Finished = { id: string; invoice: string; intent: string; amount: number; isTest: boolean; status: "pending" | "paid" | "failed" };
+// Every invoice someone finished paying on Stripe's page lately, and how it stands now.
+export async function finishedLately(days = 21): Promise<Finished[]> {
+  const out: Finished[] = [];
+  let after = "";
+  do {
+    const query = new URLSearchParams({ limit: "100", status: "complete", "created[gte]": String(Math.floor(Date.now() / 1000) - days * 86_400), "expand[]": "data.payment_intent", ...(after ? { starting_after: after } : {}) });
+    const res = await fetch(`${process.env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/checkout/sessions?${query}`, { headers: { authorization: `Bearer ${key()}`, "stripe-version": API_VERSION }, signal: AbortSignal.timeout(20_000) });
+    const page = await res.json();
+    if (!res.ok) throw new StripeError(res.status, String(page?.error?.message ?? ""));
+    for (const s of page.data as any[]) {
+      if (!s.metadata?.invoice) continue;
+      const how = String(s.payment_intent?.status ?? "");
+      out.push({ id: s.id, invoice: s.metadata.invoice, intent: String(s.payment_intent?.id ?? ""), amount: Number(s.amount_total) / 100, isTest: !s.livemode, status: s.payment_status === "paid" ? "paid" : how === "requires_payment_method" || how === "canceled" ? "failed" : "pending" });
+    }
+    after = page.has_more ? String(page.data.at(-1)?.id ?? "") : "";
+  } while (after && out.length < 1000);
+  return out;
+}
+
 const FRESH_SECONDS = 300;
 // Whether Stripe really sent this. body has to be exactly what came in.
 export function isFromStripe(body: string, header: string, now = Date.now()) {
