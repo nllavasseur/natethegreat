@@ -13,6 +13,7 @@ import SwipeBar from "@/components/SwipeBar";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { markCalendarReturn } from "@/lib/calendarPlace";
 import { ContractsCard } from "@/components/ContractActions";
+import { WarrantyCard } from "@/components/WarrantyRequests";
 import { CONTRACTS_CHANGED } from "@/lib/contracts";
 import { fetchDraft } from "@/lib/draftsStore";
 import { saveFile } from "@/lib/fileBundle";
@@ -192,6 +193,8 @@ export default function JobFilePage() {
           </GlassCard>
 
           <ContractsCard jobId={id} signHref={`/estimates/contract?draft=${encodeURIComponent(id)}&sign=1`} />
+
+          <WarrantyCard jobId={id} />
 
           <PaymentsCard job={{ id, name }} refreshKey={draft} />
 

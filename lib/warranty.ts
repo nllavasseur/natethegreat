@@ -37,3 +37,6 @@ export const warrantyFor = (email: string): WarrantyPart[] => [
   },
   { title: "Good to Know", lines: ["This warranty covers the fence built under the contract it came with, at that address. You may have other rights under Ohio law."] }
 ];
+
+// What someone wrote, without the email they were answering.
+export const newWords = (body: string) => body.split(/\n\s*(?:On [^\n]*(?:\n[^\n]*)?wrote:|-{2,} ?Original Message|From: [^\n]+\n(?:Sent|Date): )/i)[0].replace(/\n(?:>[^\n]*\n?)+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();

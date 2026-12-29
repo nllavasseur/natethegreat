@@ -34,6 +34,13 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
   utilities' answers to `/api/dig-mail`. `scripts/supabase_dig.sql` matches them to a job by address, only when exactly one fits.
 - Never have the app say it's safe to dig. Show the utilities' own words.
 
+## Contracts and warranty
+- Signed in the app or from `/sign/<token>` (`lib/contracts.ts`, `scripts/supabase_contracts.sql`). Each link keeps its own copy of the contract
+  and warranty (`lib/warranty.ts`), so later edits don't change it. Signing marks the job Sold and opens its invoice.
+- An office phone makes the PDF and files it (`SignedFiler`), since customers can't add to a job's files.
+- Warranty requests are emails with "warranty" in the subject, sent by the same Gmail script as dig tickets (`lib/digScript.ts`). Changing that
+  script means Nate and Cam each have to paste in a new one.
+
 ## App restarts
 - `/restarts` lists when and why the app reloaded on that device. Nothing links to it, at Nate's request.
 

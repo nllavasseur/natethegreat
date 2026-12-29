@@ -1452,7 +1452,7 @@ export function renderContractPdfFile(data: ContractData, docTitle: string, scal
     ctx.fillText("Date", x3, y + 4);
     if (signed) {
       ctx.font = `400 6.5px ${FONT}`;
-      ctx.fillText(`Signed electronically by ${signed.name}, ${signed.at.toLocaleString("en-US", { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })}`, x1, y + 16);
+      ctx.fillText(`I agree to the terms of cost and scope of work. Signed electronically by ${signed.name}, ${signed.at.toLocaleString("en-US", { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })}`, x1, y + 16);
       y += 8;
     }
     y += 22;

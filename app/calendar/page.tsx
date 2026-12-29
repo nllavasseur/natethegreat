@@ -39,6 +39,8 @@ import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type C
 import { ContractsPanel, useContracts } from "@/components/ContractActions";
 import DigTickets, { DigSetupLink } from "@/components/DigTickets";
 import { markDigsSeen } from "@/lib/dig";
+import { useWarranty, WarrantyBar, WarrantyPanel } from "@/components/WarrantyRequests";
+import { needsYou } from "@/lib/warrantyRequests";
 import WaitingDigs, { useDigAlerts, useNewDigs, WaitingBar } from "@/components/WaitingDigs";
 import { NoteForm, NoteMessage, canFinish, OfficeNote, officeTargets, Panel } from "@/components/CrewNotes";
 import NotePhotos from "@/components/NotePhotos";
@@ -2159,6 +2161,9 @@ export default function CalendarPage() {
   const contracts = useContracts(null);
   const unsigned = Array.isArray(contracts) ? contracts.filter((c) => !c.signed_at).length : 0;
   const [contractsOpen, setContractsOpen] = React.useState(false);
+  const warranty = useWarranty(null);
+  const warrantyNews = Array.isArray(warranty) ? warranty.filter(needsYou).length : 0;
+  const [warrantyOpen, setWarrantyOpen] = React.useState(false);
   const [losingDay, setLosingDay] = React.useState("");
   const [addingFile, setAddingFile] = React.useState<{ kind: FileKind; job: { id: string; name: string } } | null>(null);
   const [orderJob, setOrderJob] = React.useState<ToDoJob | null>(null);
@@ -3036,7 +3041,8 @@ export default function CalendarPage() {
               { label: "New note", note: "To one person, the crew or everyone", onSelect: () => setNoteForm({ day: null }) },
               { label: "All notes", note: "Look back and see who's read them", onSelect: () => router.push("/notes") },
               { label: "Dig tickets", note: digAlerts.waiting.length ? `${digAlerts.waiting.length} need a job picked` : "From your email", onSelect: () => setDigsOpen(true) },
-              { label: "Contracts", note: unsigned ? `${unsigned} waiting to be signed` : "Sent, opened and signed", onSelect: () => setContractsOpen(true) }
+              { label: "Contracts", note: unsigned ? `${unsigned} waiting to be signed` : "Sent, opened and signed", onSelect: () => setContractsOpen(true) },
+              { label: "Warranty", note: warrantyNews ? `${warrantyNews} to look at` : "Requests from your email", onSelect: () => setWarrantyOpen(true) }
             ]}
           />
         </div>
@@ -4166,6 +4172,7 @@ export default function CalendarPage() {
           <SecondaryButton className="mt-3 min-h-11" onClick={() => setDigJobOpen(null)}>Close</SecondaryButton>
         </Panel>
       ) : null}
+      {warrantyOpen ? <WarrantyPanel list={warranty} onClose={() => { setWarrantyOpen(false); void loadVisits(); }} /> : null}
       {contractsOpen ? <ContractsPanel list={contracts} onClose={() => setContractsOpen(false)} /> : null}
       {digsOpen ? <WaitingDigs digs={digAlerts.waiting} known={draftsPatched} onClose={() => setDigsOpen(false)} /> : null}
       {addingFile ? <AddJobFile job={addingFile.job} kind={addingFile.kind} onClose={() => setAddingFile(null)} onDone={() => setAddingFile(null)} /> : null}
@@ -5201,6 +5208,7 @@ export default function CalendarPage() {
       ) : null}
       {timeOffError ? <div role="alert" className="px-1 text-sm font-extrabold">{timeOffError}</div> : null}
 
+      <WarrantyBar count={warrantyNews} onOpen={() => setWarrantyOpen(true)} />
       <WaitingBar count={digAlerts.waiting.length} onOpen={() => setDigsOpen(true)} />
       {toDoNow.count || toDoNow.upcoming.length ? (
         <button

@@ -9,6 +9,7 @@ import { cancelContract, contractError, contractLink, contractMailUrl, CONTRACTS
 import { saveFile } from "@/lib/fileBundle";
 import { money } from "@/lib/money";
 import { readSavedMe } from "@/lib/staff";
+import { fileWarrantyPhotos } from "@/lib/warrantyRequests";
 import { clockTime, dayName, dayOf } from "@/lib/timeMath";
 
 const LINE = "border-t border-[rgba(255,255,255,.2)]";
@@ -154,10 +155,10 @@ export function ContractsPanel({ list, onClose }: { list: SentContract[] | "off"
   );
 }
 
-// Whichever office phone is open files what's been signed.
+// Whichever office phone is open files what's been signed, and photos from warranty emails.
 export function SignedFiler() {
   React.useEffect(() => {
-    const run = () => document.visibilityState === "visible" && readSavedMe()?.role === "office" && void fileSigned();
+    const run = () => document.visibilityState === "visible" && readSavedMe()?.role === "office" && void Promise.all([fileSigned(), fileWarrantyPhotos()]);
     const first = window.setTimeout(run, 3000);
     const poll = window.setInterval(run, CHECK_MS);
     document.addEventListener("visibilitychange", run);

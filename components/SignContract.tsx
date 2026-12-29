@@ -258,7 +258,7 @@ export default function SignContract({ data, title, was, note, onSubmit, onSendL
                 </div>
               ))}
               {signers.length > 1 ? <div className="text-[13px]">Anyone who isn&apos;t here can be left blank and sign another time.</div> : null}
-              <label className="flex min-h-11 touch-manipulation items-start gap-3 text-[14px]"><input type="checkbox" className="mt-0.5 h-6 w-6 shrink-0" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />I&apos;ve read this contract{both}, I agree to {both ? "them" : "it"}, and I&apos;m signing electronically.</label>
+              <label className="flex min-h-11 touch-manipulation items-start gap-3 text-[14px]"><input type="checkbox" className="mt-0.5 h-6 w-6 shrink-0" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />I&apos;ve read and accept this contract{both}. I agree to the terms of cost and scope of work, and I&apos;m signing electronically.</label>
             </div>
             {alert}
             <div className="mt-3 grid grid-cols-2 gap-2">
