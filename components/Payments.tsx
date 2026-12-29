@@ -4,7 +4,7 @@ import React from "react";
 import { Panel } from "@/components/CrewNotes";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { money } from "@/lib/money";
-import { addPayment, dueNow, fetchBalances, invoiceEmailUrl, invoiceLink, invoiceTextUrl, owedOn, PAYMENT_KINDS, paymentError, removePayment, setSettled, type Balance, type Balances, type PaymentKind } from "@/lib/payments";
+import { addPayment, dueNow, fetchBalances, billEmailUrl, billTextUrl, invoiceLink, owedOn, PAYMENT_KINDS, paymentError, receiptLink, removePayment, setSettled, type Balance, type Balances, type BillKind, type PaymentKind } from "@/lib/payments";
 import { readSavedMe } from "@/lib/staff";
 import { dayName, dayOf } from "@/lib/timeMath";
 
@@ -19,6 +19,8 @@ export function AddPayment({ job, onDone, onClose }: { job: { id: string; name: 
   const [method, setMethod] = React.useState("Check");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
+  // Saved, and ready to send them a receipt.
+  const [saved, setSaved] = React.useState<Balance | null>(null);
   React.useEffect(() => {
     let stopped = false;
     void fetchBalances().then((all) => {
@@ -46,12 +48,24 @@ export function AddPayment({ job, onDone, onClose }: { job: { id: string; name: 
       // Not the final one if it leaves something owed.
       const isPart = kind === "final" && balance && !balance.settled && value < owed - 0.004;
       await addPayment({ jobId: job.id, amount: value, paidOn, kind: isPart ? "other" : kind, method });
-      onDone();
     } catch (err) {
       setBusy(false);
-      setError(paymentError(err));
+      return setError(paymentError(err));
     }
+    const all = await fetchBalances();
+    const now = all && all !== "off" ? all.jobs.find((x) => x.id === job.id) : null;
+    if (now) setSaved(now);
+    else onDone();
   };
+  if (saved)
+    return (
+      <Panel label="Payment saved" onClose={onDone}>
+        <div className="text-lg font-black">✓ {money(value)} saved</div>
+        <div className="mb-3 break-words text-[13px]">{job.name}, {owedOn(saved) ? `${money(owedOn(saved))} left` : "paid in full"}. Want to send a receipt?</div>
+        <BillButtons kind="receipt" balance={saved} />
+        <SecondaryButton type="button" className="mt-2 min-h-11" onClick={onDone}>Done</SecondaryButton>
+      </Panel>
+    );
   return (
     <Panel label="Add payment" onClose={() => !busy && onClose()}>
       <form onSubmit={(e) => void save(e)} className="grid min-h-0 grid-cols-[minmax(0,1fr)] gap-3 overflow-y-auto overscroll-contain">
@@ -81,7 +95,7 @@ export function AddPayment({ job, onDone, onClose }: { job: { id: string; name: 
 }
 
 // The link is made first, so the tap that opens Messages or Mail isn't kept waiting.
-export function InvoiceButtons({ balance, onSent }: { balance: Balance; onSent?: () => void }) {
+export function BillButtons({ kind = "invoice", balance, onSent }: { kind?: BillKind; balance: Balance; onSent?: () => void }) {
   const [link, setLink] = React.useState("");
   const [error, setError] = React.useState("");
   React.useEffect(() => {
@@ -92,6 +106,7 @@ export function InvoiceButtons({ balance, onSent }: { balance: Balance; onSent?:
     };
   }, [balance.id]);
   const sender = readSavedMe()?.name ?? "";
+  const url = kind === "receipt" ? receiptLink(link) : link;
   const button = (label: string, href: string, missing: string) =>
     link && href ? (
       <a href={href} onClick={onSent} className="grid min-h-11 place-items-center rounded-xl border border-[rgba(31,200,120,.5)] bg-[rgb(31,77,58)] text-sm font-extrabold">{label}</a>
@@ -102,10 +117,10 @@ export function InvoiceButtons({ balance, onSent }: { balance: Balance; onSent?:
   return (
     <>
       <div className="grid grid-cols-2 gap-2">
-        {button("Text invoice", balance.phone.trim() ? invoiceTextUrl(balance, link, sender) : "", "No phone number")}
-        {button("Email invoice", balance.email.trim() ? invoiceEmailUrl(balance, link, sender) : "", "No email")}
+        {button(`Text ${kind}`, balance.phone.trim() ? billTextUrl(kind, balance, url, sender) : "", "No phone number")}
+        {button(`Email ${kind}`, balance.email.trim() ? billEmailUrl(kind, balance, url, sender) : "", "No email")}
       </div>
-      {link ? <a href={link} target="_blank" rel="noreferrer" className="mt-1 inline-block py-2 text-[13px] font-extrabold underline underline-offset-2">See the invoice</a> : null}
+      {link ? <a href={url} target="_blank" rel="noreferrer" className="mt-1 inline-block py-2 text-[13px] font-extrabold underline underline-offset-2">See the {kind}</a> : null}
     </>
   );
 }
@@ -149,7 +164,7 @@ export function PaymentsCard({ job, refreshKey }: { job: { id: string; name: str
         <>
           <div className={"mt-2 flex items-baseline justify-between gap-3 pt-2 text-lg font-black " + LINE}><span>{owed ? "Still owes" : "Paid in full"}</span><span className={"tabular-nums " + (owed ? "text-[rgb(255,214,10)]" : "text-[rgb(150,240,190)]")}>{money(owed || Number(b.paid))}</span></div>
           {b.status === "sold" && dueNow(b) ? <div className="text-[13px]">{money(dueNow(b))} of that is the deposit.</div> : null}
-          {dueNow(b) ? <div className="mt-3"><InvoiceButtons balance={b} /></div> : null}
+          {dueNow(b) ? <div className="mt-3"><BillButtons balance={b} /></div> : null}
         </>
       ) : null}
       {adding ? <AddPayment job={job} onClose={() => setAdding(false)} onDone={() => { setAdding(false); void load(); }} /> : null}

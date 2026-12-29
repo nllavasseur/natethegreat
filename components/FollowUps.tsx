@@ -4,7 +4,7 @@ import Link from "next/link";
 import React from "react";
 import { Panel } from "@/components/CrewNotes";
 import { SwipeAway } from "@/components/NoteTrash";
-import { AddPayment, InvoiceButtons } from "@/components/Payments";
+import { AddPayment, BillButtons } from "@/components/Payments";
 import { SecondaryButton } from "@/components/ui";
 import { followUpText, FOR_GOOD_DAYS, GIVE_UP_DAYS, QUIET_DAYS, type useFollowUps, type Waiting } from "@/lib/followUps";
 import { money } from "@/lib/money";
@@ -108,7 +108,7 @@ export default function FollowUps({ list, onClose }: { list: ReturnType<typeof u
         </Link>
         {q.balance ? (
           <div className="mt-2">
-            <InvoiceButtons balance={q.balance} onSent={() => setReached(q.key)} />
+            <BillButtons balance={q.balance} onSent={() => setReached(q.key)} />
             <div className="mt-1 grid grid-cols-2 gap-2">
               {number ? <a href={`tel:${number}`} onClick={() => setReached(q.key)} className={BUTTON + "border-[rgba(255,255,255,.2)] bg-[rgba(255,255,255,.1)]"}>Call</a> : <span />}
               <button type="button" onClick={() => setPaying({ id: q.id, name })} className={BUTTON + "border-[rgba(255,214,10,.6)] bg-[rgba(255,214,10,.16)]"}>They paid</button>

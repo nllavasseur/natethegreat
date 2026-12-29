@@ -25,17 +25,22 @@ export async function fetchBalances(): Promise<Balances | "off" | null> {
     return null;
   }
 }
+export const PAYMENTS_CHANGED = "vf-payments-changed";
+const changed = () => window.dispatchEvent(new Event(PAYMENTS_CHANGED));
 export async function addPayment(p: { jobId: string; amount: number; paidOn: string; kind: PaymentKind; method: string }) {
   const { error } = await supabase.from("vf_payments").insert({ quote_id: p.jobId, amount: p.amount, paid_on: p.paidOn, kind: p.kind, method: p.method.trim() });
   if (error) throw error;
+  changed();
 }
 export async function removePayment(id: string) {
   const { error } = await supabase.from("vf_payments").delete().eq("id", id);
   if (error) throw error;
+  changed();
 }
 export async function setSettled(jobId: string, isSettled: boolean) {
   const { error } = await supabase.rpc("vf_set_settled", { p_job: jobId, p_settled: isSettled });
   if (error) throw error;
+  changed();
 }
 export async function invoiceLink(jobId: string) {
   const { data, error } = await supabase.rpc("vf_invoice_link", { p_job: jobId });
@@ -44,16 +49,35 @@ export async function invoiceLink(jobId: string) {
 }
 export const paymentError = (e: unknown) => (isNotSetUp(e) ? "Payments aren't set up in Supabase yet." : "That didn't work. Check your signal and try again.");
 
-function invoiceWords(b: Balance, link: string, sender: string) {
+export type BillKind = "invoice" | "receipt";
+// The same job and the same key, shown as what's been paid.
+export const receiptLink = (link: string) => link.replace("/invoice/", "/receipt/");
+
+function billWords(kind: BillKind, b: Balance, link: string, sender: string) {
   const isDone = b.status === "complete";
-  const due = money(dueNow(b));
+  const owed = owedOn(b);
+  const due = dueNow(b);
+  const hello = `Hi${customerFirstName(b.name) ? ` ${customerFirstName(b.name)}` : ""}, this is ${sender ? `${sender} with ` : ""}Vasseur Fencing.`;
+  if (kind === "receipt")
+    return [
+      hello,
+      `Thank you for your payment! You've paid ${money(Number(b.paid))}${owed ? `, and ${money(owed)} is left${isDone ? "" : " on the job"}.` : ". You're paid in full."}`,
+      `Here's your receipt:\n${link}`,
+      "Any questions, just let me know."
+    ];
   return [
-    `Hi${customerFirstName(b.name) ? ` ${customerFirstName(b.name)}` : ""}, this is ${sender ? `${sender} with ` : ""}Vasseur Fencing.`,
-    isDone ? `Your fence is finished, and we hope you love it! Your remaining balance is ${due}.` : `Thank you for choosing us for your fence! The deposit to order your materials is ${due}.`,
+    hello,
+    !owed
+      ? "You're paid in full. Thank you!"
+      : isDone
+        ? `Your fence is finished, and we hope you love it! Your remaining balance is ${money(due)}.`
+        : due
+          ? `Thank you for choosing us for your fence! The deposit to order your materials is ${money(due)}.`
+          : `Thank you for choosing us for your fence! Nothing is due right now. The remaining ${money(owed)} is due when it's finished.`,
     `Here's your invoice:\n${link}`,
-    "If you've already sent it, thank you, and please ignore this. Any questions, just let me know."
+    due ? "If you've already sent it, thank you, and please ignore this. Any questions, just let me know." : "Any questions, just let me know."
   ];
 }
-export const invoiceTextUrl = (b: Balance, link: string, sender: string) => `sms:${b.phone.replace(/[^0-9+]/g, "")}?&body=${encodeURIComponent(invoiceWords(b, link, sender).join("\n\n"))}`;
-export const invoiceEmailUrl = (b: Balance, link: string, sender: string) =>
-  `mailto:${encodeURIComponent(b.email.trim())}?subject=${encodeURIComponent("Your invoice from Vasseur Fencing")}&body=${encodeURIComponent([...invoiceWords(b, link, sender), `Thank you,\n${sender ? `${sender}\n` : ""}Vasseur Fencing`].join("\n\n").replace(/\n/g, "\r\n"))}`;
+export const billTextUrl = (kind: BillKind, b: Balance, link: string, sender: string) => `sms:${b.phone.replace(/[^0-9+]/g, "")}?&body=${encodeURIComponent(billWords(kind, b, link, sender).join("\n\n"))}`;
+export const billEmailUrl = (kind: BillKind, b: Balance, link: string, sender: string) =>
+  `mailto:${encodeURIComponent(b.email.trim())}?subject=${encodeURIComponent(`Your ${kind} from Vasseur Fencing`)}&body=${encodeURIComponent([...billWords(kind, b, link, sender), `Thank you,\n${sender ? `${sender}\n` : ""}Vasseur Fencing`].join("\n\n").replace(/\n/g, "\r\n"))}`;

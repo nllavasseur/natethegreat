@@ -1,0 +1,55 @@
+"use client";
+
+import React from "react";
+import { ActionMenu, DotsButton, type MenuAction, type OpenMenu } from "@/components/ActionMenu";
+import { billEmailUrl, billTextUrl, fetchBalances, invoiceLink, PAYMENTS_CHANGED, paymentError, receiptLink, type Balance, type BillKind } from "@/lib/payments";
+import { readSavedMe } from "@/lib/staff";
+
+// Invoices and receipts, from the top of a job file.
+export default function JobBillMenu({ job, refreshKey }: { job: { id: string; name: string }; refreshKey: unknown }) {
+  const [menu, setMenu] = React.useState<OpenMenu | null>(null);
+  const [balance, setBalance] = React.useState<Balance | null>(null);
+  const [link, setLink] = React.useState("");
+  const [why, setWhy] = React.useState("Loading. Close this and try again");
+  const close = React.useCallback(() => setMenu(null), []);
+  React.useEffect(() => {
+    let stopped = false;
+    const load = async () => {
+      const all = await fetchBalances();
+      if (stopped) return;
+      if (!all || all === "off") return setWhy(all ? "Payments aren't set up in Supabase yet" : "Couldn't load. Pull down to try again");
+      const b = all.jobs.find((x) => x.id === job.id) ?? null;
+      setBalance(b);
+      if (!b) return setWhy("Once this job is sold");
+      // Made ahead, so the tap that opens Messages or Mail isn't kept waiting.
+      await invoiceLink(job.id).then((l) => !stopped && setLink(l), (e) => !stopped && setWhy(paymentError(e)));
+    };
+    const onChange = () => void load();
+    const first = window.setTimeout(onChange, 0);
+    window.addEventListener(PAYMENTS_CHANGED, onChange);
+    return () => {
+      stopped = true;
+      window.clearTimeout(first);
+      window.removeEventListener(PAYMENTS_CHANGED, onChange);
+    };
+  }, [job.id, refreshKey]);
+
+  const sender = readSavedMe()?.name ?? "";
+  const actionsFor = (kind: BillKind): MenuAction[] => {
+    const url = kind === "receipt" ? receiptLink(link) : link;
+    const missing = !balance || !link ? why : kind === "receipt" ? (Number(balance.paid) > 0 ? "" : "No payments added yet") : Number(balance.price) > 0 ? "" : "No price on this job";
+    const phone = missing || (balance!.phone.trim() ? "" : "No phone number");
+    const email = missing || (balance!.email.trim() ? "" : "No email");
+    return [
+      { label: `Text ${kind}`, note: phone || undefined, disabled: Boolean(phone), divider: kind === "receipt", onSelect: () => window.location.assign(billTextUrl(kind, balance!, url, sender)) },
+      { label: `Email ${kind}`, note: email || undefined, disabled: Boolean(email), onSelect: () => window.location.assign(billEmailUrl(kind, balance!, url, sender)) },
+      { label: `See the ${kind}`, note: missing || undefined, disabled: Boolean(missing), onSelect: () => window.location.assign(url) }
+    ];
+  };
+  return (
+    <>
+      <DotsButton label={`Invoice and receipt for ${job.name}`} title={job.name} actions={[...actionsFor("invoice"), ...actionsFor("receipt")]} onOpen={setMenu} />
+      {menu ? <ActionMenu menu={menu} onClose={close} /> : null}
+    </>
+  );
+}

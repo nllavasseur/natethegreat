@@ -6,6 +6,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import DigTickets from "@/components/DigTickets";
 import AddJobFile, { FILE_KINDS, fileTitle } from "@/components/AddJobFile";
+import JobBillMenu from "@/components/JobBillMenu";
 import { PaymentsCard } from "@/components/Payments";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
@@ -137,6 +138,7 @@ export default function JobFilePage() {
           <h1 className="break-words !text-xl font-black !normal-case !tracking-tight">{draft ? name : "Job file"}</h1>
           {draft ? <div className="text-[13px]">{[jobStyle(draft), `${size.feet} ft`, isDone ? "Complete" : ""].filter(Boolean).join(" · ")}</div> : null}
         </div>
+        {draft ? <JobBillMenu job={{ id, name }} refreshKey={draft} /> : null}
       </div>
       {failed ? <div role="alert" className="text-sm font-extrabold">Some of this couldn&apos;t load. Check your signal and pull down to try again.</div> : null}
       {!draft && !failed ? <div className="text-sm">Loading…</div> : null}

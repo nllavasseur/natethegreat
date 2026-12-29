@@ -37,7 +37,7 @@ function DaysOffBadge() {
 // The crew app has its own header, tabs and sign-in. Customers open invoices without one.
 export default function TabShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  return pathname === "/crew" || pathname?.startsWith("/crew/") || pathname?.startsWith("/invoice/") ? <>{children}</> : <OfficeShell>{children}</OfficeShell>;
+  return pathname === "/crew" || pathname?.startsWith("/crew/") || pathname?.startsWith("/invoice/") || pathname?.startsWith("/receipt/") ? <>{children}</> : <OfficeShell>{children}</OfficeShell>;
 }
 
 function OfficeShell({ children }: { children: React.ReactNode }) {

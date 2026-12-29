@@ -126,7 +126,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     'style', coalesce(q.selected_style ->> 'name', ''),
     'price', coalesce((q.totals ->> 'total')::numeric, 0), 'deposit', coalesce((q.totals ->> 'materialsSubtotal')::numeric, 0),
     'settled', exists (select 1 from public.vf_settled_jobs x where x.workspace_id = i.workspace_id and x.quote_id = i.quote_id),
-    'payments', coalesce((select jsonb_agg(jsonb_build_object('amount', p.amount, 'paid_on', p.paid_on, 'kind', p.kind) order by p.paid_on, p.created_at)
+    'payments', coalesce((select jsonb_agg(jsonb_build_object('amount', p.amount, 'paid_on', p.paid_on, 'kind', p.kind, 'method', p.method) order by p.paid_on, p.created_at)
       from public.vf_payments p where p.workspace_id = i.workspace_id and p.quote_id = i.quote_id), '[]'))
   from public.vf_invoices i
   join public.vf_quotes q on q.workspace_id = i.workspace_id and q.id = i.quote_id and q.status in ('sold', 'complete')
