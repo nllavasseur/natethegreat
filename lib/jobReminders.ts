@@ -3,6 +3,7 @@ import type { CustomJobTask, JobTaskHidden, JobTaskLabels } from "@/lib/jobTasks
 // What has to happen before each install, and how many days ahead of it: when it
 // starts to show as due, and when it's late enough to turn red.
 export const JOB_TASKS = [
+  { key: "signedContract", label: "Signed contract", due: 21, late: 10 },
   { key: "collectDeposit", label: "Collect deposit", due: 14, late: 7 },
   { key: "orderMaterials", label: "Order materials", due: 14, late: 7 },
   { key: "call811", label: "Call MISS DIG (811)", due: 10, late: 5 },

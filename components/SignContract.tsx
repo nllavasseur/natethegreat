@@ -4,8 +4,8 @@ import React from "react";
 import { createPortal } from "react-dom";
 import { Input, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { contractSigners, renderContractPdfFile, traceStroke, type ContractData, type ContractSignature, type SignaturePoint } from "@/lib/contractDoc";
-import { saveFile } from "@/lib/fileBundle";
-import { addJobFile, fileError } from "@/lib/jobFiles";
+import { loadLogo } from "@/lib/billPdf";
+import { contractError, type SavedSignature } from "@/lib/contracts";
 import { money } from "@/lib/money";
 
 type Ink = Pick<ContractSignature, "strokes">;
@@ -61,7 +61,7 @@ function SignaturePad({ label, onInk }: { label: string; onInk: (ink: Ink | null
     return () => watch.disconnect();
   }, [report]);
   const add = (e: { clientX: number; clientY: number }) => {
-    const p = { x: e.clientX - active.current!.left, y: e.clientY - active.current!.top };
+    const p = { x: Math.round((e.clientX - active.current!.left) * 10) / 10, y: Math.round((e.clientY - active.current!.top) * 10) / 10 };
     const s = strokes.current.at(-1)!;
     const [b, a] = [s.at(-1), s.at(-2)];
     if (b && Math.hypot(p.x - b.x, p.y - b.y) < 0.6) return;
@@ -138,24 +138,28 @@ function SignaturePad({ label, onInk }: { label: string; onInk: (ink: Ink | null
   );
 }
 
-// The page as it will be saved. Tap to read it up close.
-function Page({ image, label, atEnd = false }: { image: string; label: string; atEnd?: boolean }) {
+// The pages as they'll be saved, one under the other. Tap to read up close.
+export function Pages({ images, label, showSignature = false }: { images: string[]; label: string; showSignature?: boolean }) {
   const [isBig, setIsBig] = React.useState(false);
   const boxRef = React.useRef<HTMLDivElement | null>(null);
   // Goes to the spot that was tapped.
   const zoom = (e: React.MouseEvent) => {
     const box = boxRef.current!;
-    const r = e.currentTarget.getBoundingClientRect();
+    const r = box.firstElementChild!.getBoundingClientRect();
     const [x, y] = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
     setIsBig(!isBig);
     requestAnimationFrame(() => box.scrollTo(x * box.scrollWidth - box.clientWidth / 2, y * box.scrollHeight - box.clientHeight / 2));
   };
   return (
-    <div ref={boxRef} className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-xl bg-white">
-      <button type="button" aria-label={isBig ? "Make it smaller" : "Read it up close"} onClick={zoom} className={"block touch-manipulation " + (isBig ? "w-[240%] min-[700px]:w-[180%]" : "w-full")}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={image} alt={label} className="block w-full" onLoad={() => atEnd && boxRef.current?.scrollTo(0, boxRef.current.scrollHeight)} />
-      </button>
+    <div ref={boxRef} className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-xl bg-[rgb(120,120,120)]">
+      <div className={isBig ? "w-[240%] min-[700px]:w-[180%]" : "w-full"}>
+        {images.map((src, i) => (
+          <button key={i} type="button" aria-label={isBig ? "Make it smaller" : "Read it up close"} onClick={zoom} className="mb-2 block w-full touch-manipulation bg-white last:mb-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={src} alt={`${label}, page ${i + 1}`} className="block w-full" onLoad={(e) => i === 0 && showSignature && boxRef.current?.scrollTo(0, e.currentTarget.offsetHeight - boxRef.current.clientHeight + 60)} />
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -167,47 +171,59 @@ const onWide = (changed: () => void) => {
   return () => m.removeEventListener("change", changed);
 };
 
-// Signing on this phone or tablet. A tablet has the contract and the signature on one
-// screen; a phone takes them one at a time. What's saved is this same contract with their signature on its
-// line, filed where an uploaded signed contract goes.
-export default function SignContract({ data, jobId, title, hasSigned, onClose }: { data: ContractData; jobId: string; title: string; hasSigned: boolean; onClose: () => void }) {
+// Signing on this phone or tablet, theirs or ours. A tablet has the pages and the
+// signature on one screen; a phone takes them one at a time. onSubmit saves it.
+export default function SignContract({ data, title, was, note, onSubmit, onSendLink, onClose, done }: { data: ContractData; title: string; was: number | null; note?: string; onSubmit: (signatures: SavedSignature[]) => Promise<void>; onSendLink?: () => void; onClose: () => void; done: React.ReactNode }) {
   const [signers] = React.useState(() => contractSigners(data));
   const [names, setNames] = React.useState(() => signers.map((s) => s.name));
   const [ink, setInk] = React.useState<Array<Ink | null>>(() => signers.map(() => null));
   const [agreed, setAgreed] = React.useState(false);
   const [step, setStep] = React.useState<"read" | "sign" | "check" | "done">("read");
-  const [made, setMade] = React.useState<{ file: File; image: string } | null>(null);
+  const [made, setMade] = React.useState<string[]>([]);
   const [state, setState] = React.useState("");
-  const [plain] = React.useState(() => renderContractPdfFile(data, title, "auto")?.image ?? "");
+  const [plain, setPlain] = React.useState<string[]>([]);
+  const logo = React.useRef<HTMLImageElement | null>(null);
+  React.useEffect(() => {
+    let stopped = false;
+    void loadLogo().catch(() => null).then((mark) => {
+      if (stopped) return;
+      logo.current = mark;
+      setPlain(renderContractPdfFile(data, title, "auto", { was, logo: mark })?.images ?? []);
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [data, title, was]);
   const isSaving = state === "Saving…";
-  const isReady = agreed && ink.some(Boolean) && ink.every((x, i) => !x || names[i].trim());
+  const isReady = plain.length > 0 && agreed && ink.some(Boolean) && ink.every((x, i) => !x || names[i].trim());
+  const signatures = (): SavedSignature[] => ink.map((x, i) => (x ? { strokes: x.strokes, name: names[i].trim() } : null));
+  const both = data.warranty?.length ? " and warranty" : "";
 
   const review = () => {
     const at = new Date();
-    const res = renderContractPdfFile(data, `${title} signed`, "auto", ink.map((x, i) => (x ? { ...x, name: names[i].trim(), at } : null)));
+    const res = renderContractPdfFile(data, title, "auto", { signatures: signatures().map((s) => s && { ...s, at }), was, logo: logo.current });
     if (!res) return setState("That contract couldn't be made. Close this and try again.");
     setState("");
-    setMade({ file: res.file, image: res.image });
+    setMade(res.images);
     setStep("check");
   };
   const submit = async () => {
-    if (!made) return;
     setState("Saving…");
     try {
-      await addJobFile(jobId, { kind: "contract", file: made.file, label: `E-signed by ${names.filter((_, i) => ink[i]).map((n) => n.trim()).join(" and ")}`, amount: null, costKind: null });
+      await onSubmit(signatures());
       setState("");
       setStep("done");
-      window.dispatchEvent(new Event("vf-drafts-changed"));
     } catch (e) {
-      setState(`${fileError(e)} Their signature is still here.`);
+      setState(`${contractError(e)} The signature is still here.`);
     }
   };
   const close = () => {
     if (isSaving) return;
-    if (step !== "done" && ink.some(Boolean) && !window.confirm("Close without saving? They'd have to sign again.")) return;
+    if (step !== "done" && ink.some(Boolean) && !window.confirm("Close without saving? You'd have to sign again.")) return;
     onClose();
   };
   const alert = state && !isSaving ? <div role="alert" className="mt-2 text-[13px] font-extrabold text-[rgb(255,170,170)]">{state}</div> : null;
+  const sendLink = onSendLink ? <button type="button" onClick={onSendLink} className="mt-2 min-h-11 w-full text-[14px] font-extrabold underline underline-offset-2">Not here? Send a link to sign</button> : null;
 
   const isWide = React.useSyncExternalStore(onWide, () => window.matchMedia(WIDE).matches, () => false);
   const isSigning = step === "read" || step === "sign";
@@ -220,19 +236,20 @@ export default function SignContract({ data, jobId, title, hasSigned, onClose }:
         {/* Both stay in place, so turning the tablet or going back keeps the signature. */}
         <div className={isSigning ? "flex min-h-0 flex-1 flex-col gap-4 min-[700px]:landscape:grid min-[700px]:landscape:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]" : "hidden"}>
           <section className={showsPage ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-            <div className="text-lg font-black">Read the contract</div>
-            <div className="mb-2 text-[13px]">Tap it to read it up close, and slide it around.{hasSigned ? " There's already a signed contract on this job. This adds another." : ""}</div>
-            <Page image={plain} label="The contract" />
+            <div className="text-lg font-black">Read the contract{both}</div>
+            <div className="mb-2 text-[13px]">{both ? "The warranty is page 2, below the contract. " : ""}Tap to read up close.{note ? ` ${note}` : ""}</div>
+            {plain.length ? <Pages images={plain} label="The contract" /> : <div className="grid min-h-0 flex-1 place-items-center text-sm">Loading…</div>}
             {isWide ? null : (
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <SecondaryButton type="button" className="min-h-12" onClick={close}>Close</SecondaryButton>
-                <PrimaryButton type="button" className="min-h-12" disabled={!plain} onClick={() => setStep("sign")}>Sign it</PrimaryButton>
+                <PrimaryButton type="button" className="min-h-12" disabled={!plain.length} onClick={() => setStep("sign")}>Sign it</PrimaryButton>
               </div>
             )}
+            {isWide ? null : sendLink}
           </section>
           <section className={showsPad ? "flex min-h-0 flex-col min-[700px]:max-h-[58%] min-[700px]:shrink-0 min-[700px]:landscape:max-h-none" : "hidden"}>
             <div className="text-lg font-black">Sign the contract</div>
-            <div className="text-[14px]">Total <b>{money(Number(data.totals.total))}</b>, with <b>{money(Number(data.estimate.depositTotal))}</b> due before materials are ordered.</div>
+            <div className="text-[14px]">{was == null ? <>Total <b>{money(Number(data.totals.total))}</b>, with <b>{money(Number(data.estimate.depositTotal))}</b> due before materials are ordered.</> : <>Was {money(was)}. The new total is <b>{money(Number(data.totals.total))}</b>.</>}</div>
             <div className="mt-3 grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto overscroll-contain">
               {signers.map((s, i) => (
                 <div key={i} className="grid grid-cols-[minmax(0,1fr)] gap-2">
@@ -241,20 +258,21 @@ export default function SignContract({ data, jobId, title, hasSigned, onClose }:
                 </div>
               ))}
               {signers.length > 1 ? <div className="text-[13px]">Anyone who isn&apos;t here can be left blank and sign another time.</div> : null}
-              <label className="flex min-h-11 touch-manipulation items-start gap-3 text-[14px]"><input type="checkbox" className="mt-0.5 h-6 w-6 shrink-0" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />I&apos;ve read this contract, I agree to it, and I&apos;m signing it electronically.</label>
+              <label className="flex min-h-11 touch-manipulation items-start gap-3 text-[14px]"><input type="checkbox" className="mt-0.5 h-6 w-6 shrink-0" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />I&apos;ve read this contract{both}, I agree to {both ? "them" : "it"}, and I&apos;m signing electronically.</label>
             </div>
             {alert}
             <div className="mt-3 grid grid-cols-2 gap-2">
               <SecondaryButton type="button" className="min-h-12" onClick={() => (isWide || ink.some(Boolean) ? close() : setStep("read"))}>{isWide || ink.some(Boolean) ? "Cancel" : "Back"}</SecondaryButton>
               <PrimaryButton type="button" className="min-h-12" disabled={!isReady} onClick={review}>Next</PrimaryButton>
             </div>
+            {isWide ? sendLink : null}
           </section>
         </div>
-        {step === "check" && made ? (
+        {step === "check" ? (
           <>
             <div className="text-lg font-black">Check it and submit</div>
             <div className="mb-2 text-[13px]">This is what gets saved, with the signature at the bottom.</div>
-            <Page image={made.image} label="The signed contract" atEnd />
+            <Pages images={made} label="The signed contract" showSignature />
             {alert}
             <div className="mt-3 grid w-full max-w-[560px] grid-cols-2 gap-2 self-center">
               <SecondaryButton type="button" className="min-h-12" disabled={isSaving} onClick={() => setStep("sign")}>Back</SecondaryButton>
@@ -262,17 +280,7 @@ export default function SignContract({ data, jobId, title, hasSigned, onClose }:
             </div>
           </>
         ) : null}
-        {step === "done" && made ? (
-          <>
-            <div className="text-lg font-black text-[rgb(150,240,190)]">✓ Signed and saved</div>
-            <div className="text-[14px]">It&apos;s in the Job file and right after the contract when you swipe. Send them a copy to keep.</div>
-            {alert}
-            <div className="mt-3 grid gap-2">
-              <PrimaryButton type="button" className="min-h-12" onClick={() => void saveFile(made.file).catch((e) => e?.name !== "AbortError" && setState("That didn't open. Try again."))}>Send them a copy</PrimaryButton>
-              <SecondaryButton type="button" className="min-h-12" onClick={onClose}>Done</SecondaryButton>
-            </div>
-          </>
-        ) : null}
+        {step === "done" ? done : null}
       </div>
     </div>,
     document.body

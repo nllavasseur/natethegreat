@@ -13,7 +13,7 @@ const DPR = 2.5;
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif';
 const [GREEN, BROWN, RED, LIGHT, MID, TEXT] = ["#244B2A", "#8A5A2B", "#A52B2B", "#F4F4F4", "#E6E6E6", "#111111"];
 
-async function logo() {
+export async function loadLogo() {
   const img = new Image();
   img.src = "/IMG_3454.JPG";
   await img.decode();
@@ -222,7 +222,7 @@ function draw(bill: Bill, kind: BillKind, mark: HTMLImageElement | null) {
 }
 
 export async function billPdf(bill: Bill, kind: BillKind): Promise<File> {
-  const { jpeg, size } = draw(bill, kind, await logo().catch(() => null));
+  const { jpeg, size } = draw(bill, kind, await loadLogo().catch(() => null));
   const title = `Vasseur Fencing ${kind} ${bill.number}, ${bill.name}`.replace(/[\\/:*?"<>|]+/g, "-").trim();
   return new File([jpegDataUrlToLetterPdfBytes(jpeg, size[0], size[1], title).slice().buffer as ArrayBuffer], `${title}.pdf`, { type: "application/pdf" });
 }

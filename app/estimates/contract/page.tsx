@@ -12,7 +12,10 @@ import { NATHAN, useSalesperson } from "@/lib/salesperson";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
 import { DEFAULT_WORKSPACE_ID, fetchDraft, resolveWorkspaceId } from "@/lib/draftsStore";
 import { digSlides } from "@/lib/dig";
+import { ContractSend, SendContractLink } from "@/components/ContractActions";
 import SignContract from "@/components/SignContract";
+import { SecondaryButton } from "@/components/ui";
+import { clearAddon, makeContract, readAddon, signHere, toSign } from "@/lib/contracts";
 import { signedContracts } from "@/lib/signedContracts";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 import { buildContractFromDraft, formatContractDate, renderContractPdfFile, type ContractData, type ContractRow } from "@/lib/contractDoc";
@@ -137,6 +140,10 @@ export default function EstimateContractPage() {
   // The contract as it was when they started, so nothing changes while they sign.
   const [signing, setSigning] = React.useState<ContractData | null>(null);
   const [signState, setSignState] = React.useState("");
+  // The price before added work, or null.
+  const [was, setWas] = React.useState<number | null>(null);
+  const [sending, setSending] = React.useState(false);
+  const [signedToken, setSignedToken] = React.useState("");
   const startSigning = React.useCallback(async (shown: ContractData) => {
     setSignState("Checking…");
     const remote = await fetchContractDraft(draftId).catch(() => null);
@@ -145,7 +152,10 @@ export default function EstimateContractPage() {
     const saved = hasLineItems(remote) ? buildContractFromDraft(draftId, remote) : (remote.contract as ContractData);
     if (Math.abs(Number(saved.totals.total) - Number(shown.totals.total)) > 0.005) return setSignState(`This says ${money(Number(shown.totals.total))}, but the saved quote is ${money(Number(saved.totals.total))}. Save the estimate, then open this again.`);
     setSignState("");
-    setSigning(shown);
+    setWas(readAddon(draftId));
+    setSignedToken("");
+    setSending(false);
+    setSigning(toSign(shown));
   }, [draftId]);
   // From a job's "E-sign contract", it opens by itself.
   const autoSignRef = React.useRef(false);
@@ -750,7 +760,31 @@ export default function EstimateContractPage() {
           : null)
         : null}
 
-      {signing ? <SignContract data={signing} jobId={draftId} title={computeDocTitle(signing)} hasSigned={photos.some((p) => p.note.startsWith("Signed contract"))} onClose={() => setSigning(null)} /> : null}
+      {signing && !sending ? (
+        <SignContract
+          data={signing}
+          title={computeDocTitle(signing)}
+          was={was}
+          note={was == null && photos.some((p) => p.note.startsWith("Signed contract")) ? "There's already a signed contract on this job. This adds another." : ""}
+          onSubmit={async (signatures) => {
+            const token = await makeContract(draftId, signing, computeDocTitle(signing), was);
+            await signHere(token, signatures);
+            clearAddon();
+            setSignedToken(token);
+          }}
+          onSendLink={() => setSending(true)}
+          onClose={() => setSigning(null)}
+          done={
+            <>
+              <div className="text-lg font-black text-[rgb(150,240,190)]">✓ Signed and saved</div>
+              <div className="mb-3 text-[14px]">It&apos;s going in the Job file, and right after the contract when you swipe. Send {signing.estimate.customer.name || "them"} a confirmation with their copy:</div>
+              {signedToken ? <ContractSend to={{ name: signing.estimate.customer.name, phone: signing.estimate.customer.phone, email: signing.estimate.customer.email, total: Number(signing.totals.total), was }} token={signedToken} isSigned /> : null}
+              <SecondaryButton type="button" className="mt-2 min-h-12" onClick={() => setSigning(null)}>Done</SecondaryButton>
+            </>
+          }
+        />
+      ) : null}
+      {signing && sending ? <SendContractLink jobId={draftId} data={signing} title={computeDocTitle(signing)} was={was} onClose={() => { setSending(false); setSigning(null); }} /> : null}
       {portalReady && !embed && photos.length ? <ContractPhotos photos={photos} startAt={startAt && startAt + photos.filter((p) => p.isFront).length} onRemove={removePhoto} /> : null}
 
       <div className="printOuter">

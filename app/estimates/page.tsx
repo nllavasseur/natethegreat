@@ -14,6 +14,7 @@ import { LeadInfo } from "@/components/Leads";
 import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select } from "@/components/ui";
 import { IconCamera, IconChevronRight, IconPhoto, IconRefresh, IconTrash } from "@/components/icons";
 import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
+import { priceOf, readAddon, saveAddon } from "@/lib/contracts";
 import { openInMaps } from "@/lib/maps";
 import { NATHAN } from "@/lib/salesperson";
 import { combinePreInstall, removedPhotoKeys } from "@/lib/preInstallPhotos";
@@ -1334,6 +1335,9 @@ function EstimatesPageInner() {
   const [saveAsNewJustSaved, setSaveAsNewJustSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  // Adding work to a sold job, and what it cost before.
+  const [isAddon, setIsAddon] = useState(false);
+  const [addonWas, setAddonWas] = useState<number | null>(null);
 
   const [cloneParam, setCloneParam] = useState<string | null>(null);
 
@@ -4568,7 +4572,9 @@ function EstimatesPageInner() {
     };
   }
 
-  async function save() {
+  // True once it's saved for everyone, not only on this phone.
+  async function save(): Promise<boolean> {
+    let isShared = false;
     const id = draftId || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     setSaving(true);
     setSaveError(null);
@@ -4577,7 +4583,7 @@ function EstimatesPageInner() {
       let localWriteOk = false;
       if (photoWorking || preInstallPendingCount > 0 || preInstallPhotos.some((p) => !String((p as any)?.src || "").trim())) {
         setSaveError("Photos are still processing. Please wait a moment and try saving again.");
-        return;
+        return false;
       }
       const store = readDraftStore();
       const payload = buildDraftData(id);
@@ -4670,6 +4676,8 @@ function EstimatesPageInner() {
 
       try {
         const res = await upsertDraft({ id, data: { ...(store[id] as any), _allowDestructiveUpdate: true }, fromEstimate: true });
+        isShared = res.ok;
+        if (!res.ok && isAddon) setSaveError("Saved on this phone only. Get a signal and tap it again before they sign.");
         if (!res.ok && !localWriteOk) {
           setSaveError(res.reason === "supabase_not_configured" ? "Failed to save: Remote saving is not configured." : "Failed to save.");
         }
@@ -4692,6 +4700,7 @@ function EstimatesPageInner() {
     } finally {
       setSaving(false);
     }
+    return isShared;
   }
 
   async function saveAsNew() {
@@ -5854,6 +5863,7 @@ function EstimatesPageInner() {
         setDraftParam(id ? String(id) : null);
         setCloneParam(clone ? String(clone) : null);
         setDebugTotals(q.get("debugTotals") === "1");
+        setIsAddon(q.get("addon") === "1" && Boolean(id));
       } catch {
         setDraftParam(null);
         setCloneParam(null);
@@ -5872,6 +5882,25 @@ function EstimatesPageInner() {
     void loadDraft(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftParam]);
+
+  useEffect(() => {
+    if (!isAddon || !draftParam) return;
+    let stopped = false;
+    // Kept from before the first change, however many times it's saved.
+    const kept = readAddon(draftParam);
+    void (kept == null ? priceOf(draftParam) : Promise.resolve(kept)).then((was) => {
+      if (stopped) return;
+      if (was == null) return setSaveError("Couldn't load what this job costs now. Check your signal and open it again.");
+      saveAddon(draftParam, was);
+      setAddonWas(was);
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [draftParam, isAddon]);
+  const signAddon = async () => {
+    if (await save()) window.location.href = `/estimates/contract?draft=${encodeURIComponent(draftParam || draftId || "")}&sign=1`;
+  };
 
   useEffect(() => {
     const id = cloneParam;
@@ -13541,6 +13570,12 @@ function EstimatesPageInner() {
               }}
             >
               <div className="mx-auto max-w-[980px] px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
+                {isAddon && addonWas != null ? (
+                  <div className="mx-auto mb-2 w-full max-w-[560px] rounded-2xl border border-[rgba(255,214,10,.6)] bg-[rgb(76,64,16)] p-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-[14px]"><b>Add-on work</b><span>Was {money(addonWas)}, now <b>{money(Number(grandTotal) || 0)}</b></span></div>
+                    <PrimaryButton type="button" data-no-swipe="true" className="mt-2 min-h-12 w-full" disabled={saving || savingAsNew || Math.abs((Number(grandTotal) || 0) - addonWas) < 0.005} onClick={() => void signAddon()}>{saving ? "Saving…" : Math.abs((Number(grandTotal) || 0) - addonWas) < 0.005 ? "Add the work, then get it signed here" : "Save and get it signed"}</PrimaryButton>
+                  </div>
+                ) : null}
                 <SwipeBar page="/estimates" onLeave={leaveBySwipe}>
                   <div className="mx-auto w-full max-w-[560px] grid grid-cols-[1fr_1.3fr_1fr_48px] gap-2">
                     <PrimaryButton
@@ -13549,7 +13584,7 @@ function EstimatesPageInner() {
                       onPointerDown={(e) => {
                         e.stopPropagation();
                       }}
-                      onClick={save}
+                      onClick={() => void save()}
                       disabled={saving || savingAsNew}
                       style={{ touchAction: "manipulation" }}
                       className="min-h-12 w-full px-1 text-[14px] whitespace-nowrap"

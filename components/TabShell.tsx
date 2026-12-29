@@ -9,6 +9,7 @@ import { IconCalendar, IconCrew, IconDoc, IconPortfolio, IconQuote, IconTotals }
 import { LeadBadge } from "./Leads";
 import OfficeNotePopup from "./OfficeNotePopup";
 import TabBadge from "./TabBadge";
+import { SignedFiler } from "./ContractActions";
 import PhotoHost from "./PhotoHost";
 import TopBar from "./TopBar";
 import { HOME, PAGE_TABS, savePlace, swipeNav } from "@/lib/pageTabs";
@@ -37,7 +38,7 @@ function DaysOffBadge() {
 // The crew app has its own header, tabs and sign-in. Customers open invoices without one.
 export default function TabShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  return pathname === "/crew" || pathname?.startsWith("/crew/") || pathname?.startsWith("/invoice/") || pathname?.startsWith("/receipt/") ? <>{children}</> : <OfficeShell>{children}</OfficeShell>;
+  return pathname === "/crew" || pathname?.startsWith("/crew/") || pathname?.startsWith("/invoice/") || pathname?.startsWith("/receipt/") || pathname?.startsWith("/sign/") ? <>{children}</> : <OfficeShell>{children}</OfficeShell>;
 }
 
 function OfficeShell({ children }: { children: React.ReactNode }) {
@@ -406,6 +407,7 @@ function OfficeShell({ children }: { children: React.ReactNode }) {
           <TopBar />
           <OfficeNotePopup onCount={setUnreadNotes} />
           <PhotoHost />
+          <SignedFiler />
           <nav aria-label="Top navigation">
             <div className="mx-auto max-w-[980px] px-4 pb-3 pt-3">
               <div className="backdrop-blur-ios bg-[rgba(20,30,24,.55)] border border-[var(--stroke)] shadow-glass rounded-2xl h-16 flex items-center justify-around">

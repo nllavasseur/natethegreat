@@ -36,6 +36,7 @@ import {
   type DraftEntry
 } from "@/lib/schedule";
 import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
+import { ContractsPanel, useContracts } from "@/components/ContractActions";
 import DigTickets, { DigSetupLink } from "@/components/DigTickets";
 import { markDigsSeen } from "@/lib/dig";
 import WaitingDigs, { useDigAlerts, useNewDigs, WaitingBar } from "@/components/WaitingDigs";
@@ -2155,6 +2156,9 @@ export default function CalendarPage() {
   const [digsOpen, setDigsOpen] = React.useState(false);
   const digAlerts = useDigAlerts();
   const newDigs = useNewDigs();
+  const contracts = useContracts(null);
+  const unsigned = Array.isArray(contracts) ? contracts.filter((c) => !c.signed_at).length : 0;
+  const [contractsOpen, setContractsOpen] = React.useState(false);
   const [losingDay, setLosingDay] = React.useState("");
   const [addingFile, setAddingFile] = React.useState<{ kind: FileKind; job: { id: string; name: string } } | null>(null);
   const [orderJob, setOrderJob] = React.useState<ToDoJob | null>(null);
@@ -3031,7 +3035,8 @@ export default function CalendarPage() {
               { label: "To do", note: "Tasks, notes and upcoming jobs", onSelect: () => setToDoOpen(true) },
               { label: "New note", note: "To one person, the crew or everyone", onSelect: () => setNoteForm({ day: null }) },
               { label: "All notes", note: "Look back and see who's read them", onSelect: () => router.push("/notes") },
-              { label: "Dig tickets", note: digAlerts.waiting.length ? `${digAlerts.waiting.length} need a job picked` : "From your email", onSelect: () => setDigsOpen(true) }
+              { label: "Dig tickets", note: digAlerts.waiting.length ? `${digAlerts.waiting.length} need a job picked` : "From your email", onSelect: () => setDigsOpen(true) },
+              { label: "Contracts", note: unsigned ? `${unsigned} waiting to be signed` : "Sent, opened and signed", onSelect: () => setContractsOpen(true) }
             ]}
           />
         </div>
@@ -3421,6 +3426,7 @@ export default function CalendarPage() {
     const j = soldQueue.find((q) => String(q.id) === job.id);
     if (!j) return;
     saveTaskReturn({ jobId: job.id, toDo: toDoOpen, jobTasks: Boolean(tasksJob), leftPage: false });
+    if (key === "signedContract") return openTaskContract(job, true);
     if (key === "orderMaterials") return setOrderJob(job);
     if (key === "call811") return openInGoogleMaps(job.address);
     if (key === "notifyCustomer" || key === "collectDeposit") {
@@ -3435,14 +3441,14 @@ export default function CalendarPage() {
       return;
     }
   };
-  const openOrderContract = (job: ToDoJob) => {
+  const openTaskContract = (job: ToDoJob, isSigning = false) => {
     const j = soldQueue.find((q) => String(q.id) === job.id);
     if (!j) return;
     saveTaskReturn({ jobId: job.id, toDo: toDoOpen, jobTasks: Boolean(tasksJob), leftPage: true });
     // The day only comes back if it was open too.
     if (dayPreviewOpen) saveCalendarPlace({ month: `${toKey(selected).slice(0, 7)}-01`, day: toKey(selected), pageTop: pageScroller()?.scrollTop ?? 0, jobId: job.id, jobTop: 80 });
     else clearCalendarPlace();
-    openContractPreview(j);
+    openContractPreview(j, isSigning);
   };
 
   const addBlockOut = (startIso: string, endIso: string, description: string) => {
@@ -3768,7 +3774,7 @@ export default function CalendarPage() {
                       ...(isEstimate ? [] : [{ label: "Call Ohio 811", note: address.trim(), divider: true, onSelect: () => window.location.assign("tel:+18003622764") }, { label: "Dig tickets", isNew: newDigs.has(String(j.id)), note: digAlerts.warned.has(String(j.id)) ? "High priority line. Read it" : "Answers from your email", onSelect: () => setDigJobOpen({ id: String(j.id), name: String(j.customerName || (j as any).title || "Job") }) }]),
                       {
                         label: "E-sign contract",
-                        note: "They sign on this screen",
+                        note: "Sign here or send a link",
                         divider: isEstimate,
                         onSelect: () => {
                           const box = document.querySelector(`.vf-day-track > :not([inert]) [data-job-id="${CSS.escape(String(j.id))}"]`);
@@ -3795,6 +3801,7 @@ export default function CalendarPage() {
                             { label: "Remove from calendar", danger: true, onSelect: () => void removeEstimateFromCalendar(j) }
                           ]
                         : []),
+                      ...(jobStatus === "sold" ? [{ label: "Add-on work", note: "Change the quote and get it signed", divider: true, onSelect: () => window.location.assign(`/estimates?draft=${encodeURIComponent(String(j.id))}&addon=1`) }] : []),
                       ...(jobStatus === "sold" && !(j as any).canonicalJob ? [{ label: "Move", divider: true, onSelect: () => move("job") }] : []),
                       ...(jobStatus === "sold"
                         ? [
@@ -4159,6 +4166,7 @@ export default function CalendarPage() {
           <SecondaryButton className="mt-3 min-h-11" onClick={() => setDigJobOpen(null)}>Close</SecondaryButton>
         </Panel>
       ) : null}
+      {contractsOpen ? <ContractsPanel list={contracts} onClose={() => setContractsOpen(false)} /> : null}
       {digsOpen ? <WaitingDigs digs={digAlerts.waiting} known={draftsPatched} onClose={() => setDigsOpen(false)} /> : null}
       {addingFile ? <AddJobFile job={addingFile.job} kind={addingFile.kind} onClose={() => setAddingFile(null)} onDone={() => setAddingFile(null)} /> : null}
       {orderJob ? (
@@ -4166,7 +4174,7 @@ export default function CalendarPage() {
           job={orderJob}
           isOrdered={Boolean(jobTasks.rows.get(orderJob.id)?.tasks.orderMaterials)}
           onOrdered={() => jobTasks.check(orderJob.id, "orderMaterials", false, true)}
-          onContract={() => openOrderContract(orderJob)}
+          onContract={() => openTaskContract(orderJob)}
           onClose={() => setOrderJob(null)}
         />
       ) : null}

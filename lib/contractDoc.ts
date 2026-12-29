@@ -3,6 +3,7 @@ import { ratesOf } from "@/lib/rates";
 import { NATHAN } from "@/lib/salesperson";
 import { computeGateAwareMaterialsBreakdown, computeMaterialsAndExpensesTotal } from "@/lib/totals";
 import type { QuoteItem } from "@/lib/types";
+import { WARRANTY_TITLE, type WarrantyPart } from "@/lib/warranty";
 
 function readDraftStore(): Record<string, any> {
   if (typeof window === "undefined") return {};
@@ -780,6 +781,8 @@ export type ContractData = {
     tax: number;
     total: number;
   };
+  // Only on a contract to sign.
+  warranty?: WarrantyPart[];
 };
 
 
@@ -808,72 +811,45 @@ function wrapTextLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: nu
   return out.length ? out : [""];
 }
 
-export function jpegDataUrlToLetterPdfBytes(jpegDataUrl: string, imgW: number, imgH: number, docTitle: string): Uint8Array {
-  const commaIdx = jpegDataUrl.indexOf(",");
-  const b64 = commaIdx >= 0 ? jpegDataUrl.slice(commaIdx + 1) : jpegDataUrl;
-  const bin = window.atob(b64);
-  const jpegBytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) jpegBytes[i] = bin.charCodeAt(i);
-
+// One letter page for each picture, all the same size.
+export function jpegDataUrlToLetterPdfBytes(jpegs: string | string[], imgW: number, imgH: number, docTitle: string): Uint8Array {
+  const pages = [jpegs].flat();
   const enc = new TextEncoder();
   const chunks: Uint8Array[] = [];
+  const offsets: number[] = [];
   let offset = 0;
-  const pushStr = (s: string) => {
-    const b = enc.encode(s);
-    chunks.push(b);
-    offset += b.length;
+  const push = (b: Uint8Array | string) => {
+    const bytes = typeof b === "string" ? enc.encode(b) : b;
+    chunks.push(bytes);
+    offset += bytes.length;
   };
-  const pushBytes = (b: Uint8Array) => {
-    chunks.push(b);
-    offset += b.length;
+  // Numbered in the order they're added, from 1.
+  const object = (...parts: Array<Uint8Array | string>) => {
+    offsets.push(offset);
+    push(`${offsets.length} 0 obj\n`);
+    parts.forEach(push);
+    push("\nendobj\n");
   };
-
-  const pdfTitleEscaped = String(docTitle || "Estimate")
-    .replace(/\\/g, "\\\\")
-    .replace(/\(/g, "\\(")
-    .replace(/\)/g, "\\)");
-
-  const offsets: number[] = [0];
-  pushStr("%PDF-1.4\n%\xFF\xFF\xFF\xFF\n");
-
-  offsets[1] = offset;
-  pushStr("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
-
-  offsets[2] = offset;
-  pushStr("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
-
-  offsets[3] = offset;
-  pushStr(
-    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n"
-  );
-
-  offsets[4] = offset;
-  pushStr(
-    `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`
-  );
-  pushBytes(jpegBytes);
-  pushStr("\nendstream\nendobj\n");
-
-  const contentStream = "q\n612 0 0 792 0 0 cm\n/Im0 Do\nQ\n";
-  offsets[5] = offset;
-  pushStr(`5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`);
-
-  offsets[6] = offset;
-  pushStr(`6 0 obj\n<< /Title (${pdfTitleEscaped}) >>\nendobj\n`);
-
-  const xrefStart = offset;
-  pushStr("xref\n0 7\n0000000000 65535 f \n");
-  for (let i = 1; i <= 6; i++) {
-    const pad = String(offsets[i]).padStart(10, "0");
-    pushStr(`${pad} 00000 n \n`);
-  }
-  pushStr(`trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`);
-
+  const title = String(docTitle || "Estimate").replace(/[\\()]/g, "\\$&");
+  push("%PDF-1.4\n%\xFF\xFF\xFF\xFF\n");
+  object("<< /Type /Catalog /Pages 2 0 R >>");
+  object(`<< /Type /Pages /Kids [${pages.map((_, i) => `${3 + i * 3} 0 R`).join(" ")}] /Count ${pages.length} >>`);
+  pages.forEach((jpeg, i) => {
+    const bytes = Uint8Array.from(window.atob(jpeg.slice(jpeg.indexOf(",") + 1)), (c) => c.charCodeAt(0));
+    const content = "q\n612 0 0 792 0 0 cm\n/Im0 Do\nQ\n";
+    object(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 ${4 + i * 3} 0 R >> >> /Contents ${5 + i * 3} 0 R >>`);
+    object(`<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bytes.length} >>\nstream\n`, bytes, "\nendstream");
+    object(`<< /Length ${content.length} >>\nstream\n${content}endstream`);
+  });
+  object(`<< /Title (${title}) >>`);
+  const start = offset;
+  push(`xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`);
+  push(`trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R /Info ${offsets.length} 0 R >>\nstartxref\n${start}\n%%EOF\n`);
   const out = new Uint8Array(offset);
-  let pos = 0;
+  let at = 0;
   for (const c of chunks) {
-    out.set(c, pos);
-    pos += c.length;
+    out.set(c, at);
+    at += c.length;
   }
   return out;
 }
@@ -899,8 +875,92 @@ export function contractSigners(data: ContractData): Array<{ role: string; name:
   return parties.map((p, i) => ({ role: String(p?.name || "").trim() || `Party ${i + 1}`, name: String(p?.name || "").trim() }));
 }
 
-// signatures: one for each of contractSigners, or null for a line left blank.
-export function renderContractPdfFile(data: ContractData, docTitle: string, scaleMode: string, signatures: Array<ContractSignature | null> = []): { file: File; blob: Blob; image: string } | null {
+// The warranty as its own page, with the contract's header, colors and bars.
+function warrantyPage(data: ContractData, signed: ContractSignature[], logo: HTMLImageElement | null): string {
+  const [W, H, PAD, DPR] = [816, 1056, 48, 2.5];
+  const inner = W - PAD * 2;
+  const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif';
+  const page = document.createElement("canvas");
+  page.width = W * DPR;
+  page.height = H * DPR;
+  const c = page.getContext("2d")!;
+  c.scale(DPR, DPR);
+  c.fillStyle = "#fff";
+  c.fillRect(0, 0, W, H);
+  c.textBaseline = "top";
+  let y = 36;
+  if (logo) c.drawImage(logo, PAD, y, (logo.naturalWidth / logo.naturalHeight) * 96, 96);
+  const { company, estimate } = data;
+  c.textAlign = "right";
+  c.fillStyle = "#111";
+  [company.salespersonName, ...(company.addressLines ?? []), company.email, company.phone].filter(Boolean).forEach((line, i) => {
+    c.font = `${i ? 400 : 800} 12px ${FONT}`;
+    c.fillText(String(line), W - PAD, y + i * 16);
+  });
+  y += 106;
+  c.textAlign = "center";
+  c.font = `900 28px ${FONT}`;
+  c.fillText(WARRANTY_TITLE, W / 2, y);
+  y += 38;
+  c.fillStyle = "rgba(0,0,0,.6)";
+  c.fillRect(PAD, y, inner, 2);
+  y += 10;
+  c.fillStyle = "#111";
+  c.font = `600 13px ${FONT}`;
+  for (const line of [estimate.customer.name, estimate.projectAddress].filter(Boolean)) {
+    c.fillText(String(line), W / 2, y);
+    y += 17;
+  }
+  y += 10;
+  for (const part of data.warranty ?? []) {
+    c.fillStyle = "#244B2A";
+    c.fillRect(PAD, y, inner, 26);
+    c.fillStyle = "#fff";
+    c.textAlign = "left";
+    c.font = `900 14px ${FONT}`;
+    c.fillText(part.title, PAD + 12, y + 6);
+    y += 35;
+    c.fillStyle = "#111";
+    for (const line of part.lines) {
+      const at = PAD + (part.isList ? 28 : 12);
+      const lead = part.isList && /^[A-Z][^.,]{2,30}: /.test(line) ? line.slice(0, line.indexOf(":") + 1) : "";
+      c.font = `400 14px ${FONT}`;
+      if (part.isList) c.fillText("•", PAD + 14, y);
+      const rows = wrapTextLines(c, line, W - PAD - 12 - at - (lead ? 10 : 0));
+      rows.forEach((row, i) => {
+        c.font = `400 14px ${FONT}`;
+        if (i || !lead || !row.startsWith(lead)) return c.fillText(row, at, y + i * 19);
+        c.font = `800 14px ${FONT}`;
+        c.fillText(lead, at, y);
+        const wide = c.measureText(`${lead} `).width;
+        c.font = `400 14px ${FONT}`;
+        c.fillText(row.slice(lead.length).trim(), at + wide, y);
+      });
+      y += rows.length * 19 + 5;
+    }
+    y += 9;
+  }
+  c.fillStyle = "#8A5A2B";
+  c.fillRect(PAD, y, inner, 34);
+  c.fillStyle = "#fff";
+  c.textAlign = "center";
+  c.font = `800 13px ${FONT}`;
+  const [first] = signed;
+  c.fillText(first ? `Accepted with the contract by ${signed.map((s) => s.name).join(" and ")}, ${first.at.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}` : "Signing the contract accepts this warranty with it.", W / 2, y + 10, inner - 20);
+  const jpeg = page.toDataURL("image/jpeg", 0.92);
+  page.width = page.height = 0;
+  return jpeg;
+}
+
+type RenderExtras = {
+  // One for each of contractSigners, or null for a line left blank.
+  signatures?: Array<ContractSignature | null>;
+  // For added work: the price before it.
+  was?: number | null;
+  // Off the contract's own page, where the logo isn't already showing.
+  logo?: HTMLImageElement | null;
+};
+export function renderContractPdfFile(data: ContractData, docTitle: string, scaleMode: string, { signatures = [], was = null, logo = null }: RenderExtras = {}): { file: File; blob: Blob; images: string[] } | null {
   if (typeof window === "undefined" || typeof document === "undefined") return null;
   const { company, estimate, sections, totals } = data;
   const totalLf = Number(estimate.totalLf ?? sections.labor?.[0]?.qty ?? 0);
@@ -979,7 +1039,7 @@ export function renderContractPdfFile(data: ContractData, docTitle: string, scal
   // Header: logo left, contact right
   let headerBottom = y;
   try {
-    const imgEl = document.querySelector("img.headerImage") as HTMLImageElement | null;
+    const imgEl = logo ?? (document.querySelector("img.headerImage") as HTMLImageElement | null);
     if (imgEl && imgEl.complete && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0) {
       const h = 96;
       const w = (imgEl.naturalWidth / imgEl.naturalHeight) * h;
@@ -1342,6 +1402,14 @@ export function renderContractPdfFile(data: ContractData, docTitle: string, scal
   }
   y += contractBoxH + 14;
 
+  if (was != null) {
+    ctx.fillStyle = TEXT;
+    ctx.font = `800 9px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.fillText(`Updated contract with added work. Price before: ${money(was)}. New total: ${money(totals.total)}.`, CONTENT_W / 2, y - 6);
+    y += 14;
+  }
+
   // Signature lines
   const drawSigRow = (sigLabel: string, printLabel: string, signed?: ContractSignature | null) => {
     const gap = 10;
@@ -1437,10 +1505,11 @@ export function renderContractPdfFile(data: ContractData, docTitle: string, scal
 
   const jpegDataUrl = pageCanvas.toDataURL("image/jpeg", 0.92);
   const safeName = String(docTitle || "Estimate").replace(/[\\/:*?"<>|]+/g, "-").trim() || "Estimate";
-  const pdfBytes = jpegDataUrlToLetterPdfBytes(jpegDataUrl, pageCanvas.width, pageCanvas.height, safeName);
+  const images = [jpegDataUrl, ...(data.warranty?.length ? [warrantyPage(data, signatures.filter((x) => x !== null), logo ?? document.querySelector<HTMLImageElement>("img.headerImage"))] : [])];
+  const pdfBytes = jpegDataUrlToLetterPdfBytes(images, pageCanvas.width, pageCanvas.height, safeName);
   const fileName = safeName.toLowerCase().endsWith(".pdf") ? safeName : `${safeName}.pdf`;
   const ab = pdfBytes.buffer.slice(pdfBytes.byteOffset, pdfBytes.byteOffset + pdfBytes.byteLength) as ArrayBuffer;
   const blob = new Blob([ab], { type: "application/pdf" });
   const file = new File([blob], fileName, { type: "application/pdf" });
-  return { file, blob, image: jpegDataUrl };
+  return { file, blob, images };
 }

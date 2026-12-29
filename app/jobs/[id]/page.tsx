@@ -12,6 +12,8 @@ import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { markCalendarReturn } from "@/lib/calendarPlace";
+import { ContractsCard } from "@/components/ContractActions";
+import { CONTRACTS_CHANGED } from "@/lib/contracts";
 import { fetchDraft } from "@/lib/draftsStore";
 import { saveFile } from "@/lib/fileBundle";
 import { GasRow } from "@/components/AddGas";
@@ -98,8 +100,14 @@ export default function JobFilePage() {
     setMade(null);
   }, [id]);
   React.useEffect(() => {
-    const t = window.setTimeout(() => void load(), 0);
-    return () => window.clearTimeout(t);
+    const again = () => void load();
+    const t = window.setTimeout(again, 0);
+    // A contract just signed gets filed while this is open.
+    window.addEventListener(CONTRACTS_CHANGED, again);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener(CONTRACTS_CHANGED, again);
+    };
   }, [load]);
 
   const name = String(draft?.customerName || draft?.title || draft?.projectAddress || "Job").trim();
@@ -141,7 +149,7 @@ export default function JobFilePage() {
         {draft ? (
           <div className="flex shrink-0 items-center gap-2">
             <Link href={`/estimates?draft=${encodeURIComponent(id)}`}><SecondaryButton className="min-h-11 whitespace-nowrap">Edit quote</SecondaryButton></Link>
-            <JobBillMenu job={{ id, name }} refreshKey={draft} />
+            <JobBillMenu job={{ id, name }} refreshKey={draft} isSold={String(draft.status) === "sold"} />
           </div>
         ) : null}
       </div>
@@ -158,7 +166,6 @@ export default function JobFilePage() {
                 <div className="mt-2 grid grid-cols-2 gap-2">
                   {(Object.keys(FILE_KINDS) as FileKind[]).map((k) => <SecondaryButton key={k} className="min-h-11" onClick={() => setAdding(k)}>{FILE_KINDS[k].add}</SecondaryButton>)}
                 </div>
-                <Link href={`/estimates/contract?draft=${encodeURIComponent(id)}&sign=1`} className="mt-2 block"><PrimaryButton className="min-h-11 w-full">E-sign the contract</PrimaryButton></Link>
                 {fileList.map((f) => (
                   <div key={f.id} className={"mt-2 flex items-start justify-between gap-3 pt-2 text-sm " + LINE}>
                     <div className="min-w-0">
@@ -183,6 +190,8 @@ export default function JobFilePage() {
               </>
             )}
           </GlassCard>
+
+          <ContractsCard jobId={id} signHref={`/estimates/contract?draft=${encodeURIComponent(id)}&sign=1`} />
 
           <PaymentsCard job={{ id, name }} refreshKey={draft} />
 

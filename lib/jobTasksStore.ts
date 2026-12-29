@@ -2,6 +2,7 @@ import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 import { DEFAULT_WORKSPACE_ID, resolveWorkspaceId } from "@/lib/draftsStore";
 
 export type JobTasks = {
+  signedContract?: boolean;
   collectDeposit?: boolean;
   orderMaterials?: boolean;
   scheduleDelivery?: boolean;

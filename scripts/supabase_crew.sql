@@ -60,7 +60,7 @@ begin
     where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
       and c.relname not in ('vf_staff', 'vf_time_off', 'vf_install_photos', 'vf_crew_notes', 'vf_crew_note_reads', 'vf_push_subscriptions', 'vf_morning_sender', 'vf_leads', 'vf_lead_key',
         'vf_time_entries', 'vf_time_punches', 'vf_time_edits', 'vf_pay_settings', 'vf_time_settings', 'vf_time_exports', 'vf_adp_settings',
-        'vf_note_hides', 'vf_dig_tickets', 'vf_dig_mails', 'vf_dig_key', 'vf_online_payments', 'vf_weekend_days')
+        'vf_note_hides', 'vf_dig_tickets', 'vf_dig_mails', 'vf_dig_key', 'vf_online_payments', 'vf_weekend_days', 'vf_contracts')
   loop
     execute format('alter table public.%I enable row level security', t.name);
     -- Holds even if some other rule on the table lets signed-in people in.

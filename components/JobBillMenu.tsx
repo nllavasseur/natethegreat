@@ -8,8 +8,8 @@ import { SecondaryButton } from "@/components/ui";
 import { billEmailUrl, billTextUrl, fetchBalances, invoiceLink, PAYMENTS_CHANGED, paymentError, receiptLink, type Balance, type BillKind } from "@/lib/payments";
 import { readSavedMe } from "@/lib/staff";
 
-// Invoices and receipts, from the top of a job file.
-export default function JobBillMenu({ job, refreshKey }: { job: { id: string; name: string }; refreshKey: unknown }) {
+// Added work, invoices and receipts, from the top of a job file.
+export default function JobBillMenu({ job, refreshKey, isSold }: { job: { id: string; name: string }; refreshKey: unknown; isSold: boolean }) {
   const [menu, setMenu] = React.useState<OpenMenu | null>(null);
   const [balance, setBalance] = React.useState<Balance | null>(null);
   const [link, setLink] = React.useState("");
@@ -53,7 +53,7 @@ export default function JobBillMenu({ job, refreshKey }: { job: { id: string; na
   };
   return (
     <>
-      <DotsButton label={`Invoice and receipt for ${job.name}`} title={job.name} actions={[...actionsFor("invoice"), ...actionsFor("receipt")]} onOpen={setMenu} />
+      <DotsButton label={`Invoice and receipt for ${job.name}`} title={job.name} actions={[{ label: "Add-on work", note: isSold ? "Change the quote and get it signed" : "Only on a sold job", disabled: !isSold, onSelect: () => window.location.assign(`/estimates?draft=${encodeURIComponent(job.id)}&addon=1`) }, ...actionsFor("invoice").map((a, i) => (i ? a : { ...a, divider: true })), ...actionsFor("receipt")]} onOpen={setMenu} />
       {menu ? <ActionMenu menu={menu} onClose={close} /> : null}
       {pdfOpen && balance ? (
         <Panel label="Receipt PDF" onClose={() => setPdfOpen(false)}>
