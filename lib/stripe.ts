@@ -1,5 +1,8 @@
 import { createHmac, timingSafeEqual } from "crypto";
 
+// So a change on Stripe's side can't change what this gets back.
+const API_VERSION = "2026-12-16.endive";
+
 // Server only. Stripe's own page takes the bank details, so none ever come here.
 const key = () => (process.env.STRIPE_SECRET_KEY || "").trim();
 export const canPayOnline = () => Boolean(key());
@@ -19,7 +22,7 @@ type Session = { id: string; url: string | null; status: "open" | "complete" | "
 async function startSession(params: Record<string, string>, idempotencyKey: string): Promise<Session> {
   const res = await fetch(`${process.env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/checkout/sessions`, {
     method: "POST",
-    headers: { authorization: `Bearer ${key()}`, "content-type": "application/x-www-form-urlencoded", "idempotency-key": idempotencyKey },
+    headers: { authorization: `Bearer ${key()}`, "stripe-version": API_VERSION, "content-type": "application/x-www-form-urlencoded", "idempotency-key": idempotencyKey },
     body: new URLSearchParams(params),
     signal: AbortSignal.timeout(20_000)
   });
@@ -28,7 +31,7 @@ async function startSession(params: Record<string, string>, idempotencyKey: stri
   return data as Session;
 }
 async function readSession(id: string): Promise<Session> {
-  const res = await fetch(`${process.env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/checkout/sessions/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${key()}` }, signal: AbortSignal.timeout(20_000) });
+  const res = await fetch(`${process.env.STRIPE_API_BASE || "https://api.stripe.com"}/v1/checkout/sessions/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${key()}`, "stripe-version": API_VERSION }, signal: AbortSignal.timeout(20_000) });
   const data = await res.json();
   if (!res.ok) throw new StripeError(res.status, String(data?.error?.message ?? ""));
   return data as Session;
@@ -41,7 +44,7 @@ export async function payPage(p: { token: string; number: number; cents: number;
   const back = `${p.origin}/invoice/${p.token}`;
   const params = {
     mode: "payment",
-    "payment_method_types[0]": "us_bank_account",
+    "allowed_payment_method_types[0]": "us_bank_account",
     "line_items[0][quantity]": "1",
     "line_items[0][price_data][currency]": "usd",
     "line_items[0][price_data][unit_amount]": String(p.cents),
@@ -54,7 +57,7 @@ export async function payPage(p: { token: string; number: number; cents: number;
     cancel_url: back
   };
   for (let n = 0; n < 5; n++) {
-    const made = await startSession(params, `vf-${p.token}-${p.cents}-${p.tries}-${n}`);
+    const made = await startSession(params, `vf2-${p.token}-${p.cents}-${p.tries}-${n}`);
     // What comes back for a repeat is how it was when it was made.
     const now = await readSession(made.id);
     if (now.status === "open" && now.url) return now.url;
