@@ -2,17 +2,12 @@
 
 import { useParams } from "next/navigation";
 import React from "react";
+import { dayOn, feetOf, fenceFacts, INCLUDED, leftAfter, longDay, THANKS, type Bill } from "@/lib/bill";
 import { money } from "@/lib/money";
-import { dueNow, owedOn, PAYMENT_KINDS, type PaymentKind } from "@/lib/payments";
+import { dueNow, owedOn, PAYMENT_KINDS } from "@/lib/payments";
 import { NATHAN } from "@/lib/salesperson";
 import { readSavedMe } from "@/lib/staff";
 import { supabase } from "@/lib/supabaseClient";
-
-type Bill = { number: number; status: string; name: string; address: string; style: string; price: number; deposit: number; settled: boolean; coming?: number; title?: string; parts?: { materials: number; labor: number; removal: number }; fence?: { feet: number; torn_out: number; walk_gates: number; double_gates: number }; extras?: string[]; payments: Array<{ amount: number; paid_on: string; kind: PaymentKind; method?: string }> };
-const many = (n: number, one: string) => (n ? `${n} ${one}${n === 1 ? "" : "s"}` : "");
-const feetOf = (n: number) => `${Math.round(Number(n))} ft`;
-const longDay = (d: Date) => d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
-const dayOn = (iso: string) => longDay(new Date(`${iso}T12:00:00`));
 
 // The business account's Zelle tag.
 const ZELLE = "vasseurfencing";
@@ -105,17 +100,9 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
   // Each part only if they add up to the price they were given.
   const isSplit = Boolean(parts) && Math.abs(Number(parts!.materials) + Number(parts!.labor) + Number(parts!.removal) - price) < 0.015;
   const removalAbout = `Old fence and concrete removed and hauled away${fence?.torn_out ? `, ${feetOf(fence.torn_out)}` : ""}`;
-  const facts = ([
-    ["Project", bill.title ?? ""],
-    ["Length", fence?.feet ? feetOf(fence.feet) : ""],
-    ["Gates", fence ? [many(Number(fence.walk_gates), "walk gate"), many(Number(fence.double_gates), "double gate")].filter(Boolean).join(", ") : ""],
-    ["Old fence removed", fence?.torn_out ? feetOf(fence.torn_out) : ""],
-    // The invoice has these beside the price.
-    ["Also included", isReceipt || !isSplit ? (bill.extras ?? []).join(", ") : ""],
-    ["Status", isDone ? "Finished" : ""]
-  ] as const).filter(([, v]) => v);
-  // What was left after each payment.
-  const leftAfter = bill.payments.map((_, i) => Math.max(0, price - bill.payments.slice(0, i + 1).reduce((n, p) => n + Number(p.amount), 0)));
+  // The invoice has the extra work beside the price.
+  const facts = fenceFacts(bill, isReceipt || !isSplit);
+  const left = leftAfter(bill);
   return (
     <main className="min-h-dvh bg-white text-[#111] print:min-h-0" style={{ WebkitPrintColorAdjust: "exact", printColorAdjust: "exact" }}>
       <style>{"@page{margin:.4in}@media print{html,body{background:#fff!important}.vf-bill{zoom:.66}}"}</style>
@@ -160,7 +147,7 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
         {bill.payments.length || isReceipt ? (
           <>
             <Bar left="Payments Received" right="Amount" />
-            {bill.payments.map((p, i) => <Row key={i} title={PAYMENT_KINDS[p.kind]} about={[[dayOn(p.paid_on), p.method].filter(Boolean).join(", "), leftAfter[i] ? `${money(leftAfter[i])} left after this` : "Paid in full with this one"].join(". ")} value={money(Number(p.amount))} isAlt={i % 2 === 1} />)}
+            {bill.payments.map((p, i) => <Row key={i} title={PAYMENT_KINDS[p.kind]} about={[[dayOn(p.paid_on), p.method].filter(Boolean).join(", "), left[i] ? `${money(left[i])} left after this` : "Paid in full with this one"].join(". ")} value={money(Number(p.amount))} isAlt={i % 2 === 1} />)}
             {bill.payments.length ? <Total label="Total Paid" value={money(paid)} /> : <div className="border-x border-b border-[#E6E6E6] px-3 py-2 text-[15px]">No payments yet.</div>}
           </>
         ) : null}
@@ -206,8 +193,8 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
             </div>
           </section>
         ) : null}
-        <div className="mt-5 break-inside-avoid border-t border-black pt-2 text-[13px] leading-snug"><b>Included:</b> all labor, materials, taxes, the 811 dig ticket and a 12 month workmanship warranty, as in your contract.{isReceipt || !owed ? "" : isDone ? " The balance is due now that your fence is finished." : " The deposit is due before materials are ordered, and the rest when your fence is finished."}</div>
-        <div className={`mt-4 break-inside-avoid px-3 py-2 text-center text-[14px] font-bold text-white ${BROWN}`}>Thank you for trusting us with your fence!<div className="font-normal">Questions? Call or text {NATHAN.phone}.</div></div>
+        <div className="mt-5 break-inside-avoid border-t border-black pt-2 text-[13px] leading-snug"><b>Included:</b> {INCLUDED}{isReceipt || !owed ? "" : isDone ? " The balance is due now that your fence is finished." : " The deposit is due before materials are ordered, and the rest when your fence is finished."}</div>
+        <div className={`mt-4 break-inside-avoid px-3 py-2 text-center text-[14px] font-bold text-white ${BROWN}`}>{THANKS}<div className="font-normal">Questions? Call or text {NATHAN.phone}.</div></div>
         <div className="mt-5 grid gap-2 print:hidden">
           <button type="button" onClick={() => window.print()} className="mx-auto min-h-12 w-full max-w-[420px] rounded-full border-2 border-[#244B2A] bg-white font-bold text-[#244B2A] shadow">Print or save as PDF</button>
           {canGoBack ? <button type="button" onClick={() => window.history.back()} className="mx-auto min-h-12 w-full max-w-[420px] rounded-full border-2 border-neutral-400 bg-white font-bold text-black shadow">Back</button> : null}

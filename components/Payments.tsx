@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Panel } from "@/components/CrewNotes";
+import ReceiptPdf from "@/components/ReceiptPdf";
 import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { money } from "@/lib/money";
 import { addPayment, dueNow, fetchBalances, billEmailUrl, billTextUrl, invoiceLink, owedOn, PAYMENT_KINDS, paymentError, receiptLink, removePayment, setSettled, type Balance, type Balances, type BillKind, type PaymentKind } from "@/lib/payments";
@@ -62,6 +63,8 @@ export function AddPayment({ job, onDone, onClose }: { job: { id: string; name: 
       <Panel label="Payment saved" onClose={onDone}>
         <div className="text-lg font-black">✓ {money(value)} saved</div>
         <div className="mb-3 break-words text-[13px]">{job.name}, {owedOn(saved) ? `${money(owedOn(saved))} left` : "paid in full"}. Want to send a receipt?</div>
+        <ReceiptPdf balance={saved} />
+        <div className="mb-1 mt-3 text-[13px] font-extrabold">Or send a link to it</div>
         <BillButtons kind="receipt" balance={saved} />
         <SecondaryButton type="button" className="mt-2 min-h-11" onClick={onDone}>Done</SecondaryButton>
       </Panel>

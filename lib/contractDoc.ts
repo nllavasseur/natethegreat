@@ -808,7 +808,7 @@ function wrapTextLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: nu
   return out.length ? out : [""];
 }
 
-function jpegDataUrlToLetterPdfBytes(jpegDataUrl: string, imgW: number, imgH: number, docTitle: string): Uint8Array {
+export function jpegDataUrlToLetterPdfBytes(jpegDataUrl: string, imgW: number, imgH: number, docTitle: string): Uint8Array {
   const commaIdx = jpegDataUrl.indexOf(",");
   const b64 = commaIdx >= 0 ? jpegDataUrl.slice(commaIdx + 1) : jpegDataUrl;
   const bin = window.atob(b64);
