@@ -3,7 +3,7 @@
 import { useParams } from "next/navigation";
 import React from "react";
 import SignContract, { Pages } from "@/components/SignContract";
-import { openContract, signedPdf, type OpenedContract, type SavedSignature } from "@/lib/contracts";
+import { dueAfterSigning, openContract, signedPdf, type OpenedContract, type SavedSignature } from "@/lib/contracts";
 import { customerFirstName } from "@/lib/contractEmail";
 import { saveFile } from "@/lib/fileBundle";
 import { money } from "@/lib/money";
@@ -23,6 +23,7 @@ export default function ContractLink() {
   const [justSigned, setJustSigned] = React.useState(false);
   const [pdf, setPdf] = React.useState<{ file: File; images: string[] } | null>(null);
   const [error, setError] = React.useState("");
+  const [owes, setOwes] = React.useState<{ due: number; link: string } | null>(null);
   const load = React.useCallback(async () => {
     try {
       setContract(await openContract(token));
@@ -38,6 +39,7 @@ export default function ContractLink() {
   React.useEffect(() => {
     if (!signed) return;
     let stopped = false;
+    void dueAfterSigning(signed).then((x) => !stopped && setOwes(x), () => null);
     void signedPdf(signed).then((x) => !stopped && setPdf(x), () => !stopped && setError("Your copy couldn't be made. Refresh this page to try again."));
     return () => {
       stopped = true;
@@ -72,7 +74,13 @@ export default function ContractLink() {
             <h1 className="mt-2 !text-[26px] font-black !normal-case !tracking-tight">{justSigned ? `Thank you${first ? `, ${first}` : ""}!` : "Your signed contract"}</h1>
             <div className="mt-1 text-[16px]">{justSigned ? "It's signed, and we've been told. Save your copy below. This link will always bring you back to it." : `Signed ${new Date(signed.signed_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}, for ${total}.`}</div>
             <div className="mt-5 grid gap-3">
-              <button type="button" disabled={!pdf} onClick={() => void saveFile(pdf!.file).catch((e) => e?.name !== "AbortError" && setError("That didn't open. Try again."))} className={BUTTON + GREEN}>{pdf ? "Save my copy (PDF)" : error ? "No copy yet" : "Making your copy…"}</button>
+              {owes ? (
+                <>
+                  <div className="text-[16px]"><b>Next: {signed.was == null ? "your deposit" : "the deposit for the added work"}.</b> We order your materials once it&apos;s in.</div>
+                  <a href={owes.link} className={BUTTON + GREEN + " grid place-items-center"}>See your invoice and pay {money(owes.due)}</a>
+                </>
+              ) : null}
+              <button type="button" disabled={!pdf} onClick={() => void saveFile(pdf!.file).catch((e) => e?.name !== "AbortError" && setError("That didn't open. Try again."))} className={BUTTON + (owes ? PLAIN : GREEN)}>{pdf ? "Save my copy (PDF)" : error ? "No copy yet" : "Making your copy…"}</button>
               <a href={ask} className={BUTTON + PLAIN + " grid place-items-center"}>Email a warranty request</a>
             </div>
             {error ? <div role="alert" className="mt-3 text-[15px] font-bold text-[#A52B2B]">{error}</div> : null}

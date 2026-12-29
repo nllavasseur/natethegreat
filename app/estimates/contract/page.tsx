@@ -777,7 +777,7 @@ export default function EstimateContractPage() {
           done={
             <>
               <div className="text-lg font-black text-[rgb(150,240,190)]">✓ Signed and saved</div>
-              <div className="mb-3 text-[14px]">It&apos;s going in the Job file, and right after the contract when you swipe. Send {signing.estimate.customer.name || "them"} a confirmation with their copy:</div>
+              <div className="mb-3 text-[14px]">It&apos;s going in the Job file, and right after the contract when you swipe. Send {signing.estimate.customer.name || "them"} their copy and invoice:</div>
               {signedToken ? <ContractSend to={{ name: signing.estimate.customer.name, phone: signing.estimate.customer.phone, email: signing.estimate.customer.email, total: Number(signing.totals.total), was }} token={signedToken} isSigned /> : null}
               <SecondaryButton type="button" className="mt-2 min-h-12" onClick={() => setSigning(null)}>Done</SecondaryButton>
             </>

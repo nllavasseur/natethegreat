@@ -1,5 +1,5 @@
 -- Paying an invoice online, from a bank account, through Stripe. Run once, after
--- scripts/supabase_payments.sql and scripts/supabase_crew_notes.sql. Safe to run again.
+-- scripts/supabase_payments.sql, supabase_crew_notes.sql and supabase_contracts.sql. Safe to run again.
 
 begin;
 
@@ -83,7 +83,7 @@ begin
     insert into public.vf_payments (workspace_id, quote_id, amount, paid_on, kind, method, added_by_name)
     select row_now.workspace_id, row_now.quote_id, row_now.amount, (now() at time zone 'America/New_York')::date,
       case when q.status = 'complete' and paid_before + row_now.amount >= coalesce((q.totals ->> 'total')::numeric, 0) - 0.004 then 'final'
-        when q.status = 'sold' and paid_before = 0 then 'deposit' else 'other' end,
+        when q.status <> 'complete' and paid_before = 0 then 'deposit' else 'other' end,
       case when row_now.is_test then 'Online test, not real money' else left(coalesce(nullif(p_how, ''), 'Bank, online'), 60) end, 'the customer, online'
     from public.vf_quotes q where q.workspace_id = row_now.workspace_id and q.id = row_now.quote_id
     returning id into pid;
@@ -151,7 +151,7 @@ end $$;
 create or replace function public.vf_open_invoice(p_token uuid)
 returns jsonb language sql stable security definer set search_path = '' as $$
   select jsonb_build_object(
-    'number', i.number, 'status', q.status,
+    'number', i.number, 'status', case when q.status = 'complete' then 'complete' else 'sold' end,
     'name', coalesce(q.customer_name, ''), 'address', coalesce(q.project_address, ''),
     'style', coalesce(public.vf_style_names(d.draft), q.selected_style ->> 'name', ''),
     'price', coalesce((q.totals ->> 'total')::numeric, 0), 'deposit', coalesce((q.totals ->> 'materialsSubtotal')::numeric, 0),
@@ -173,7 +173,8 @@ returns jsonb language sql stable security definer set search_path = '' as $$
     'payments', coalesce((select jsonb_agg(jsonb_build_object('amount', p.amount, 'paid_on', p.paid_on, 'kind', p.kind, 'method', p.method) order by p.paid_on, p.created_at)
       from public.vf_payments p where p.workspace_id = i.workspace_id and p.quote_id = i.quote_id), '[]'))
   from public.vf_invoices i
-  join public.vf_quotes q on q.workspace_id = i.workspace_id and q.id = i.quote_id and q.status in ('sold', 'complete')
+  join public.vf_quotes q on q.workspace_id = i.workspace_id and q.id = i.quote_id
+    and (q.status in ('sold', 'complete') or (q.status in ('estimate', 'pending') and public.vf_has_signed(q.workspace_id, q.id)))
   left join public.drafts d on d.workspace_id = q.workspace_id and d.draft_id = q.id
   where i.token = p_token;
 $$;

@@ -108,7 +108,8 @@ begin
   if not public.vf_is_office() then
     raise exception 'not_allowed' using errcode = '42501';
   end if;
-  if not exists (select 1 from public.vf_quotes q where q.workspace_id = ws and q.id = p_job and q.status in ('sold', 'complete')) then
+  if not exists (select 1 from public.vf_quotes q where q.workspace_id = ws and q.id = p_job
+    and (q.status in ('sold', 'complete') or (q.status in ('estimate', 'pending') and public.vf_has_signed(q.workspace_id, q.id)))) then
     raise exception 'job_gone';
   end if;
   if not exists (select 1 from public.vf_invoices i where i.workspace_id = ws and i.quote_id = p_job) then

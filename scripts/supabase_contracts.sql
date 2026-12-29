@@ -1,6 +1,7 @@
 -- Contracts signed in the app or from a link, and whether each has been opened or signed.
--- Run once, after scripts/supabase_job_costs.sql, supabase_job_tasks.sql and
--- supabase_crew_notes.sql. Safe to run again.
+-- Run once, after scripts/supabase_payments.sql, supabase_job_costs.sql,
+-- supabase_job_tasks.sql and supabase_crew_notes.sql, then supabase_payments.sql and
+-- supabase_online_payments.sql again. Safe to run again.
 
 begin;
 
@@ -31,6 +32,13 @@ create index if not exists vf_contracts_idx on public.vf_contracts (workspace_id
 alter table public.vf_contracts enable row level security;
 -- Only through the functions below.
 revoke all on public.vf_contracts from anon, authenticated;
+
+-- Signed, but not marked Sold yet: whichever office phone opens next does that.
+create or replace function public.vf_has_signed(p_ws uuid, p_job text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.vf_contracts c where c.workspace_id = p_ws and c.quote_id = p_job and c.signed_at is not null);
+$$;
+revoke all on function public.vf_has_signed(uuid, text) from public, anon, authenticated;
 
 create or replace function public.vf_put_job_task(p_ws uuid, p_job text, p_key text, p_done boolean, p_by text)
 returns void language sql security definer set search_path = '' as $$
@@ -97,7 +105,8 @@ begin
     return null;
   end if;
   if c.signed_at is not null then
-    return jsonb_build_object('state', 'signed', 'data', c.data, 'title', c.title, 'was', c.was_total, 'signatures', c.signatures, 'signed_at', c.signed_at);
+    return jsonb_build_object('state', 'signed', 'data', c.data, 'title', c.title, 'was', c.was_total, 'signatures', c.signatures, 'signed_at', c.signed_at,
+      'invoice', (select i.token from public.vf_invoices i where i.workspace_id = c.workspace_id and i.quote_id = c.quote_id));
   end if;
   if c.cancelled_at is not null or not exists (
     select 1 from public.vf_quotes q where q.workspace_id = c.workspace_id and q.id = c.quote_id and q.status <> 'void' and round(coalesce(public.vf_num(q.totals ->> 'total'), 0), 2) = c.quote_total) then
@@ -141,6 +150,9 @@ begin
   end if;
   update public.vf_contracts x set signed_at = now(), signatures = p_signatures, signed_here = not is_server where x.token = p_token;
   perform public.vf_put_job_task(c.workspace_id, c.quote_id, 'signedContract', true, who);
+  -- So their page can take the deposit right after.
+  insert into public.vf_invoices (workspace_id, quote_id) select c.workspace_id, c.quote_id
+  where not exists (select 1 from public.vf_invoices i where i.workspace_id = c.workspace_id and i.quote_id = c.quote_id) on conflict do nothing;
   return jsonb_build_object('news', true, 'name', who, 'job', c.quote_id, 'total', c.total, 'was', c.was_total, 'phones', case when is_server then (
     select coalesce(jsonb_agg(jsonb_build_object('endpoint', p.endpoint, 'user_id', p.user_id, 'role', s.role, 'p256dh', p.p256dh, 'auth', p.auth)), '[]')
     from public.vf_staff s join public.vf_push_subscriptions p on p.user_id = s.user_id
@@ -164,7 +176,8 @@ begin
   ), taken as (
     update public.vf_contracts x set filing_until = now() + interval '2 minutes' from mine where x.token = mine.token returning x.*
   )
-  select coalesce(jsonb_agg(jsonb_build_object('token', t.token, 'job', t.quote_id, 'data', t.data, 'title', t.title, 'was', t.was_total, 'total', t.total, 'signatures', t.signatures, 'signed_at', t.signed_at)), '[]') into out from taken t;
+  select coalesce(jsonb_agg(jsonb_build_object('token', t.token, 'job', t.quote_id, 'data', t.data, 'title', t.title, 'was', t.was_total, 'total', t.total, 'signatures', t.signatures, 'signed_at', t.signed_at, 'status', q.status)), '[]') into out
+  from taken t left join public.vf_quotes q on q.workspace_id = ws and q.id = t.quote_id;
   return out;
 end $$;
 

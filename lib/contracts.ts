@@ -1,7 +1,11 @@
 import { loadLogo } from "@/lib/billPdf";
 import { renderContractPdfFile, type ContractData, type ContractSignature } from "@/lib/contractDoc";
 import { customerFirstName } from "@/lib/contractEmail";
+import type { Bill } from "@/lib/bill";
+import { fetchDraft } from "@/lib/draftsStore";
 import { money } from "@/lib/money";
+import { dueNow } from "@/lib/payments";
+import { setStatusFromQuotes } from "@/lib/queuePipeline";
 import { isNotSetUp, readSavedMe } from "@/lib/staff";
 import { supabase } from "@/lib/supabaseClient";
 import { warrantyFor } from "@/lib/warranty";
@@ -13,7 +17,7 @@ export type SentContract = {
   // What the job costs now, and what it cost when this was made.
   price: number; quote_total: number;
 };
-export type SignedContract = { data: ContractData; title: string; was: number | null; signatures: SavedSignature[]; signed_at: string };
+export type SignedContract = { data: ContractData; title: string; was: number | null; signatures: SavedSignature[]; signed_at: string; invoice?: string | null };
 
 export const CONTRACTS_CHANGED = "vf-contracts-changed";
 const changed = () => window.dispatchEvent(new Event(CONTRACTS_CHANGED));
@@ -61,13 +65,28 @@ export async function signedPdf(c: SignedContract) {
   return res;
 }
 
+// What's due now that it's signed, and where they can pay it. Null when nothing is.
+export async function dueAfterSigning(c: SignedContract): Promise<{ due: number; link: string } | null> {
+  if (!c.invoice) return null;
+  const bill = (await call("vf_open_invoice", { p_token: c.invoice })) as Bill | null;
+  const due = bill ? dueNow({ ...bill, paid: bill.payments.reduce((n, p) => n + Number(p.amount), 0) + (Number(bill.coming) || 0) }) : 0;
+  return due > 0.004 ? { due, link: `${window.location.origin}/invoice/${c.invoice}` } : null;
+}
+
 let filing: Promise<void> | null = null;
 // Makes the PDF of each newly signed contract and files it with the job. The customer's
 // phone can't: only the office can add to a job's files.
 export function fileSigned(): Promise<void> {
   filing ??= (async () => {
-    const list = (await call("vf_take_signed_contracts")) as Array<SignedContract & { token: string; job: string; total: number }>;
+    const list = (await call("vf_take_signed_contracts")) as Array<SignedContract & { token: string; job: string; total: number; status: string | null }>;
     for (const c of list) {
+      // They signed, so it's sold. It goes at the end of the line.
+      if (c.status === "estimate" || c.status === "pending") {
+        const d = await fetchDraft({ id: c.job });
+        if (!d.ok || !d.draft) throw new Error("job_unread");
+        const sold = await setStatusFromQuotes({ id: c.job, status: "sold", draftSnapshot: d.draft, isNewest: true });
+        if (!sold.remoteOk) throw new Error("not_sold");
+      }
       const { file } = await signedPdf(c);
       const path = `${c.job}/${crypto.randomUUID()}.pdf`;
       const bucket = supabase.storage.from("job-files");
@@ -95,13 +114,13 @@ export function fileSigned(): Promise<void> {
 }
 
 export const contractLink = (token: string) => `${window.location.origin}/sign/${token}`;
-export type Reach = { name: string; phone: string; email: string; total: number; was: number | null };
+export type Reach = { name: string; phone: string; email: string; total: number; was: number | null; owes?: { due: number; link: string } | null };
 function words(c: Reach, token: string, isSigned: boolean) {
   const sender = readSavedMe()?.name ?? "";
   const first = customerFirstName(c.name);
   const hello = `Hi${first ? ` ${first}` : ""}, this is ${sender ? `${sender} with ` : ""}Vasseur Fencing.`;
   return isSigned
-    ? [hello, `Thank you for signing! This confirms your ${c.was == null ? "" : "updated "}contract for ${money(c.total)}.`, `Here's your signed copy to keep, with your one year workmanship warranty:\n${contractLink(token)}`, "Any questions, just let me know."]
+    ? [hello, `Thank you for signing! This confirms your ${c.was == null ? "" : "updated "}contract for ${money(c.total)}.`, `Here's your signed copy to keep, with your one year workmanship warranty:\n${contractLink(token)}`, ...(c.owes ? [`${c.was == null ? "The deposit to order your materials" : "With the added work, the deposit due now"} is ${money(c.owes.due)}. Here's your invoice, and you can pay right from it:\n${c.owes.link}`] : []), "Any questions, just let me know."]
     : [hello, c.was == null ? `Your fence contract for ${money(c.total)} is ready.` : `Here's your updated contract with the added work. The new total is ${money(c.total)}.`, `You can read it, along with your one year workmanship warranty, and sign right from your phone:\n${contractLink(token)}`, "Any questions, just let me know."];
 }
 export const contractTextUrl = (c: Reach, token: string, isSigned: boolean) => `sms:${c.phone.replace(/[^0-9+]/g, "")}?&body=${encodeURIComponent(words(c, token, isSigned).join("\n\n"))}`;

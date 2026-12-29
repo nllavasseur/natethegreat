@@ -31,7 +31,7 @@ export async function POST(req: Request) {
       await sendToPhones(data.phones as Phone[], () => ({
         id: `signed-${token}`,
         title: `${data.name} signed the ${isAddon ? "added work" : "contract"}`,
-        body: `${isAddon ? `${money(Number(data.was))} to ` : ""}${money(Number(data.total))}. Tap to see it and send them a confirmation.`,
+        body: `${isAddon ? `${money(Number(data.was))} to ` : ""}${money(Number(data.total))}. Tap to send them a confirmation and invoice.`,
         url: `/jobs/${encodeURIComponent(data.job)}`
       })).catch((e) => console.error("sign push", e?.message));
     }

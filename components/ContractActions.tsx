@@ -5,7 +5,7 @@ import React from "react";
 import { Panel } from "@/components/CrewNotes";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
 import type { ContractData } from "@/lib/contractDoc";
-import { cancelContract, contractError, contractLink, contractMailUrl, CONTRACTS_CHANGED, contractTextUrl, fileSigned, listContracts, makeContract, openContract, signedPdf, toSign, type Reach, type SentContract } from "@/lib/contracts";
+import { cancelContract, contractError, contractLink, contractMailUrl, CONTRACTS_CHANGED, contractTextUrl, dueAfterSigning, fileSigned, listContracts, makeContract, openContract, signedPdf, toSign, type Reach, type SentContract } from "@/lib/contracts";
 import { saveFile } from "@/lib/fileBundle";
 import { money } from "@/lib/money";
 import { readSavedMe } from "@/lib/staff";
@@ -18,24 +18,32 @@ const when = (iso: string) => `${dayName(dayOf(iso))}, ${clockTime(iso)}`;
 // Text or email the link: to sign, or once it's signed, their copy.
 export function ContractSend({ to, token, isSigned }: { to: Reach; token: string; isSigned: boolean }) {
   const [file, setFile] = React.useState<File | null>(null);
+  // undefined: still looking.
+  const [owes, setOwes] = React.useState<Reach["owes"]>(undefined);
   const [message, setMessage] = React.useState("");
   // Made ahead of the tap: a phone only opens its share menu right after one.
   React.useEffect(() => {
     if (!isSigned) return;
     let stopped = false;
-    void openContract(token)
-      .then((c) => (c?.state === "signed" ? signedPdf(c) : null))
-      .then((x) => !stopped && x && setFile(x.file))
-      .catch(() => null);
+    void (async () => {
+      const c = await openContract(token).catch(() => null);
+      if (c?.state !== "signed") return !stopped && setOwes(null);
+      void dueAfterSigning(c).catch(() => null).then((x) => !stopped && setOwes(x));
+      const made = await signedPdf(c).catch(() => null);
+      if (!stopped && made) setFile(made.file);
+    })();
     return () => {
       stopped = true;
     };
   }, [isSigned, token]);
   const copy = (value: string, said: string) => void navigator.clipboard.writeText(value).then(() => setMessage(said), () => setMessage("Couldn't copy that. Try again."));
+  const isLooking = isSigned && owes === undefined;
+  const full = { ...to, owes };
   return (
     <div className="grid grid-cols-2 gap-2">
-      <PrimaryButton type="button" className="min-h-12" disabled={!to.phone.trim()} onClick={() => window.location.assign(contractTextUrl(to, token, isSigned))}>{to.phone.trim() ? (isSigned ? "Text confirmation" : "Text link") : "No phone"}</PrimaryButton>
-      <PrimaryButton type="button" className="min-h-12" disabled={!to.email.trim()} onClick={() => window.location.assign(contractMailUrl(to, token, isSigned))}>{to.email.trim() ? (isSigned ? "Email confirmation" : "Email link") : "No email"}</PrimaryButton>
+      {isSigned && owes ? <div className="col-span-2 text-[13px]">The confirmation has their invoice with it. <b>{money(owes.due)}</b> is due.</div> : null}
+      <PrimaryButton type="button" className="min-h-12" disabled={!to.phone.trim() || isLooking} onClick={() => window.location.assign(contractTextUrl(full, token, isSigned))}>{to.phone.trim() ? (isSigned ? "Text confirmation" : "Text link") : "No phone"}</PrimaryButton>
+      <PrimaryButton type="button" className="min-h-12" disabled={!to.email.trim() || isLooking} onClick={() => window.location.assign(contractMailUrl(full, token, isSigned))}>{to.email.trim() ? (isSigned ? "Email confirmation" : "Email link") : "No email"}</PrimaryButton>
       {isSigned ? <SecondaryButton type="button" className="col-span-2 min-h-11" disabled={!file} onClick={() => void saveFile(file!).catch((e) => e?.name !== "AbortError" && setMessage("That didn't open. Try again."))}>{file ? "Send the PDF itself" : "Making the PDF…"}</SecondaryButton> : <SecondaryButton type="button" className="col-span-2 min-h-11" onClick={() => copy(contractLink(token), "Link copied.")}>Copy the link</SecondaryButton>}
       {message ? <div role="status" className="col-span-2 text-[13px] font-extrabold">{message}</div> : null}
     </div>

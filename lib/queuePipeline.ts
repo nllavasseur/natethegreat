@@ -271,11 +271,14 @@ export async function setStatusFromQuotes(params: {
   id: string;
   status: QueueDraft["status"];
   draftSnapshot?: QueueDraft;
+  // draftSnapshot was just read from the database, so it wins over this phone's copy.
+  isNewest?: boolean;
 }) {
   const sid = String(params.id);
   const status = params.status;
   const store = readStore();
-  const prev = ensureStoreEntry(store, sid, params.draftSnapshot);
+  const mine = store[sid];
+  const prev = params.isNewest && params.draftSnapshot ? params.draftSnapshot : ensureStoreEntry(store, sid, params.draftSnapshot);
   const prevStatus = String((prev as any)?.status || "") as any;
 
   const ts = now();
@@ -314,7 +317,9 @@ export async function setStatusFromQuotes(params: {
     }
   }
 
-  store[sid] = next;
+  // Changes on this phone that haven't been saved yet stay, with the new status.
+  const hasUnsaved = params.isNewest && Number(mine?.updatedAt) > Number((prev as any).updatedAt || 0);
+  store[sid] = hasUnsaved ? { ...mine, status, calendarHidden: next.calendarHidden, queueRank: next.queueRank } : next;
   writeStore(store);
   writeQuotesStatusCache(sid, status, ts);
   recordStatusChange(sid, status, ts);
