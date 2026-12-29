@@ -80,7 +80,7 @@ export function AddPayment({ job, onDone, onClose }: { job: { id: string; name: 
             <select value={kind} onChange={(e) => setKind(e.target.value as PaymentKind)} className={FIELD}>{Object.entries(PAYMENT_KINDS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select>
           </label>
           <label className="grid min-w-0 gap-1 text-[13px] font-extrabold">How
-            <select value={method} onChange={(e) => setMethod(e.target.value)} className={FIELD}>{["Check", "Cash", "Card", "Bank transfer", "Other"].map((m) => <option key={m}>{m}</option>)}</select>
+            <select value={method} onChange={(e) => setMethod(e.target.value)} className={FIELD}>{["Check", "Zelle", "Cash", "Card", "Bank transfer", "Other"].map((m) => <option key={m}>{m}</option>)}</select>
           </label>
         </div>
         {balance && !balance.settled && canSave && value > owed + 0.004 ? <div className="text-[13px] font-extrabold text-[rgb(255,214,10)]">That&apos;s {money(value - owed)} more than they owe.</div> : null}
