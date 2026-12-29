@@ -1,3 +1,5 @@
+import { HOME } from "@/lib/pageTabs";
+
 // The page someone asked for before being sent to sign in.
 const KEY = "vf_after_sign_in_v1";
 
@@ -18,5 +20,5 @@ export function pageAfterSignIn() {
   } catch {
     // ignore
   }
-  return "/estimates";
+  return HOME;
 }

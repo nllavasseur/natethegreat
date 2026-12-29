@@ -11,7 +11,7 @@ import OfficeNotePopup from "./OfficeNotePopup";
 import TabBadge from "./TabBadge";
 import PhotoHost from "./PhotoHost";
 import TopBar from "./TopBar";
-import { PAGE_TABS, swipeNav } from "@/lib/pageTabs";
+import { HOME, PAGE_TABS, savePlace, swipeNav } from "@/lib/pageTabs";
 import { rememberPage } from "@/lib/afterSignIn";
 import { startRestartLog } from "@/lib/restartLog";
 import { useTimeOff } from "@/lib/timeOff";
@@ -43,7 +43,7 @@ export default function TabShell({ children }: { children: React.ReactNode }) {
 function OfficeShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const active = tabs.find(t => pathname?.startsWith(t.href))?.href ?? (pathname?.startsWith("/notes") ? "/calendar" : pathname?.startsWith("/time") || pathname?.startsWith("/restarts") ? "/team" : pathname?.startsWith("/leads") || pathname?.startsWith("/jobs") ? "/quotes" : "/estimates");
+  const active = tabs.find(t => pathname?.startsWith(t.href))?.href ?? (pathname?.startsWith("/notes") ? "/calendar" : pathname?.startsWith("/time") || pathname?.startsWith("/restarts") ? "/team" : pathname?.startsWith("/leads") || pathname?.startsWith("/jobs") ? "/quotes" : HOME);
 
   const hideChrome = pathname?.startsWith("/estimates/contract") || pathname?.startsWith("/auth");
 
@@ -209,6 +209,11 @@ function OfficeShell({ children }: { children: React.ReactNode }) {
 
   const [unreadNotes, setUnreadNotes] = React.useState(0);
   React.useEffect(() => startRestartLog(), []);
+  React.useEffect(() => {
+    const onHide = () => document.visibilityState === "hidden" && window.location.pathname !== "/" && savePlace();
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, []);
 
   const headerRef = React.useRef<HTMLDivElement | null>(null);
   const mainRef = React.useRef<HTMLElement | null>(null);
@@ -310,11 +315,7 @@ function OfficeShell({ children }: { children: React.ReactNode }) {
     prevPathRef.current = currentPath;
 
     if (isRestorablePath(currentPath)) {
-      try {
-        window.localStorage.setItem("vf_last_route_v1", currentPath);
-      } catch {
-        // ignore
-      }
+      savePlace(currentPath);
     }
 
     const shouldRestore = restorePathRef.current === currentPath;

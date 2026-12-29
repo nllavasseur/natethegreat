@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { estimateReturnHref } from "@/lib/estimateResume";
 import { createVelocity, isSideways, keepSideways, SWIPE_START_PX, swipeSide } from "@/lib/useSwipe";
 import { PAGE_TABS, swipeNav, type PageTabHref } from "@/lib/pageTabs";
+import { lastTotals, loadTotals } from "@/lib/totalsData";
 
 // Sets how far a slow swipe has to go: a fifth of this.
 const SWIPE_WIDTH_PX = 190;
@@ -45,6 +46,14 @@ export default function SwipeBar({
       window.cancelAnimationFrame(frameRef.current);
     };
   }, [page, router]);
+
+  // Totals takes a moment to load, so from the pages beside it, have it ready.
+  const isBesideTotals = !back && [PAGE_TABS[index - 1], PAGE_TABS[index + 1]].some((t) => t?.href === "/totals");
+  React.useEffect(() => {
+    if (!isBesideTotals) return;
+    const t = window.setTimeout(() => !lastTotals() && void loadTotals().catch(() => null), 1500);
+    return () => window.clearTimeout(t);
+  }, [isBesideTotals]);
 
   const moveContent = (dx: number, animate: boolean) => {
     window.cancelAnimationFrame(frameRef.current);

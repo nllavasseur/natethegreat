@@ -12,7 +12,6 @@ import { buildInstalls, type Install } from "@/components/crew/CrewShell";
 import { fetchCrewCalendar } from "@/lib/crewStore";
 import { startOfDay } from "@/lib/schedule";
 import { useTimeOff } from "@/lib/timeOff";
-import { lastTotals, loadTotals } from "@/lib/totalsData";
 
 const SECTIONS = [
   { key: "hours", label: "Hours" },
@@ -54,11 +53,6 @@ export default function CrewPage() {
   ];
   const waiting = (list ?? []).filter((t) => t.status === "pending").length;
 
-  // Totals is the next page over, so have it ready to swipe to.
-  React.useEffect(() => {
-    const t = window.setTimeout(() => !lastTotals() && void loadTotals().catch(() => null), 1500);
-    return () => window.clearTimeout(t);
-  }, []);
   React.useEffect(() => {
     let stopped = false;
     const t = window.setTimeout(() => setPortalReady(true), 0);
