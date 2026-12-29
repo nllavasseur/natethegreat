@@ -2122,7 +2122,7 @@ export default function CalendarPage() {
     return () => window.removeEventListener(NOTES_CHANGED, loadHiddenNotes);
   }, [loadHiddenNotes]);
   const high = meId ? highNotes(crewNotes.notes, crewNotes.reads, people, { id: meId, role: "office" }).filter((n) => !hiddenNotes.has(n.id)) : [];
-  // The high ones have their own mark.
+  // Without the high ones, so a new high note isn't counted twice.
   const unreadCount = meId ? unreadNotes(crewNotes.notes, crewNotes.reads, { id: meId, role: "office" }).filter((n) => !high.includes(n)).length : 0;
   const [toDoOpen, setToDoOpen] = React.useState(false);
   const [toDoFocus, setToDoFocus] = React.useState("");
@@ -4670,11 +4670,7 @@ export default function CalendarPage() {
                       aria-label={["Notes", high.length ? `${high.length} high priority` : "", unreadCount ? `${unreadCount} unread` : ""].filter(Boolean).join(", ")}
                     >
                       Notes
-                      {/* Off to the side, so the word doesn't move when one shows up. */}
-                      <span className="absolute inset-y-0 right-2.5 flex flex-col items-end justify-center gap-0.5">
-                        {high.length ? <span className="inline-flex items-center gap-1 rounded-full border-2 border-white bg-[rgb(230,50,50)] px-2 py-[3px] text-[13px] font-black leading-none text-white"><span aria-hidden="true">!</span>{high.length}</span> : null}
-                        {unreadCount ? <span className="rounded-full bg-[rgb(230,50,50)] px-2 py-[3px] text-[11px] font-black leading-none text-white">{unreadCount}</span> : null}
-                      </span>
+                      {high.length + unreadCount ? <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[rgb(230,50,50)] px-1 text-[11px] font-black leading-none text-white">{high.length + unreadCount}</span> : null}
                     </button>
                   </div>
                 </SwipeBar>
