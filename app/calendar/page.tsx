@@ -3331,8 +3331,9 @@ export default function CalendarPage() {
       const change = {
         queueRank: (before + after) / 2,
         holdDate: hold ? dayKey : undefined,
-        ...(hold && weekday === 6 ? { allowSaturday: true } : {}),
-        ...(hold && weekday === 0 ? { allowSunday: true } : {})
+        // A weekend day picked for everyone doesn't need the job's own button.
+        ...(hold && weekday === 6 && !weekends.days.has(dayKey) ? { allowSaturday: true } : {}),
+        ...(hold && weekday === 0 && !weekends.days.has(dayKey) ? { allowSunday: true } : {})
       };
       const job = {
         ...placing, ...change, status: "sold", calendarHidden: false, canonicalJob: undefined, queueLocked: false, queueLockedAt: undefined,
@@ -3365,7 +3366,7 @@ export default function CalendarPage() {
       hold: planAt(holdAt < 0 ? queue.length : holdAt, true),
       flexible: flexible.filter((p) => p.startIso >= dayKey).reduce<(typeof flexible)[number] | null>((best, p) => (best && best.startIso <= p.startIso ? best : p), null) ?? flexible[0]
     };
-  }, [draftsPatched, today0, workdays]);
+  }, [draftsPatched, today0, weekends.days, workdays]);
   const placements = React.useMemo(() => (placing ? placementsFor(placing, selected) : null), [placementsFor, placing, selected]);
 
   const savePlacement = async (draft: DraftEntry, plan: NonNullable<typeof placements>["hold"]) => {
@@ -3387,20 +3388,32 @@ export default function CalendarPage() {
   };
 
   // Only changes the job's place in the queue: the spot that starts closest to
-  // the day tapped. Nothing is held, so the rest stay back to back.
+  // the day tapped. Nothing is held, so the rest stay back to back. On a weekend day
+  // picked for work, it goes on that very day, held there if its place in line can't do it.
   const moveJobToDay = (id: string, dayKey: string) => {
     const job = soldQueue.find((j) => String(j.id) === id);
     const draft = draftsPatched.find((d) => String((d as any).id) === id);
     if (!job || !draft) return;
     const day = new Date(`${dayKey}T12:00:00`);
     const away = (p: { startIso: string }) => Math.abs(new Date(`${p.startIso}T12:00:00`).getTime() - day.getTime());
-    const best = placementsFor(draft, day)
-      .spots.filter((p) => p.fits && p.startIso)
+    const { spots, hold } = placementsFor(draft, day);
+    const isPicked = weekends.days.has(dayKey);
+    const name = String(job.customerName || job.title || "The job");
+    if (isPicked && job.installDate === dayKey) return setNoteMessage(`${name} already starts ${dayLabel(dayKey)}.`);
+    if (isPicked && !spots.some((p) => p.fits && p.startIso === dayKey) && hold.fits && hold.startIso === dayKey) {
+      if (hold.bumped.length && !window.confirm(`Putting ${name} on ${dayLabel(dayKey)} pushes ${hold.bumped.join(", and ")}. Move it anyway?`)) return;
+      setHighlightQueueId(id);
+      void savePlacement(draft, hold);
+      return setNoteMessage(`${name} is held for ${dayLabel(dayKey)}.`);
+    }
+    const best = spots
+      .filter((p) => p.fits && p.startIso)
       // As close as another spot but where it already is: they meant the other one.
       .sort((a, b) => away(a) - away(b) || Number(a.startIso === job.installDate) - Number(b.startIso === job.installDate))[0];
     if (!best) return;
     setHighlightQueueId(id);
     void savePlacement(draft, best);
+    if (isPicked) setNoteMessage(best.startIso === dayKey ? `${name} now starts ${dayLabel(dayKey)}.` : `${dayLabel(dayKey)} is taken by a job that's held or under way, so ${name} starts ${dayLabel(best.startIso)}.`);
   };
 
   // From a task's words: the thing you need to get it done.
@@ -5095,6 +5108,7 @@ export default function CalendarPage() {
                                   (c.inMonth
                                     ? "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.12)]"
                                     : "border-transparent text-[rgba(255,255,255,.30)]") +
+                                  (!isPast && weekends.days.has(dayKey) && !blockedDays.set.has(dayKey) ? " !border-[rgb(75,229,143)] !bg-[rgb(29,122,64)] !text-white" : "") +
                                   (disabled ? " opacity-40" : "") +
                                   (isCurrent ? " ring-2 ring-[rgba(31,200,120,.75)]" : "")
                                 }
