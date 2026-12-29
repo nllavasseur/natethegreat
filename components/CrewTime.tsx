@@ -510,7 +510,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="break-words text-lg font-black">{p.name}</div>
-            {onNow ? <div className="break-words text-[13px] font-extrabold text-[rgb(150,240,190)]">On the clock: {placeName(onNow)}, since {dayOf(onNow.in_at) === dayOf(now) ? "" : `${dayName(dayOf(onNow.in_at))}, `}{clockTime(onNow.in_at)}</div> : null}
+            {onNow ? <div className="break-words text-[13px] font-extrabold text-[rgb(150,240,190)]">On the clock: {placeName({ ...onNow, task: null })}{onNow.task ? `, working on ${onNow.task}` : ""}, since {dayOf(onNow.in_at) === dayOf(now) ? "" : `${dayName(dayOf(onNow.in_at))}, `}{clockTime(onNow.in_at)}</div> : null}
           </div>
           <div className="flex shrink-0 items-start gap-3">
             <div className="text-right">
@@ -605,7 +605,8 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
                     <GlassCard className="flex items-start justify-between gap-3 p-4">
                       <div className="min-w-0">
                         <div className="break-words text-base font-black">{e.name}</div>
-                        <div className="break-words text-sm font-extrabold text-[rgb(150,240,190)]">{placeName(e)}</div>
+                        <div className="break-words text-[15px] font-extrabold text-[rgb(150,240,190)]">{placeName({ ...e, task: null })}</div>
+                        {e.kind === "job" ? <div className="break-words text-[15px] font-extrabold">{e.task ? `Working on: ${e.task}` : <span className="text-[13px] text-[rgb(255,214,10)]">Didn&apos;t pick what part</span>}</div> : null}
                         <div className="text-[13px]">Since {dayOf(e.in_at) === dayOf(now) ? "" : `${dayName(dayOf(e.in_at))}, `}{clockTime(e.in_at)}</div>
                         {flags(e).length ? <div className="text-[12px] font-extrabold text-[rgb(255,214,10)]">{flags(e).join(" · ")}</div> : null}
                       </div>

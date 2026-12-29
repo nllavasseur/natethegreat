@@ -8,7 +8,7 @@ import { SwipeAway, TrashButton, TrashPanel } from "@/components/NoteTrash";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
 import { GlassCard } from "@/components/ui";
-import { deleteCrewNote, fetchAllNotes, fetchPeople, isFor, NOTES_CHANGED, notesChanged, noteTo, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
+import { deleteCrewNote, fetchAllNotes, fetchPeople, highNotes, isFor, NOTES_CHANGED, notesChanged, noteTo, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { addDays, toKey } from "@/lib/schedule";
 import { pageScroller } from "@/lib/quotesPlace";
 import { searchRank } from "@/lib/search";
@@ -22,7 +22,6 @@ const GAP_PX = 16;
 const SIDE_NOTES = 12;
 const KINDS = [
   { key: "all", label: "All" },
-  { key: "high", label: "High priority" },
   { key: "todo", label: "Not done" },
   { key: "done", label: "Done" }
 ] as const;
@@ -67,6 +66,7 @@ export default function NotesPage() {
   const [query, setQuery] = React.useState("");
   const [who, setWho] = React.useState("");
   const [kind, setKind] = React.useState<Kind>("all");
+  const [onlyHigh, setOnlyHigh] = React.useState(false);
   const [monthPicked, setMonthPicked] = React.useState("");
   // Which way the month is sliding, so the title changes as the finger lifts.
   const [heading, setHeading] = React.useState<-1 | 0 | 1>(0);
@@ -107,10 +107,12 @@ export default function NotesPage() {
 
   const others = people.filter((p) => p.id !== meId).sort((a, b) => Number(a.role === "crew") - Number(b.role === "crew"));
   const person = others.find((p) => p.id === who);
+  // The same ones the red number on the calendar counts, daily and general alike.
+  const unresolved = new Set(data && meId ? highNotes(data.notes, data.reads, people, { id: meId, role: "office" }).filter((n) => !trash.hidden.has(n.id)).map((n) => n.id) : []);
   const found = (data?.notes ?? [])
-    .filter((n) => Boolean(n.day) === (page === "daily") && !trash.hidden.has(n.id))
+    .filter((n) => (onlyHigh ? Boolean(n.high) : Boolean(n.day) === (page === "daily")) && !trash.hidden.has(n.id))
     .filter((n) => !person || n.posted_by === person.id || isFor(n, person))
-    .filter((n) => kind === "all" || (kind === "high" ? n.high : canFinish(n, people) && Boolean(n.done_at) === (kind === "done")))
+    .filter((n) => kind === "all" || (canFinish(n, people) && Boolean(n.done_at) === (kind === "done")))
     .filter((n) => searchRank(query, [n.body, n.job_name, n.posted_by_name, noteTo(n), longDay(dateOf(n)), monthName(dateOf(n).slice(0, 7))]) !== null)
     // Soonest first for what's coming up, newest first for looking back.
     .sort((a, b) => (listOf(a) === UPCOMING && listOf(b) === UPCOMING ? dateOf(a).localeCompare(dateOf(b)) : dateOf(b).localeCompare(dateOf(a))) || b.created_at.localeCompare(a.created_at));
@@ -181,11 +183,11 @@ export default function NotesPage() {
   };
   const inTrash = (data?.notes ?? []).filter((n) => trash.hidden.has(n.id) && trash.isInTrash(n.id)).sort((a, b) => trash.hidden.get(b.id)!.localeCompare(trash.hidden.get(a.id)!));
 
-  const renderMonth = (m: string, limit?: number) => {
-    const list = found.filter((n) => listOf(n) === m).slice(0, limit);
+  const renderMonth = (m: string, limit?: number) => renderList(found.filter((n) => listOf(n) === m).slice(0, limit));
+  const renderList = (list: CrewNote[]) => {
     return list.map((n, i) => (
       <React.Fragment key={n.id}>
-        {i && dateOf(list[i - 1]) === dateOf(n) ? null : <div className={"text-[13px] font-extrabold text-[rgba(255,255,255,.9)]" + (i ? " pt-2" : "")}>{page === "daily" ? dayTitle(dateOf(n)) : longDay(dateOf(n))}</div>}
+        {i && dateOf(list[i - 1]) === dateOf(n) ? null : <div className={"text-[13px] font-extrabold text-[rgba(255,255,255,.9)]" + (i ? " pt-2" : "")}>{n.day ? dayTitle(dateOf(n)) : longDay(dateOf(n))}</div>}
         <NoteCard onAway={trash.ready ? () => void putAway(n) : undefined}>
           <OfficeNote note={n} reads={data!.reads} people={people} onError={setMessage} />
           <button type="button" onClick={() => void remove(n)} className="mt-1 min-h-9 text-[12px] font-extrabold text-[var(--muted)] underline underline-offset-2">Delete for everyone</button>
@@ -199,9 +201,22 @@ export default function NotesPage() {
     <div className="vf-sharp space-y-3 pb-[calc(env(safe-area-inset-bottom)+136px)]">
       <PullToRefresh onRefresh={load} />
       <div className="flex min-h-11 items-center justify-between gap-3">
-        <h1 className="!text-xl font-black !normal-case !tracking-tight">{page === "daily" ? "Daily notes" : "General notes"}</h1>
+        <h1 className="!text-xl font-black !normal-case !tracking-tight">{onlyHigh ? "High priority notes" : page === "daily" ? "Daily notes" : "General notes"}</h1>
         {trash.ready ? <TrashButton count={inTrash.length} onOpen={() => setTrashOpen(true)} /> : null}
       </div>
+      <button
+        type="button"
+        aria-pressed={onlyHigh}
+        onClick={() => {
+          setOnlyHigh((v) => !v);
+          setKind("all");
+          setMonthPicked("");
+        }}
+        className={"flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border px-3 text-left text-[15px] font-extrabold " + (onlyHigh ? "border-white bg-[rgb(150,32,30)]" : unresolved.size ? "border-[rgb(255,120,120)] bg-[rgba(150,32,30,.55)]" : "border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.22)]")}
+      >
+        <span>{onlyHigh ? "‹ Show all notes" : "High priority"}</span>
+        {unresolved.size ? <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[12px] font-black leading-none text-[rgb(170,30,30)]">{unresolved.size} unresolved</span> : <span className="shrink-0 text-[12px]">{data ? "All handled" : ""}</span>}
+      </button>
       <input
         value={query}
         onChange={(e) => setQuery(e.target.value)}
@@ -215,7 +230,14 @@ export default function NotesPage() {
       </div>
 
       {failed ? <div role="alert" className="text-sm font-extrabold">Couldn&apos;t load your notes. {data ? "These may be out of date. " : ""}Check your signal, then pull down to try again.</div> : null}
-      {month ? (
+      {onlyHigh ? (
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
+          {found.some((n) => unresolved.has(n.id)) ? <h2 className="!text-xl font-black !normal-case !tracking-tight">Unresolved</h2> : null}
+          {renderList(found.filter((n) => unresolved.has(n.id)))}
+          {found.some((n) => !unresolved.has(n.id)) ? <h2 className="mt-3 !text-xl font-black !normal-case !tracking-tight">The rest</h2> : null}
+          {renderList(found.filter((n) => !unresolved.has(n.id)))}
+        </div>
+      ) : month ? (
         <>
           <div className="flex items-center justify-between gap-3 pt-1">
             <div className="relative min-w-0">
@@ -256,7 +278,7 @@ export default function NotesPage() {
           </div>
         </>
       ) : null}
-      {month || failed ? null : <div className="text-sm">{!data ? "Loading…" : data.notes.some((n) => Boolean(n.day) === (page === "daily") && !trash.hidden.has(n.id)) ? "No notes match." : page === "daily" ? "No daily notes yet." : "No general notes yet."}</div>}
+      {month || failed ? null : <div className="text-sm">{!data ? "Loading…" : onlyHigh ? "No high priority notes match." : data.notes.some((n) => Boolean(n.day) === (page === "daily") && !trash.hidden.has(n.id)) ? "No notes match." : page === "daily" ? "No daily notes yet." : "No general notes yet."}</div>}
 
       {portalReady
         ? createPortal(
@@ -266,9 +288,11 @@ export default function NotesPage() {
                   <div className="mx-auto grid w-full max-w-[560px] grid-cols-2 gap-3">
                     <button
                       type="button"
-                      aria-label={`${page === "daily" ? "Daily" : "General"} notes. Tap for ${page === "daily" ? "general" : "daily"}`}
+                      aria-label={onlyHigh ? `Back to ${page} notes` : `${page === "daily" ? "Daily" : "General"} notes. Tap for ${page === "daily" ? "general" : "daily"}`}
                       onClick={() => {
-                        setPage(page === "daily" ? "general" : "daily");
+                        // Coming back from the high ones lands on the page it names.
+                        if (!onlyHigh) setPage(page === "daily" ? "general" : "daily");
+                        setOnlyHigh(false);
                         setMonthPicked("");
                         const scroller = pageScroller();
                         if (scroller) scroller.scrollTop = 0;

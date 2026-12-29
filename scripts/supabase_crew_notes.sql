@@ -223,6 +223,27 @@ end $$;
 revoke all on function public.vf_set_note_high(uuid, boolean) from public, anon, authenticated;
 grant execute on function public.vf_set_note_high(uuid, boolean) to authenticated;
 
+-- Fixing a note after it's sent: the office can change any, an employee only their own.
+alter table public.vf_crew_notes add column if not exists edited_at timestamptz null;
+alter table public.vf_crew_notes add column if not exists edited_by_name text null;
+create or replace function public.vf_edit_note(p_note uuid, p_body text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  me public.vf_staff;
+begin
+  select * into me from public.vf_staff s where s.user_id = auth.uid() and s.active;
+  if me.user_id is null then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  update public.vf_crew_notes n set body = trim(p_body), edited_at = now(), edited_by_name = me.name
+  where n.id = p_note and n.workspace_id = me.workspace_id and (me.role = 'office' or n.posted_by = me.user_id);
+  if not found then
+    raise exception 'note_gone';
+  end if;
+end $$;
+revoke all on function public.vf_edit_note(uuid, text) from public, anon, authenticated;
+grant execute on function public.vf_edit_note(uuid, text) to authenticated;
+
 drop function if exists public.vf_take_morning_notes(text);
 create function public.vf_take_morning_notes(p_token text)
 returns table (high boolean, note_id uuid, body text, posted_by_name text, job_name text, endpoint text, user_id uuid, role text, p256dh text, auth text)

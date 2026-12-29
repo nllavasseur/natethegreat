@@ -138,7 +138,12 @@ export default function JobFilePage() {
           <h1 className="break-words !text-xl font-black !normal-case !tracking-tight">{draft ? name : "Job file"}</h1>
           {draft ? <div className="text-[13px]">{[jobStyle(draft), `${size.feet} ft`, isDone ? "Complete" : ""].filter(Boolean).join(" · ")}</div> : null}
         </div>
-        {draft ? <JobBillMenu job={{ id, name }} refreshKey={draft} /> : null}
+        {draft ? (
+          <div className="flex shrink-0 items-center gap-2">
+            <Link href={`/estimates?draft=${encodeURIComponent(id)}`}><SecondaryButton className="min-h-11 whitespace-nowrap">Edit quote</SecondaryButton></Link>
+            <JobBillMenu job={{ id, name }} refreshKey={draft} />
+          </div>
+        ) : null}
       </div>
       {failed ? <div role="alert" className="text-sm font-extrabold">Some of this couldn&apos;t load. Check your signal and pull down to try again.</div> : null}
       {!draft && !failed ? <div className="text-sm">Loading…</div> : null}

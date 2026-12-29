@@ -5,7 +5,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import NotePhotos from "@/components/NotePhotos";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
-import { finishNote, isFor, NOTE_MAX, notesChanged, noteTime, noteTo, notifyCrew, postCrewNote, setNoteHigh, type Audience, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
+import { editNote, finishNote, isFor, NOTE_MAX, notesChanged, noteTime, noteTo, notifyCrew, postCrewNote, setNoteHigh, type Audience, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { MAX_NOTE_PHOTOS, removeNotePhotos, uploadNotePhotos } from "@/lib/notePhotos";
 import { toKey } from "@/lib/schedule";
 
@@ -52,6 +52,46 @@ export const HighLabel = () => <div className="mb-1 text-[12px] font-black text-
 // Only what's asked of someone in the office gets checked off.
 export const canFinish = (n: CrewNote, people: Person[]) => n.audience === "office" || people.some((p) => p.id === n.to_user && p.role === "office");
 
+export const Edited = ({ note }: { note: CrewNote }) => (note.edited_at ? <div className="text-[12px] text-[var(--muted)]">Edited by {note.edited_by_name}, {noteTime(note.edited_at)}</div> : null);
+
+// A note's words, which turn into a box to type in, and the button that does it.
+export function useNoteEdit(note: CrewNote, className = "") {
+  const [text, setText] = React.useState<string | null>(null);
+  const [state, setState] = React.useState("");
+  // Shows the new words until the saved note catches up.
+  const [saved, setSaved] = React.useState<{ was: string; now: string } | null>(null);
+  const body = saved?.was === note.body ? saved.now : note.body;
+  const isEmpty = !text?.trim() && !note.photos?.length;
+  const save = async () => {
+    if (text === null) return;
+    if (text.trim() === body) return setText(null);
+    setState("Saving…");
+    try {
+      await editNote(note.id, text);
+      setSaved({ was: note.body, now: text.trim() });
+      setText(null);
+      setState("");
+      notesChanged();
+    } catch (e: any) {
+      setState(e?.code === "PGRST202" ? "Editing isn't set up in Supabase yet." : /note_gone/.test(String(e?.message)) ? "That note was deleted." : "That didn't save. Check your signal and try again.");
+    }
+  };
+  const words = text === null ? (
+    <div className={"whitespace-pre-wrap break-words text-[15px]" + className}>{body}</div>
+  ) : (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2" onClick={(e) => e.stopPropagation()}>
+      <textarea autoFocus rows={4} maxLength={NOTE_MAX} value={text} onChange={(e) => setText(e.target.value)} aria-label="Edit note" className="w-full resize-none rounded-xl border px-3 py-2.5 text-[16px] outline-none" />
+      <div className="grid grid-cols-2 gap-2">
+        <SecondaryButton type="button" className="min-h-11" disabled={state === "Saving…"} onClick={() => { setText(null); setState(""); }}>Cancel</SecondaryButton>
+        <PrimaryButton type="button" className="min-h-11" disabled={isEmpty || state === "Saving…"} onClick={() => void save()}>{state === "Saving…" ? state : "Save"}</PrimaryButton>
+      </div>
+      {state && state !== "Saving…" ? <div role="alert" className="text-[13px] font-extrabold text-[rgb(255,170,170)]">{state}</div> : null}
+    </div>
+  );
+  const button = text === null ? <button type="button" data-no-swipe="true" onClick={(e) => { e.stopPropagation(); setText(body); }} className="min-h-10 pr-4 text-left text-[13px] font-extrabold underline underline-offset-2">Edit</button> : null;
+  return { words, button };
+}
+
 // One note as the office sees it. Ones for the office get a box to check off.
 export function OfficeNote({ note, reads, people, onError, children }: React.PropsWithChildren<{ note: CrewNote; reads: NoteRead[]; people: Person[]; onError: (message: string) => void }>) {
   // Shows the tap right away; the saved answer follows.
@@ -79,6 +119,7 @@ export function OfficeNote({ note, reads, people, onError, children }: React.Pro
       onError("That didn't save. Check your signal and try again.");
     }
   };
+  const edit = useNoteEdit(note, done ? " text-[var(--muted)] line-through" : "");
   return (
     <div className="flex items-start gap-2">
       {canFinish(note, people) ? (
@@ -88,14 +129,16 @@ export function OfficeNote({ note, reads, people, onError, children }: React.Pro
       ) : null}
       <div className="min-w-0 flex-1">
         {isHigh ? <HighLabel /> : null}
-        <div className={"whitespace-pre-wrap break-words text-[15px]" + (done ? " text-[var(--muted)] line-through" : "")}>{note.body}</div>
+        {edit.words}
         <NotePhotos paths={note.photos} />
         <div className="mt-1 break-words text-[12px] text-[var(--muted)]">
           {note.posted_by_name} to {noteTo(note)}, {noteTime(note.created_at)}
           {note.job_id && note.job_name ? <>{" · "}<Link href={`/quotes/${encodeURIComponent(note.job_id)}`} className="font-extrabold text-white underline underline-offset-2">{note.job_name}</Link></> : null}
         </div>
+        <Edited note={note} />
         {done && note.done_by_name ? <div className="text-[12px] text-[rgb(120,225,170)]">Done by {note.done_by_name}</div> : null}
         <div className="mt-1.5"><NoteReaders note={note} reads={reads} people={people} /></div>
+        {edit.button}
       </div>
       {note.high === undefined ? null : (
         <button type="button" data-no-swipe="true" aria-pressed={isHigh} aria-label="High priority" onClick={() => void toggleHigh()} className="-mr-1 -mt-1 grid h-11 w-11 shrink-0 place-items-center">

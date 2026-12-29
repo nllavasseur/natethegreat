@@ -20,6 +20,8 @@ export type CrewNote = {
   // Missing until the database has a place for them.
   photos?: string[];
   high?: boolean;
+  edited_at?: string | null;
+  edited_by_name?: string | null;
   posted_by: string;
   posted_by_name: string;
   job_id: string | null;
@@ -36,14 +38,18 @@ export const NOTE_MAX = 1000;
 // The database returns an employee only what they may see, and only their own
 // reads. Null when it couldn't be read.
 const NOTE_COLUMNS_BEFORE_PHOTOS = "id,audience,to_user,to_name,day,body,posted_by,posted_by_name,job_id,job_name,done_by_name,done_at,created_at";
-let noteColumns = `${NOTE_COLUMNS_BEFORE_PHOTOS},photos,high`;
+const NOTE_COLUMNS = `${NOTE_COLUMNS_BEFORE_PHOTOS},photos,high`;
+// Newest first. One the database doesn't have yet falls back to the next.
+const COLUMN_SETS = [`${NOTE_COLUMNS},edited_at,edited_by_name`, NOTE_COLUMNS, NOTE_COLUMNS_BEFORE_PHOTOS];
+let columnsAt = 0;
 
-// Notes keep working before the photo update in scripts/supabase_crew_notes.sql.
-async function selectNotes<T extends { error: { code?: string } | null }>(run: (columns: string) => PromiseLike<T>) {
-  const res = await run(noteColumns);
-  if (res.error?.code !== "42703" || noteColumns === NOTE_COLUMNS_BEFORE_PHOTOS) return res;
-  noteColumns = NOTE_COLUMNS_BEFORE_PHOTOS;
-  return run(noteColumns);
+// Notes keep working before the updates in scripts/supabase_crew_notes.sql.
+async function selectNotes<T extends { error: { code?: string } | null }>(run: (columns: string) => PromiseLike<T>): Promise<T> {
+  const at = columnsAt;
+  const res = await run(COLUMN_SETS[at]);
+  if (res.error?.code !== "42703" || at === COLUMN_SETS.length - 1) return res;
+  columnsAt = Math.max(columnsAt, at + 1);
+  return selectNotes(run);
 }
 
 export async function fetchCrewNotes(): Promise<{ notes: CrewNote[]; reads: NoteRead[] } | null> {
@@ -112,6 +118,11 @@ export async function finishNote(id: string, done: boolean) {
 
 export async function setNoteHigh(id: string, high: boolean) {
   const { error } = await supabase.rpc("vf_set_note_high", { p_note: id, p_high: high });
+  if (error) throw error;
+}
+
+export async function editNote(id: string, body: string) {
+  const { error } = await supabase.rpc("vf_edit_note", { p_note: id, p_body: body });
   if (error) throw error;
 }
 

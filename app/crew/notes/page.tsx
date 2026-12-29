@@ -1,15 +1,32 @@
 "use client";
 
 import React from "react";
-import { HighLabel, NoteForm, NoteMessage, OFFICE_TARGET } from "@/components/CrewNotes";
+import { Edited, HighLabel, NoteForm, NoteMessage, OFFICE_TARGET, useNoteEdit } from "@/components/CrewNotes";
 import NotePhotos from "@/components/NotePhotos";
 import { SwipeAway, TrashButton, TrashPanel } from "@/components/NoteTrash";
 import PullToRefresh from "@/components/PullToRefresh";
 import PushCard from "@/components/PushCard";
 import { useCrew } from "@/components/crew/CrewShell";
 import { GlassCard, PrimaryButton } from "@/components/ui";
-import { isFor, noteTime } from "@/lib/crewNotes";
+import { isFor, noteTime, type CrewNote, type NoteRead } from "@/lib/crewNotes";
 import { useNoteTrash } from "@/lib/useNoteTrash";
+
+function SentNote({ note, seen }: { note: CrewNote; seen: NoteRead[] }) {
+  const edit = useNoteEdit(note);
+  return (
+    <GlassCard className="p-4">
+      {note.job_name ? <div className="break-words text-sm font-extrabold">{note.job_name}</div> : null}
+      {note.high ? <HighLabel /> : null}
+      {edit.words}
+      <NotePhotos paths={note.photos} />
+      <div className="mt-2 text-[12px] text-[var(--muted)]">Sent {noteTime(note.created_at)}</div>
+      <Edited note={note} />
+      {seen.map((r) => <div key={r.user_id} className="text-[13px] font-extrabold text-[rgb(120,225,170)]">✓ {r.name} read it {noteTime(r.read_at)}</div>)}
+      {seen.length ? null : <div className="text-[13px] font-extrabold text-[rgb(255,214,10)]">Not read yet</div>}
+      {edit.button}
+    </GlassCard>
+  );
+}
 
 export default function CrewNotesPage() {
   const { me, notes, reads, refresh } = useCrew();
@@ -39,23 +56,12 @@ export default function CrewNotesPage() {
           {n.high ? <HighLabel /> : null}<div className="whitespace-pre-wrap break-words text-[15px]">{n.body}</div>
           <NotePhotos paths={n.photos} />
           <div className="mt-2 text-[12px] text-[var(--muted)]">{n.posted_by_name}, {noteTime(n.created_at)}</div>
+          <Edited note={n} />
         </GlassCard>
       ))}
       {general.length ? null : <div className="text-sm text-[var(--muted)]">{notes ? "No notes yet." : "Loading… This needs a signal."}</div>}
       {sent.length ? <div className="pt-2 text-xl font-black tracking-tight">Sent by you</div> : null}
-      {sent.map((n) => {
-        const seen = reads.filter((r) => r.note_id === n.id).reverse();
-        return away(n.id,
-          <GlassCard key={n.id} className="p-4">
-            {n.job_name ? <div className="break-words text-sm font-extrabold">{n.job_name}</div> : null}
-            {n.high ? <HighLabel /> : null}<div className="whitespace-pre-wrap break-words text-[15px]">{n.body}</div>
-            <NotePhotos paths={n.photos} />
-            <div className="mt-2 text-[12px] text-[var(--muted)]">Sent {noteTime(n.created_at)}</div>
-            {seen.map((r) => <div key={r.user_id} className="text-[13px] font-extrabold text-[rgb(120,225,170)]">✓ {r.name} read it {noteTime(r.read_at)}</div>)}
-            {seen.length ? null : <div className="text-[13px] font-extrabold text-[rgb(255,214,10)]">Not read yet</div>}
-          </GlassCard>
-        );
-      })}
+      {sent.map((n) => away(n.id, <SentNote key={n.id} note={n} seen={reads.filter((r) => r.note_id === n.id).reverse()} />))}
       {writing ? (
         <NoteForm
           title="Note to the office"
