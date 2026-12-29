@@ -36,7 +36,8 @@ export async function POST(req: Request) {
       intent: idOf(object.payment_intent),
       status,
       amount: Number(object.amount_total ?? object.amount ?? 0) / 100,
-      isTest: !event.livemode
+      isTest: !event.livemode,
+      how: String(object.metadata?.how ?? "")
     });
     return NextResponse.json({ ok: true });
   } catch (e: any) {

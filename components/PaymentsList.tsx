@@ -74,7 +74,7 @@ export default function PaymentsList({ year, refreshKey, onOpen }: { year: strin
           <Head title="Didn't go through" value={money(add(problems))} />
           {problems.map((p) => (
             <div key={p.id}>
-              <Item onOpen={onOpen} job={p.quote_id} name={p.name} about={`${test(p)}${p.status === "failed" ? "Their bank turned it down" : "Their bank took it back after it cleared"}, ${dayName(dayOf(p.changed_at))}. Still owed.`} value={money(Number(p.amount))} />
+              <Item onOpen={onOpen} job={p.quote_id} name={p.name} about={`${test(p)}${p.status === "failed" ? "Their bank turned it down" : "Their bank or card company took it back"}, ${dayName(dayOf(p.changed_at))}. Still owed.`} value={money(Number(p.amount))} />
               <button type="button" onClick={() => void handleOnline(p.id).catch((e) => setError(paymentError(e)))} className="min-h-10 text-[13px] font-extrabold underline underline-offset-2">I&apos;ve handled this</button>
             </div>
           ))}

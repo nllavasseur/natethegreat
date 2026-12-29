@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     let news = 0;
     // Oldest first, and one that can't be saved doesn't hold up the rest.
     for (const s of (await finishedLately()).reverse())
-      if (await recordOnline({ invoice: s.invoice, session: s.id, intent: s.intent, status: s.status, amount: s.amount, isTest: s.isTest }).catch((e) => (console.error("pay check", e?.message), false))) news++;
+      if (await recordOnline({ invoice: s.invoice, session: s.id, intent: s.intent, status: s.status, amount: s.amount, isTest: s.isTest, how: s.how }).catch((e) => (console.error("pay check", e?.message), false))) news++;
     return NextResponse.json({ ok: true, news });
   } catch (e: any) {
     console.error("pay check", e?.message);

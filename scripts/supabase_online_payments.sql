@@ -41,7 +41,8 @@ end $$;
 
 -- What Stripe said happened, from the app's own server, which proves itself the same way
 -- the morning messages do. Returns the job and the office's phones if it's news.
-create or replace function public.vf_online_event(p_token text, p_invoice uuid, p_session text, p_intent text, p_status text, p_amount numeric, p_test boolean)
+drop function if exists public.vf_online_event(text, uuid, text, text, text, numeric, boolean);
+create or replace function public.vf_online_event(p_token text, p_invoice uuid, p_session text, p_intent text, p_status text, p_amount numeric, p_test boolean, p_how text default 'Bank, online')
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   inv record;
@@ -83,7 +84,7 @@ begin
     select row_now.workspace_id, row_now.quote_id, row_now.amount, (now() at time zone 'America/New_York')::date,
       case when q.status = 'complete' and paid_before + row_now.amount >= coalesce((q.totals ->> 'total')::numeric, 0) - 0.004 then 'final'
         when q.status = 'sold' and paid_before = 0 then 'deposit' else 'other' end,
-      case when row_now.is_test then 'Online test, not real money' else 'Bank, online' end, 'the customer, online'
+      case when row_now.is_test then 'Online test, not real money' else left(coalesce(nullif(p_how, ''), 'Bank, online'), 60) end, 'the customer, online'
     from public.vf_quotes q where q.workspace_id = row_now.workspace_id and q.id = row_now.quote_id
     returning id into pid;
     delete from public.vf_settled_jobs x where x.workspace_id = row_now.workspace_id and x.quote_id = row_now.quote_id;
@@ -101,8 +102,8 @@ begin
       from public.vf_staff s join public.vf_push_subscriptions p on p.user_id = s.user_id
       where s.workspace_id = row_now.workspace_id and s.role = 'office' and s.active));
 end $$;
-revoke all on function public.vf_online_event(text, uuid, text, text, text, numeric, boolean) from public, anon, authenticated;
-grant execute on function public.vf_online_event(text, uuid, text, text, text, numeric, boolean) to anon;
+revoke all on function public.vf_online_event(text, uuid, text, text, text, numeric, boolean, text) from public, anon, authenticated;
+grant execute on function public.vf_online_event(text, uuid, text, text, text, numeric, boolean, text) to anon;
 
 create or replace function public.vf_handle_online(p_session text)
 returns void language plpgsql security definer set search_path = '' as $$

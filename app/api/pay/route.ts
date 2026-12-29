@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !anon || !canPayOnline()) return fail("not_configured", 503);
   try {
-    const { token } = (await req.json()) as { token?: unknown };
+    const { token, how } = (await req.json()) as { token?: unknown; how?: unknown };
     if (typeof token !== "string" || !/^[0-9a-f-]{36}$/i.test(token)) return fail("bad_request", 400);
     if (!isPayOpen()) {
       const auth = req.headers.get("authorization") || "";
@@ -44,7 +44,8 @@ export async function POST(req: Request) {
       cents: Math.round(due * 100),
       label: `Vasseur Fencing invoice ${bill.number}: ${bill.status === "complete" ? "balance" : "deposit"}`,
       origin: new URL(req.url).origin,
-      tries: Number(bill.tries)
+      tries: Number(bill.tries),
+      how: how === "card" ? "card" : "bank"
     });
     return page ? NextResponse.json({ ok: true, url: page }) : fail("on_its_way", 409);
   } catch (e: any) {

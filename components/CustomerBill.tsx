@@ -31,9 +31,9 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
   const [bill, setBill] = React.useState<Bill | null | "failed">();
   const [copied, setCopied] = React.useState(false);
   const [canGoBack, setCanGoBack] = React.useState(false);
-  const [pay, setPay] = React.useState<{ show: boolean; note: string }>({ show: false, note: "" });
+  const [pay, setPay] = React.useState<{ show: boolean; note: string; isOffice: boolean }>({ show: false, note: "", isOffice: false });
   const [paying, setPaying] = React.useState("");
-  const [justPaid, setJustPaid] = React.useState(false);
+  const [justPaid, setJustPaid] = React.useState("");
   const [pdf, setPdf] = React.useState<File | "making" | null>(null);
   const [saveError, setSaveError] = React.useState("");
   // Printing does nothing in an app on an iPhone's home screen, so a phone gets the PDF
@@ -65,7 +65,7 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
     if (kind === "receipt") return;
     let stopped = false;
     void fetch("/api/pay").then((r) => r.json()).then((p: { on: boolean; open: boolean; test: boolean }) => {
-      if (!stopped && p.on) setPay({ show: p.open || readSavedMe()?.role === "office", note: p.open ? "" : p.test ? "Test only. No real money moves, and customers can't see this." : "Only you and Cam can see this until it's turned on. It moves real money." });
+      if (!stopped && p.on) setPay({ isOffice: readSavedMe()?.role === "office", show: p.open || readSavedMe()?.role === "office", note: p.open ? "" : p.test ? "Test only. No real money moves, and customers can't see this." : "Only you and Cam can see this until it's turned on. It moves real money." });
     }).catch(() => null);
     // Back from Stripe's page by the back button, the page is as it was left.
     const onShow = () => setPaying("");
@@ -75,11 +75,11 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
       window.removeEventListener("pageshow", onShow);
     };
   }, [kind]);
-  const goPay = async () => {
+  const goPay = async (how: "bank" | "card") => {
     setPaying("Opening…");
     try {
       const { data } = await supabase.auth.getSession();
-      const res = await fetch("/api/pay", { method: "POST", headers: { "content-type": "application/json", ...(data.session ? { authorization: `Bearer ${data.session.access_token}` } : {}) }, body: JSON.stringify({ token }) });
+      const res = await fetch("/api/pay", { method: "POST", headers: { "content-type": "application/json", ...(data.session ? { authorization: `Bearer ${data.session.access_token}` } : {}) }, body: JSON.stringify({ token, how }) });
       const out = (await res.json()) as { ok: boolean; url?: string; reason?: string; why?: string };
       if (out.ok && out.url) return window.location.assign(out.url);
       setPaying(out.reason === "on_its_way" ? "A payment is already on its way, so there's nothing to do." : `That didn't open. Try again, or pay another way below.${pay.note ? ` (Only you see this: ${out.why || out.reason})` : ""}`);
@@ -90,7 +90,7 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
   React.useEffect(() => {
     let stopped = false;
     let again = 0;
-    const isBack = new URLSearchParams(window.location.search).get("paid") === "1";
+    const isBack = new URLSearchParams(window.location.search).get("paid") ?? "";
     const read = async () => {
       const { data, error } = await supabase.rpc("vf_open_invoice", { p_token: token });
       if (stopped) return;
@@ -185,8 +185,11 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
 
         {coming || (justPaid && due) ? (
           <div role="status" className="mt-4 border-2 border-[#244B2A] px-3 py-3 text-center text-[15px]">
-            <b>Thank you! Your {coming ? `${money(coming)} ` : ""}payment is on its way.</b>
-            <div>Bank payments take about 4 business days to clear. There&apos;s nothing else to do.</div>
+            {justPaid === "card" && !coming ? (
+              <><b>Thank you! Your card payment went through.</b><div>This page will show it in a moment.</div></>
+            ) : (
+              <><b>Thank you! Your {coming ? `${money(coming)} ` : ""}payment is on its way.</b><div>Bank payments take about 4 business days to clear. There&apos;s nothing else to do.</div></>
+            )}
           </div>
         ) : null}
         {due && !isReceipt && !coming && !justPaid ? (
@@ -195,8 +198,10 @@ export default function CustomerBill({ kind }: { kind: "invoice" | "receipt" }) 
             <div className="border-x border-b border-[#E6E6E6] px-3 py-3 text-[15px]">
               {pay.show ? (
                 <div className="mb-3 border-b border-[#E6E6E6] pb-3 print:hidden">
-                  <button type="button" disabled={paying === "Opening…"} onClick={() => void goPay()} className="mx-auto flex min-h-[60px] w-full max-w-[420px] items-center justify-center gap-3 rounded-full border-2 border-[#123f1b] bg-[#1c7a34] px-5 text-[18px] font-black leading-tight text-white shadow-[0_5px_0_#123f1b,0_10px_18px_rgba(0,0,0,.28)] transition active:translate-y-[4px] active:shadow-[0_1px_0_#123f1b] disabled:opacity-70">{paying === "Opening…" ? paying : <><span>Pay {money(due)} from your bank</span><span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-[24px] leading-none text-[#1c7a34]">›</span></>}</button>
+                  <button type="button" disabled={paying === "Opening…"} onClick={() => void goPay("bank")} className="mx-auto flex min-h-[60px] w-full max-w-[420px] items-center justify-center gap-3 rounded-full border-2 border-[#123f1b] bg-[#1c7a34] px-5 text-[18px] font-black leading-tight text-white shadow-[0_5px_0_#123f1b,0_10px_18px_rgba(0,0,0,.28)] transition active:translate-y-[4px] active:shadow-[0_1px_0_#123f1b] disabled:opacity-70">{paying === "Opening…" ? paying : <><span>Pay {money(due)} from your bank</span><span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-[24px] leading-none text-[#1c7a34]">›</span></>}</button>
                   <div className="mt-4 text-center text-[13px]">Opens a secure page from Stripe, where you sign in to your bank. No fee to you.</div>
+                  <button type="button" disabled={paying === "Opening…"} onClick={() => void goPay("card")} className="mx-auto mt-4 flex min-h-[52px] w-full max-w-[420px] items-center justify-center rounded-full border-2 border-[#1c7a34] bg-white px-5 text-[16px] font-black text-[#1c7a34] shadow-[0_3px_0_#1c7a34] transition active:translate-y-[2px] active:shadow-none disabled:opacity-70">Pay {money(due)} by card</button>
+                  {pay.isOffice ? <div className="mt-3 text-center text-[13px]">Only you see this: a card costs you about {money(due * 0.029 + 0.3)}. Their bank costs about $6.50.</div> : null}
                   {pay.note ? <div className="mt-1 text-center text-[13px] font-bold">{pay.note}</div> : null}
                   {paying && paying !== "Opening…" ? <div role="alert" className={`mt-2 break-words text-center text-[14px] font-bold ${RED}`}>{paying}</div> : null}
                 </div>
