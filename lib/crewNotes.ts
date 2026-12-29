@@ -181,6 +181,10 @@ export async function sendReads() {
 
 const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+// A day's note comes up that morning at 7, with its notification, not at midnight.
+const DAY_NOTES_AT = 7;
+export const isNoteUp = (day: string | null, now = new Date()) => !day || day < localDay(now) || (day === localDay(now) && now.getHours() >= DAY_NOTES_AT);
+
 // What someone in the office hasn't seen yet. A day's note counts on its day, even
 // to whoever wrote it, unless they wrote it that same day.
 export function unreadNotes(notes: CrewNote[], reads: NoteRead[], me: { id: string; role: Role }) {
@@ -188,7 +192,7 @@ export function unreadNotes(notes: CrewNote[], reads: NoteRead[], me: { id: stri
   const today = localDay(new Date());
   return notes.filter(
     (n) =>
-      isFor(n, me) && !n.done_at && !read.has(n.id) && (!n.day || n.day === today) &&
+      isFor(n, me) && !n.done_at && !read.has(n.id) && (!n.day || n.day === today) && isNoteUp(n.day) &&
       (n.posted_by !== me.id || (Boolean(n.day) && localDay(new Date(n.created_at)) < n.day!))
   );
 }
@@ -197,11 +201,10 @@ export function unreadNotes(notes: CrewNote[], reads: NoteRead[], me: { id: stri
 // the office stays until it's checked off. Any other stays until it's been read: by you if
 // it's to you, or by everyone it's for if you sent it.
 export function highNotes(notes: CrewNote[], reads: NoteRead[], people: Person[], me: { id: string; role: Role }) {
-  const today = localDay(new Date());
   const read = new Set(reads.map((r) => `${r.note_id} ${r.user_id}`));
   for (const id of Object.keys(pendingReads())) read.add(`${id} ${me.id}`);
   return notes.filter((n) => {
-    if (!n.high || n.done_at || (n.day && n.day > today)) return false;
+    if (!n.high || n.done_at || !isNoteUp(n.day)) return false;
     const isMine = n.posted_by === me.id;
     if (n.audience === "office" || people.some((p) => p.id === n.to_user && p.role === "office")) return isMine || isFor(n, me);
     return isMine ? people.some((p) => p.id !== me.id && isFor(n, p) && !read.has(`${n.id} ${p.id}`)) : isFor(n, me) && !read.has(`${n.id} ${me.id}`);
