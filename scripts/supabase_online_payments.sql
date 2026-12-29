@@ -127,15 +127,27 @@ begin
       from public.vf_payments y where y.workspace_id = ws), '[]'));
 end $$;
 
--- For the customer, who isn't signed in. Only what an invoice says: no phone, email,
--- notes or line prices.
+-- For the customer, who isn't signed in. Only what's on their contract: no phone, email,
+-- notes, or what each material costs.
 create or replace function public.vf_open_invoice(p_token uuid)
 returns jsonb language sql stable security definer set search_path = '' as $$
   select jsonb_build_object(
     'number', i.number, 'status', q.status,
     'name', coalesce(q.customer_name, ''), 'address', coalesce(q.project_address, ''),
-    'style', coalesce(q.selected_style ->> 'name', ''),
+    'style', coalesce(public.vf_style_names(d.draft), q.selected_style ->> 'name', ''),
     'price', coalesce((q.totals ->> 'total')::numeric, 0), 'deposit', coalesce((q.totals ->> 'materialsSubtotal')::numeric, 0),
+    'title', coalesce(q.title, ''),
+    'parts', jsonb_build_object('materials', coalesce(public.vf_num(q.totals ->> 'materialsSubtotal'), 0),
+      'labor', coalesce(public.vf_num(q.totals ->> 'laborSubtotal'), 0) + coalesce(public.vf_num(q.totals ->> 'additionalSubtotal'), 0),
+      'removal', coalesce(public.vf_num(q.totals ->> 'removalTotal'), 0)),
+    'fence', (select jsonb_build_object(
+        'feet', coalesce(sum(public.vf_num(g.v ->> 'length')) filter (where not g.gone), 0),
+        'torn_out', coalesce(sum(public.vf_num(g.v ->> 'length')) filter (where g.gone or g.v ->> 'removal' = 'true'), 0),
+        'walk_gates', count(*) filter (where not g.gone and g.gate = 'walk'), 'double_gates', count(*) filter (where not g.gone and g.gate = 'double'))
+      from (select x.v, coalesce(x.v ->> 'removed', '') = 'true' as gone, coalesce(x.v ->> 'gateType', case when x.v ->> 'gate' = 'true' then 'walk' else 'none' end) as gate
+        from jsonb_array_elements(public.vf_list(d.draft -> 'segments')) as x (v)) g),
+    'extras', coalesce((select jsonb_agg(distinct e.v ->> 'name') from jsonb_array_elements(public.vf_list(d.draft -> 'items')) as e (v)
+      where (e.v ->> 'section' = 'additional' or (e.v ->> 'section' = 'labor' and e.v ->> 'name' <> 'Days labor')) and coalesce(e.v ->> 'name', '') <> '' and coalesce(public.vf_num(e.v ->> 'lineTotal'), 0) <> 0), '[]'),
     'settled', exists (select 1 from public.vf_settled_jobs x where x.workspace_id = i.workspace_id and x.quote_id = i.quote_id),
     'coming', coalesce((select sum(z.amount) from public.vf_online_payments z where z.workspace_id = i.workspace_id and z.quote_id = i.quote_id and z.status = 'pending'), 0),
     'tries', (select count(*) from public.vf_online_payments z where z.workspace_id = i.workspace_id and z.quote_id = i.quote_id),
@@ -143,6 +155,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
       from public.vf_payments p where p.workspace_id = i.workspace_id and p.quote_id = i.quote_id), '[]'))
   from public.vf_invoices i
   join public.vf_quotes q on q.workspace_id = i.workspace_id and q.id = i.quote_id and q.status in ('sold', 'complete')
+  left join public.drafts d on d.workspace_id = q.workspace_id and d.draft_id = q.id
   where i.token = p_token;
 $$;
 
