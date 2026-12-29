@@ -138,6 +138,8 @@ begin
 end $$;
 
 -- Only when exactly one job fits. Sold jobs are looked at first, then finished, then quoted.
+-- One customer can have several quotes at an address. Then it's the one an earlier ticket for
+-- that address is on, and one on a quote moves to the job that sells.
 create or replace function public.vf_match_digs(p_ws uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
@@ -156,11 +158,26 @@ begin
     foreach s in array array['sold', 'complete', 'pending'] loop
       select array_agg(q.id) into ids from public.vf_quotes q
       where q.workspace_id = p_ws and q.status = s and public.vf_same_street(q.project_address, t.address);
+      if cardinality(ids) > 1 then
+        select coalesce(nullif(array_agg(distinct x.quote_id), '{}'), ids) into ids from public.vf_dig_tickets x
+        where x.workspace_id = p_ws and x.ticket <> t.ticket and x.quote_id = any (ids) and public.vf_same_street(x.address, t.address);
+      end if;
       if cardinality(ids) = 1 then
         perform public.vf_put_dig_on_job(p_ws, t.ticket, ids[1], 'address');
       end if;
       exit when cardinality(ids) > 0;
     end loop;
+  end loop;
+  for t in
+    select x.ticket, q.project_address as address, lower(trim(q.customer_name)) as customer from public.vf_dig_tickets x
+    join public.vf_quotes q on q.workspace_id = p_ws and q.id = x.quote_id and q.status not in ('sold', 'complete')
+    where x.workspace_id = p_ws
+  loop
+    select array_agg(q.id) into ids from public.vf_quotes q
+    where q.workspace_id = p_ws and q.status = 'sold' and lower(trim(q.customer_name)) = t.customer and public.vf_same_street(q.project_address, t.address);
+    if cardinality(ids) = 1 then
+      perform public.vf_put_dig_on_job(p_ws, t.ticket, ids[1], 'address');
+    end if;
   end loop;
 end $$;
 

@@ -5,7 +5,7 @@ import React from "react";
 import DigReplies from "@/components/DigReplies";
 import { openPhotos } from "@/components/PhotoHost";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
-import { DIG_CHANGED, fetchDigs, setDigJob, setDigNote, type DigTicket } from "@/lib/dig";
+import { DIG_CHANGED, fetchDigs, splitDigs, setDigJob, setDigNote, type DigTicket } from "@/lib/dig";
 import { addInstallPhoto, fetchInstallPhotos, type InstallPhoto } from "@/lib/installPhotos";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -104,7 +104,19 @@ export default function DigTickets({ jobId, isOffice, canAdd = true, empty = nul
   if (digs === "off") return isOffice && empty ? <div className="text-sm">Dig tickets aren&apos;t set up in Supabase yet.</div> : null;
   if (!digs) return empty ? <div className="text-sm">{failed ? "Couldn't load these. Check your signal." : "Loading…"}</div> : null;
   if (!digs.length) return empty;
-  return frame(digs.map((d) => <Ticket key={d.ticket} dig={d} jobId={jobId} isOffice={isOffice} canAdd={canAdd} photos={photos} onPhotos={loadPhotos} />));
+  const { now, older } = splitDigs(digs);
+  const ticket = (d: DigTicket) => <Ticket key={d.ticket} dig={d} jobId={jobId} isOffice={isOffice} canAdd={canAdd} photos={photos} onPhotos={loadPhotos} />;
+  return frame(
+    <>
+      {now.map(ticket)}
+      {older.length ? (
+        <details className="border-t border-[rgba(255,255,255,.2)] pt-2">
+          <summary className="min-h-10 cursor-pointer py-2 text-[13px] font-extrabold">Older ticket{older.length === 1 ? "" : "s"}, {older.length}{older.some((d) => d.replies.some((r) => r.high)) ? <span className="text-[rgb(255,150,150)]"> · High priority line. Read it</span> : null}</summary>
+          {older.map(ticket)}
+        </details>
+      ) : null}
+    </>
+  );
 }
 
 export const DigSetupLink = () => <Link href="/leads/dig" className="inline-block min-h-10 py-2 text-[13px] font-extrabold underline underline-offset-2">Connect a Gmail</Link>;

@@ -1,10 +1,25 @@
 import type { JobPhoto } from "@/lib/jobPhotos";
 import { pdfPages } from "@/lib/pdfPages";
+import { digDates, senderName } from "@/lib/digMail";
 import { isNotSetUp } from "@/lib/staff";
+import { momentOf } from "@/lib/timeMath";
 import { supabase } from "@/lib/supabaseClient";
 
 export type DigReply = { id: string; ticket: string; utility: string; subject: string; body: string; high: boolean; pdf_names: string[]; received_at: string };
 export type DigTicket = { ticket: string; address: string; place: string; quote_id: string | null; matched_by: string | null; dismissed: boolean; note: string; created_at: string; replies: DigReply[] };
+
+// Past the day digging had to start by.
+const isExpired = (dig: DigTicket) => {
+  const by = dig.replies.filter((r) => senderName(r.utility) === "Ohio 811").map((r) => digDates(r.body).by).filter((d) => d !== null).at(-1);
+  return Boolean(by) && new Date(momentOf(by!.day, by!.time)).getTime() < Date.now();
+};
+// Expired, with a newer ticket on the same job that isn't.
+export function splitDigs(digs: DigTicket[]): { now: DigTicket[]; older: DigTicket[] } {
+  // Their numbers start with the day they were called in.
+  const newest = digs.filter((d) => !isExpired(d)).map((d) => d.ticket).sort().at(-1) ?? "";
+  const older = digs.filter((d) => isExpired(d) && d.ticket < newest);
+  return { now: digs.filter((d) => !older.includes(d)), older };
+}
 
 export const DIG_CHANGED = "vf-dig-changed";
 export const DIGS_SEEN = "vf-digs-seen";
@@ -113,7 +128,7 @@ export async function digSlides(jobId: string): Promise<JobPhoto[]> {
   const digs = await fetchDigs(jobId).catch(() => null);
   if (!Array.isArray(digs)) return [];
   const all = await Promise.all(
-    digs.map(async (dig): Promise<JobPhoto[]> => {
+    splitDigs(digs).now.map(async (dig): Promise<JobPhoto[]> => {
       const pages = await Promise.all(
         dig.replies.filter((r) => r.pdf_names.length).map(async (r) => {
           const list = await Promise.race([digPages(r.id), new Promise<string[]>((resolve) => window.setTimeout(() => resolve([]), 15_000))]).catch(() => []);
