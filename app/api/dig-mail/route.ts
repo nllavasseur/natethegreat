@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { readDigMail } from "@/lib/digMail";
+import { digMessage, readDigMail } from "@/lib/digMail";
 import { pdfText } from "@/lib/pdfText";
 import { canSendPush, sendToPhones, type Phone } from "@/lib/sendPush";
 
@@ -47,11 +47,10 @@ export async function POST(req: Request) {
       return fail("database", 502);
     }
     const res = data as { added: number; job: string | null; phones: Phone[] };
-    if (res.added && read.high && canSendPush() && Date.now() - sentAt < NOTIFY_WITHIN_MS) {
+    if (res.added && canSendPush() && Date.now() - sentAt < NOTIFY_WITHIN_MS) {
       await sendToPhones(res.phones, () => ({
         id: `dig-${id}`,
-        title: `High priority line: ${res.job || read.address || `ticket ${read.tickets[0]}`}`,
-        body: `${read.utility} sent a warning about this dig ticket. Read it before anyone digs.`,
+        ...digMessage(read, res.job || ""),
         url: "/calendar"
       })).catch((e) => console.error("dig-mail push", e?.message));
     }

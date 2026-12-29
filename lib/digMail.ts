@@ -80,3 +80,18 @@ export function digDates(body: string) {
 // Everything but "No Conflict" and "Marked" needs someone to read it.
 export const needsLook = (a: DigAnswer) => !((a.code === "001" && /^no conflict$/i.test(a.status)) || (a.code === "002" && /^marked$/i.test(a.status)));
 export const isInfoOnly = (a: DigAnswer) => /^info only$/i.test(a.kind);
+
+// The notification for a new email. job: "" when it's waiting for someone to pick one.
+export function digMessage(read: DigMail, job: string): { title: string; body: string } {
+  const place = job || read.address || `ticket ${read.tickets[0]}`;
+  const from = senderName(read.utility) || "A utility";
+  if (read.high) return { title: `High priority line: ${place}`, body: `${from} sent a warning about this dig ticket. Read it before anyone digs.` };
+  const { list, isAll } = from === OHIO_811 ? digAnswers(read.body) : { list: [], isAll: true };
+  const look = list.filter((a) => needsLook(a) && !isInfoOnly(a)).length;
+  const what = look
+    ? `${look} ${look === 1 ? "answer needs" : "answers need"} a look before anyone digs.`
+    : list.length
+      ? isAll ? "Ohio 811 sent its list of answers. Tap to read it." : "Ohio 811 sent its list of answers, but the app couldn't read all of it. Read the email."
+      : `${from} sent an email about this ticket. Tap to read it.`;
+  return { title: `Dig ticket: ${place}`, body: job ? what : `${what} It needs a job picked.` };
+}
