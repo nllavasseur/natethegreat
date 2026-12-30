@@ -170,7 +170,7 @@ export default function CrewSchedulePage() {
   return (
     <div className="space-y-4">
       <PullToRefresh onRefresh={refresh} />
-      {me.role === "crew" ? <TimeClock me={me} installs={installs} today={today} /> : null}
+      {me.role === "crew" ? <TimeClock me={me} installs={installs} today={today} onPicking={refresh} /> : null}
       <MyTasks />
       {me.role === "crew" ? <PushCard scope="/crew" about="Get a notification when the office posts a note." /> : null}
       <div

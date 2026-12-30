@@ -308,7 +308,7 @@ type Last = { first: string; entries: TimeEntry[]; open: TimeEntry[]; edits: Tim
 const LAST_KEY = "vf_last_crew_time_v1";
 const isThisWeek = (l: Last | undefined): l is Last => Boolean(l && l.first === weekOf(dayOf(Date.now()), l.settings.week_start));
 
-export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup, tasksOpen, onTasks, onMenu }: { installs: Install[]; today: Date; timeOff: TimeOff[]; setupOpen: boolean; onSetup: (isOpen: boolean) => void; tasksOpen: boolean; onTasks: (isOpen: boolean) => void; onMenu: (menu: OpenMenu) => void }) {
+export default function CrewTime({ onPicking, installs, today, timeOff, setupOpen, onSetup, tasksOpen, onTasks, onMenu }: { onPicking?: () => Promise<void>; installs: Install[]; today: Date; timeOff: TimeOff[]; setupOpen: boolean; onSetup: (isOpen: boolean) => void; tasksOpen: boolean; onTasks: (isOpen: boolean) => void; onMenu: (menu: OpenMenu) => void }) {
   const [picked, setPicked] = React.useState("");
   const [openPicked, setOpenPicked] = React.useState("");
   const [openHeading, setOpenHeading] = React.useState<-1 | 0 | 1>(0);
@@ -580,7 +580,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
 
       {Array.isArray(entries) ? (
         <>
-          {meId && adp && adp !== "off" ? <TimeClock me={{ id: meId }} installs={installs} today={today} isOffice /> : null}
+          {meId && adp && adp !== "off" ? <TimeClock me={{ id: meId }} installs={installs} today={today} onPicking={onPicking} isOffice /> : null}
           <div>
             <div className="mb-2 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-[15px] font-black">

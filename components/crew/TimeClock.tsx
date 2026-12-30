@@ -11,7 +11,7 @@ import { clockTime, dayName, dayOf, duration, isPause, placeName, shiftDay, work
 
 const CHECK_MS = 60_000;
 
-export default function TimeClock({ me, installs, today, isOffice = false }: { me: { id: string }; installs: Install[]; today: Date; isOffice?: boolean }) {
+export default function TimeClock({ me, installs, today, onPicking, isOffice = false }: { onPicking?: () => Promise<void>; me: { id: string }; installs: Install[]; today: Date; isOffice?: boolean }) {
   const [clock, setClock] = React.useState<Clock | undefined>();
   const [isOff, setIsOff] = React.useState(true);
   const [waiting, setWaiting] = React.useState(0);
@@ -34,6 +34,11 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
       window.clearTimeout(t);
     };
   }, [picking]);
+  // The day or the schedule may have changed since this page was opened.
+  const pick = () => {
+    setPicking(true);
+    void onPicking?.();
+  };
   const close = () => {
     setPicking(false);
     setJob(null);
@@ -97,7 +102,8 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
   if (isOff || clock === undefined) return null;
   const todayKey = toKey(today);
   const todays = installs.filter((j) => j.days.includes(todayKey));
-  const others = installs.filter((j) => !todays.includes(j));
+  // What's next, then what's behind them.
+  const others = installs.filter((j) => !todays.includes(j)).sort((a, b) => Number(a.last < todayKey) - Number(b.last < todayKey));
   const name = clock ? placeName({ kind: clock.place.kind, job_name: clock.place.name, task: null }) : "";
   const pause = clock && isPause(clock.place.kind) ? clock.place.kind : null;
   const last = pause ? beforePause(me.id) : null;
@@ -142,20 +148,20 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
                 className="min-h-12"
                 onClick={() => {
                   setJob(clock.place);
-                  setPicking(true);
+                  pick();
                 }}
               >
                 Change task
               </SecondaryButton>
             ) : null}
-            <SecondaryButton className="min-h-12" onClick={() => setPicking(true)}>{pause ? "Something else" : "Switch job"}</SecondaryButton>
+            <SecondaryButton className="min-h-12" onClick={pick}>{pause ? "Something else" : "Switch job"}</SecondaryButton>
             <PrimaryButton className={"min-h-12 " + (clock.place.jobId && tasks.length ? "col-span-2 " : "") + "!border-[rgb(255,140,140)] !bg-[rgb(140,36,32)]"} onClick={() => void tap("out", null)}>Clock out</PrimaryButton>
           </div>
         </>
       ) : (
         <div className="flex items-center justify-between gap-3">
           <div className="text-base font-black">Not clocked in</div>
-          <PrimaryButton className="min-h-12 shrink-0 px-6 text-base" onClick={() => setPicking(true)}>Clock in</PrimaryButton>
+          <PrimaryButton className="min-h-12 shrink-0 px-6 text-base" onClick={pick}>Clock in</PrimaryButton>
         </div>
       )}
       {isOffice ? <SecondaryButton className="mt-2 min-h-12 w-full" onClick={() => { setGasSaved(false); setAddingGas(true); }}>Add gas</SecondaryButton> : null}
@@ -188,7 +194,7 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
               <>
                 <div className="text-lg font-black">{clock ? "Switch to" : "What are you working on?"}</div>
                 <div className="mt-3 grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain">
-                  {todays.length ? <div className="text-[13px] font-extrabold text-[rgb(150,240,190)]">Today</div> : null}
+                  {todays.length ? <div className="text-[13px] font-extrabold text-[rgb(150,240,190)]">On the calendar today</div> : null}
                   {todays.map((j) => row({ kind: "job", jobId: j.id, name: j.name }, j.address))}
                   <div className="grid grid-cols-2 gap-2">{workFor(isOffice).map(([kind, label]) => row({ kind, jobId: null, name: label }, kind === "lunch" ? "Not paid" : kind === "break" ? "Paid" : ""))}</div>
                   {others.length ? <div className="mt-2 text-[13px] font-extrabold text-[rgba(255,255,255,.85)]">Other jobs</div> : null}

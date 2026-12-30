@@ -8,12 +8,13 @@ import CrewDaysOff from "@/components/CrewDaysOff";
 import CrewPeople from "@/components/CrewPeople";
 import CrewTime from "@/components/CrewTime";
 import SwipeBar from "@/components/SwipeBar";
-import { buildInstalls, type Install } from "@/components/crew/CrewShell";
+import { buildInstalls } from "@/components/crew/CrewShell";
 import { clockAlerts } from "@/lib/clockAlerts";
-import { fetchCrewCalendar } from "@/lib/crewStore";
-import { startOfDay } from "@/lib/schedule";
+import { fetchCrewCalendar, readSavedCrewCalendar, type CrewCalendar } from "@/lib/crewStore";
+import { startOfDay, toKey } from "@/lib/schedule";
 import { useTimeOff } from "@/lib/timeOff";
 
+const REFRESH_MS = 60_000;
 const SECTIONS = [
   { key: "hours", label: "Hours" },
   { key: "off", label: "Days off" },
@@ -24,8 +25,16 @@ const SECTIONS = [
 export default function CrewPage() {
   const [section, setSection] = React.useState<(typeof SECTIONS)[number]["key"]>("hours");
   const [portalReady, setPortalReady] = React.useState(false);
-  const [today] = React.useState(() => startOfDay(new Date()));
-  const [installs, setInstalls] = React.useState<Install[]>([]);
+  const [today, setToday] = React.useState(() => startOfDay(new Date()));
+  const [calendar, setCalendar] = React.useState<CrewCalendar | null>(null);
+  const installs = React.useMemo(() => (calendar ? buildInstalls(calendar, today).installs : []), [calendar, today]);
+  // The app can stay open for days, so both the day and the schedule are looked at again.
+  const loadInstalls = React.useCallback(async () => {
+    setToday((prev) => (toKey(prev) === toKey(new Date()) ? prev : startOfDay(new Date())));
+    const res = await fetchCrewCalendar().catch(() => null);
+    if (res?.ok) setCalendar(res.data);
+    else setCalendar((prev) => prev ?? readSavedCrewCalendar()?.calendar ?? null);
+  }, []);
   const { list, load } = useTimeOff();
   const router = useRouter();
   const [menu, setMenu] = React.useState<OpenMenu | null>(null);
@@ -68,12 +77,22 @@ export default function CrewPage() {
     let stopped = false;
     const t = window.setTimeout(() => setPortalReady(true), 0);
     void clockAlerts().then((on) => !stopped && setAlerts(on), () => null);
-    void fetchCrewCalendar().then((res) => !stopped && res.ok && setInstalls(buildInstalls(res.data, today).installs));
     return () => {
       stopped = true;
       window.clearTimeout(t);
     };
-  }, [today]);
+  }, []);
+  React.useEffect(() => {
+    const again = () => document.visibilityState === "visible" && void loadInstalls();
+    const first = window.setTimeout(again, 0);
+    const poll = window.setInterval(again, REFRESH_MS);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [loadInstalls]);
 
   return (
     <div className="vf-sharp space-y-4 pb-[calc(env(safe-area-inset-bottom)+136px)]">
@@ -82,7 +101,7 @@ export default function CrewPage() {
         <DotsButton label="Crew options" title="Crew" actions={actions} onOpen={setMenu} />
       </div>
       {message ? <div role="status" className="text-sm font-extrabold">{message}</div> : null}
-      {section === "hours" ? <CrewTime installs={installs} today={today} timeOff={list ?? []} setupOpen={setupOpen} onSetup={setSetupOpen} tasksOpen={tasksOpen} onTasks={setTasksOpen} onMenu={setMenu} /> : section === "off" ? <CrewDaysOff list={list} installs={installs} onRefresh={load} /> : <CrewPeople />}
+      {section === "hours" ? <CrewTime installs={installs} today={today} onPicking={loadInstalls} timeOff={list ?? []} setupOpen={setupOpen} onSetup={setSetupOpen} tasksOpen={tasksOpen} onTasks={setTasksOpen} onMenu={setMenu} /> : section === "off" ? <CrewDaysOff list={list} installs={installs} onRefresh={load} /> : <CrewPeople />}
       {menu ? <ActionMenu menu={menu} onClose={closeMenu} /> : null}
       {portalReady
         ? createPortal(

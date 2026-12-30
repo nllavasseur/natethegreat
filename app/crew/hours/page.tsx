@@ -12,7 +12,7 @@ import { clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, msOf, placeName,
 const WEEKS_BACK = 8;
 
 export default function CrewHoursPage() {
-  const { me, installs, today } = useCrew();
+  const { me, installs, today, refresh } = useCrew();
   const [entries, setEntries] = React.useState<TimeEntry[] | "off" | null>(null);
   const [settings, setSettings] = React.useState(DEFAULT_SETTINGS);
   const [back, setBack] = React.useState(0);
@@ -51,7 +51,7 @@ export default function CrewHoursPage() {
   return (
     <div className="space-y-3">
       <PullToRefresh onRefresh={load} />
-      {me.role === "crew" ? <TimeClock me={me} installs={installs} today={today} /> : null}
+      {me.role === "crew" ? <TimeClock me={me} installs={installs} today={today} onPicking={refresh} /> : null}
       <div className="flex items-center justify-between gap-2">
         <SecondaryButton aria-label="Week before" className="min-h-11" disabled={back >= WEEKS_BACK} onClick={() => setBack((n) => n + 1)}>‹</SecondaryButton>
         <div className="min-w-0 text-center">
