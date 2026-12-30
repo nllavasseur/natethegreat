@@ -11,6 +11,8 @@ async function pagesOf(src: string) {
   return pdfPages(new Uint8Array(await res.arrayBuffer()));
 }
 
+export const isAppSigned = (f: JobFile) => f.kind === "contract" && /^E-signed by |, e-signed by /.test(f.label);
+
 // Kept, since the contract checks for changes often. One that failed is tried again.
 const made = new Map<string, Promise<string[]>>();
 function pagesFor(f: JobFile) {
@@ -33,7 +35,9 @@ export async function signedContracts(jobId: string): Promise<JobPhoto[]> {
         const note = `${f.kind === "dig" ? `Dig ticket ${f.label}` : "Signed contract"}, added by ${f.added_by_name}, ${dayName(dayOf(f.created_at))}`;
         if (!f.path!.endsWith(".pdf")) return [{ src: f.src, note, isFront: true }];
         try {
-          const list = await pagesFor(f);
+          const all = await pagesFor(f);
+          // One signed in the app is the contract, then the warranty, which stays in the Job file.
+          const list = isAppSigned(f) ? all.slice(0, 1) : all;
           return list.map((src, i) => ({ src, note: list.length > 1 ? `${note} (${i + 1} of ${list.length})` : note, isFront: true }));
         } catch {
           return [{ src: f.src, note, isFront: true, isPdf: true }];

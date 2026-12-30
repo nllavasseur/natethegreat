@@ -8,6 +8,7 @@ import type { ContractData } from "@/lib/contractDoc";
 import { cancelContract, contractError, contractLink, contractMailUrl, CONTRACTS_CHANGED, contractTextUrl, dueAfterSigning, fileSigned, listContracts, makeContract, openContract, PAPER, signedPdf, toSign, type Reach, type SentContract } from "@/lib/contracts";
 import { saveFile } from "@/lib/fileBundle";
 import type { JobFile } from "@/lib/jobFiles";
+import { isAppSigned } from "@/lib/signedContracts";
 import { money } from "@/lib/money";
 import { readSavedMe } from "@/lib/staff";
 import { fileWarrantyPhotos } from "@/lib/warrantyRequests";
@@ -180,7 +181,7 @@ function PaperContract({ files, to }: { files: JobFile[]; to: Reach }) {
 export function ContractsCard({ jobId, signHref, files, to }: { jobId: string; signHref: string; files: JobFile[]; to: Reach }) {
   const list = useContracts(jobId);
   // The ones signed in the app are listed on their own.
-  const paper = files.filter((f) => f.kind === "contract" && f.path && f.src && !/^E-signed by |, e-signed by /.test(f.label));
+  const paper = files.filter((f) => f.kind === "contract" && f.path && f.src && !isAppSigned(f));
   if (list === "off") return null;
   return (
     <GlassCard className="p-4">
