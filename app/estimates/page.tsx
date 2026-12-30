@@ -15,6 +15,8 @@ import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select 
 import { IconCamera, IconChevronRight, IconPhoto, IconRefresh, IconTrash } from "@/components/icons";
 import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
 import { NewPrice, OldMark, OldPrice } from "@/components/OldPrice";
+import AluminumDistributorPicker from "@/components/AluminumDistributorPicker";
+import { afdHeights, afdImage, afdPartNamed, afdStyle, AFD_STYLES, aluminumName, DISTRIBUTORS, estimateKeysOf, isAfdKey, isAfdOnly, matchOf, sheetKeysOf, SHIPPING, withCatalogKeys, type AfdStyle, type AluminumDistributor } from "@/lib/aluminumDistributors";
 import { sheetName, usePriceChecks } from "@/lib/priceChecks";
 import { priceOf, readAddon, saveAddon } from "@/lib/contracts";
 import { openInMaps } from "@/lib/maps";
@@ -50,7 +52,7 @@ import {
 import { DEFAULT_MATERIALS_DETAILS, styleDefaults, woodStyleKind, type MaterialsDetails } from "@/lib/materialsDetails";
 import { daysToSave, pricedDays } from "@/lib/laborDays";
 import { isRate, ratesFrom, savedPrices } from "@/lib/rates";
-import { computeGateAwareMaterialsBreakdown, computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
+import { computeGateAwareMaterialsBreakdown, computeMaterialsAndExpensesTotal, computeTotals, isFeeName } from "@/lib/totals";
 import { fetchDraft, upsertDraft, uploadDraftPhoto } from "@/lib/draftsStore";
 import { fetchCanonicalQuoteById } from "@/lib/canonicalStore";
 import { DEFAULT_MATERIAL_UNIT_PRICES, fetchRemotePriceSheet, readLocalPriceSheet, savePriceSheet, writeLocalPriceSheet } from "@/lib/priceSheet";
@@ -84,6 +86,8 @@ function emptyItem(section: SectionKey): QuoteItem {
     lineTotal: 0
   };
 }
+
+type StyleOption = { name: string; thumb: string; label?: string; distributor?: AluminumDistributor; afd?: AfdStyle; saveThumb?: string };
 
 const numbersIn = (o: unknown): Record<string, number> => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).map(([k, v]): [string, number] => [k, Number(v)]).filter(([, n]) => Number.isFinite(n)));
 
@@ -127,6 +131,8 @@ function getUnitPriceFromMap(params: { materialUnitPrices: Record<string, number
   if (priceKey) {
     const keyed = Number(materialUnitPrices[priceKey] ?? NaN);
     if (Number.isFinite(keyed) && keyed > 0) return keyed;
+    // Its name is the other distributor's too, and so is the price under that.
+    if (isAfdKey(priceKey)) return 0;
   }
   const direct = Number(materialUnitPrices[name] ?? NaN);
   if (Number.isFinite(direct) && direct > 0) return direct;
@@ -1677,6 +1683,7 @@ function EstimatesPageInner() {
   const aluminumAllowedPanelHeights = useMemo(() => {
     if (selectedFenceType !== "aluminum") return [48];
     const style = String(selectedStyle?.name || "");
+    if (isAfdOnly(style)) return afdHeights(style);
     if (style === "Mansfield") return [48, 60];
     if (style === "Atlantic") return [48];
     if (style === "Pacific") return [54];
@@ -1962,7 +1969,7 @@ function EstimatesPageInner() {
 
   const applyPriceSheet = useCallback(
     (prices: Record<string, number> | null | undefined) => {
-      sheetPricesRef.current = prices && typeof prices === "object" ? { ...prices } : {};
+      sheetPricesRef.current = prices && typeof prices === "object" ? withCatalogKeys(prices) : {};
       rebuildMaterialUnitPrices();
     },
     [rebuildMaterialUnitPrices]
@@ -3574,7 +3581,9 @@ function EstimatesPageInner() {
       const lf = Number(totalLf) || 0;
       const style = String(selectedStyle?.name || "Aluminum");
       const hRaw = Math.max(1, Math.floor(Number(materialsDetails.aluminumPanelHeight) || 48));
-      const allowedHeights = aluminumAllowedPanelHeights;
+      const isAfd = materialsDetails.aluminumDistributor === "afd" || isAfdOnly(style);
+      // By this fence's own style, whichever one is open.
+      const allowedHeights = isAfd ? afdHeights(style) : aluminumAllowedPanelHeights;
       const h = allowedHeights.includes(hRaw) ? hRaw : Math.max(1, Math.floor(Number(allowedHeights[0]) || hRaw));
 
       const w = 6;
@@ -3613,8 +3622,15 @@ function EstimatesPageInner() {
       const blankPostKey = aluminumPostPriceKey("BLANK", style, h);
       const blankGatePostKey = aluminumBlankGatePostPriceKey(style, h);
 
+      const afdOnlyGates = (kind: "walk" | "double", gates: Array<{ id: string }>) =>
+        ([48, 60] as const).flatMap((width) => {
+          const qty = gates.filter((g) => (materialsDetails.aluminumGateWidths?.[g.id] === 60 ? 60 : 48) === width).length;
+          return qty ? [{ name: aluminumName(style, h, `${kind}${width}`), qty, unit: "ea" }] : [];
+        });
+
       const walkGateItems: Array<{ name: string; qty: number; unit: string; priceKey?: string }> = (() => {
         if (!selectedStyle) return [] as Array<{ name: string; qty: number; unit: string }>;
+        if (isAfdOnly(style)) return afdOnlyGates("walk", segments.filter((s) => !s.removed && isWalkGateSegment(s)));
         const walkCount = Math.max(0, segments.filter((s) => !s.removed).filter((s) => isWalkGateSegment(s)).length);
         if (walkCount <= 0) return [];
 
@@ -3685,6 +3701,7 @@ function EstimatesPageInner() {
       })();
 
       const doubleGateItems: Array<{ name: string; qty: number; unit: string; priceKey?: string }> = (() => {
+        if (isAfdOnly(style)) return afdOnlyGates("double", segments.filter((s) => !s.removed && isDoubleGateSegment(s)));
         const doubleCount = Math.max(0, Number(effectiveDoubleGateCount) || 0);
         if (doubleCount <= 0) return [] as Array<{ name: string; qty: number; unit: string }>;
 
@@ -3775,9 +3792,12 @@ function EstimatesPageInner() {
       return rows
         .filter((r) => (Number(r.qty) || 0) > 0)
         .map((r) => {
-          const unitPrice = getUnitPriceFromMap({ materialUnitPrices, name: r.name, priceKey: (r as any).priceKey });
+          // Weatherables' lines are saved without a key, and prices typed on them go by that.
+          const part = isAfd ? afdPartNamed(style, h, r.name) : null;
+          const theirs = part ? { priceKey: part.key, __order: part.order } : null;
+          const unitPrice = getUnitPriceFromMap({ materialUnitPrices, name: r.name, priceKey: theirs?.priceKey ?? r.priceKey });
           const lineTotal = Math.round((r.qty * unitPrice) * 100) / 100;
-          return { section: "materials" as const, name: r.name, qty: r.qty, unit: r.unit, unitPrice, lineTotal };
+          return { section: "materials" as const, name: r.name, ...theirs, qty: r.qty, unit: r.unit, unitPrice, lineTotal };
         });
     }
 
@@ -3845,6 +3865,58 @@ function EstimatesPageInner() {
     });
   }
 
+  // What one fence card takes.
+  function rowsForCard(card: ComboCard) {
+    const rows: QuoteItem[] = [];
+    if (!card.selectedStyle) return rows;
+
+    let usedExtraPosts = false;
+
+    // Split into contiguous runs based on original segment order.
+    let currentRun: typeof segments = [];
+    const flush = () => {
+      if (!currentRun.length) return;
+      const generated = generateMaterialsForContext({
+        selectedStyle: card.selectedStyle,
+        selectedFenceType: card.fenceType,
+        vinylStyleTab: card.vinylStyleTab,
+        materialsDetails: card.materialsDetails,
+        extraPosts: usedExtraPosts ? 0 : (Number(card.extraPosts) || 0),
+        segments: currentRun,
+        fenceBuilder
+      });
+      rows.push(
+        ...generated.map((r) => ({
+          ...r,
+          __cardId: card.id,
+          __shared: Boolean((card as any).shared)
+        }))
+      );
+      usedExtraPosts = true;
+      currentRun = [];
+    };
+
+    for (const s of segments) {
+      if (s.removed) {
+        flush();
+        continue;
+      }
+      const len = Number(s.length) || 0;
+      if (len <= 0) {
+        flush();
+        continue;
+      }
+      const resolved = resolveSegmentCardId(s);
+      if (resolved === card.id) {
+        currentRun.push(s);
+      } else {
+        flush();
+      }
+    }
+    flush();
+    return rows;
+  }
+
   const generatedMaterials = useMemo(() => {
     try {
       if (takeoffErrorRef.current) {
@@ -3857,56 +3929,11 @@ function EstimatesPageInner() {
       const allRows: QuoteItem[] = [];
 
       for (const card of comboCards) {
-        if (!card.selectedStyle) continue;
-
-        let usedExtraPosts = false;
-
-        // Split into contiguous runs based on original segment order.
-        let currentRun: typeof segments = [];
-        const flush = () => {
-          if (!currentRun.length) return;
-          const generated = generateMaterialsForContext({
-            selectedStyle: card.selectedStyle,
-            selectedFenceType: card.fenceType,
-            vinylStyleTab: card.vinylStyleTab,
-            materialsDetails: card.materialsDetails,
-            extraPosts: usedExtraPosts ? 0 : (Number(card.extraPosts) || 0),
-            segments: currentRun,
-            fenceBuilder
-          });
-          allRows.push(
-            ...generated.map((r) => ({
-              ...r,
-              __cardId: card.id,
-              __shared: Boolean((card as any).shared)
-            }))
-          );
-          usedExtraPosts = true;
-          currentRun = [];
-        };
-
-        for (const s of segments) {
-          if (s.removed) {
-            flush();
-            continue;
-          }
-          const len = Number(s.length) || 0;
-          if (len <= 0) {
-            flush();
-            continue;
-          }
-          const resolved = resolveSegmentCardId(s);
-          if (resolved === card.id) {
-            currentRun.push(s);
-          } else {
-            flush();
-          }
-        }
-        flush();
+        allRows.push(...rowsForCard(card));
       }
 
       const merged = allRows.reduce((acc, r) => {
-        const key = `${canonicalMaterialsMergeKey(r.name)}__${r.unit}`;
+        const key = `${canonicalMaterialsMergeKey(r.name)}__${r.unit}${isAfdKey(r.priceKey) ? `__${r.priceKey}` : ""}`;
         const prev = acc.get(key);
         if (prev) {
           const prevIds = Array.isArray((prev as any).__cardIds) ? ((prev as any).__cardIds as string[]) : [];
@@ -4049,10 +4076,12 @@ function EstimatesPageInner() {
 
       ensureQty("Disposal", "ea", 1);
       ensureQty("Delivery", "ea", 1);
+      // Once, however many of the fences come from there.
+      ensureQty(SHIPPING, "ea", [...merged.values()].some((r) => isAfdKey(r.priceKey)) ? 1 : 0);
       ensureQty("Equipment Fees", "ea", 1);
 
       const out = applyTakeoffOverrides(Array.from(merged.values()));
-      const feeOrder: Record<string, number> = { Disposal: 0, Delivery: 1, "Equipment Fees": 2 };
+      const feeOrder: Record<string, number> = { Disposal: 0, Delivery: 1, [SHIPPING]: 2, "Equipment Fees": 3 };
       const indexed = out.map((r, idx) => ({ r, idx }));
       indexed.sort((a, b) => {
         const aName = String((a.r as any).name || "");
@@ -4098,6 +4127,52 @@ function EstimatesPageInner() {
       return [] as QuoteItem[];
     }
   }, [baseComboCardId, comboCards, fenceBuilder, materialUnitPrices, segments, takeoffQtyOverrides, takeoffUnitPriceOverrides]);
+
+  // This fence's aluminum at each distributor, taxed, with shipping. Amounts and prices typed
+  // on the lines count. Null when only one of them has the style.
+  const aluminumCosts = (() => {
+    const card = comboCards.find((c) => c.id === activeComboCardId);
+    if (!card?.selectedStyle || card.fenceType !== "aluminum" || !afdStyle(card.selectedStyle.name)?.ours) return null;
+    const typed = (from: Record<string, number>, m: any) => {
+      const n = Number(from[takeoffLineKeyForItem(m)] ?? NaN);
+      return Number.isFinite(n) ? n : null;
+    };
+    const linesAt = (aluminumDistributor: AluminumDistributor) => {
+      const lines = new Map<string, QuoteItem>();
+      for (const r of rowsForCard({ ...card, materialsDetails: { ...card.materialsDetails, aluminumDistributor } })) {
+        if (!matchOf(r.name)) continue;
+        lines.set(r.name, { ...r, qty: r.qty + (lines.get(r.name)?.qty ?? 0) });
+      }
+      return lines;
+    };
+    const now = linesAt(card.materialsDetails.aluminumDistributor);
+    if (!now.size) return null;
+    const others = comboCards.filter((c) => c.id !== card.id);
+    // Already on the job when another fence comes from there.
+    const isShipped = generatedMaterials.some((m) => isAfdKey(m.priceKey) && others.some((c) => ((m as any).__cardIds as string[]).includes(c.id)));
+    const costAt = (d: AluminumDistributor) => {
+      let missing = 0;
+      let cost = 0;
+      for (const [name, r] of linesAt(d)) {
+        const price = typed(takeoffUnitPriceOverrides, r) ?? r.unitPrice;
+        // A typed amount is for the whole line, which can cover more than one fence.
+        const qty = (others.length ? null : typed(takeoffQtyOverrides, now.get(name))) ?? r.qty;
+        if (qty > 0 && !(price > 0)) missing++;
+        cost += qty * price * 1.08;
+      }
+      const shipping = d === "afd" && !isShipped ? typed(takeoffUnitPriceOverrides, { name: SHIPPING, unit: "ea" }) ?? getUnitPriceFromMap({ materialUnitPrices, name: SHIPPING }) : 0;
+      return { cost: Math.round((cost + shipping) * 100) / 100, shipping, missing };
+    };
+    return { weatherables: costAt("weatherables"), afd: costAt("afd") };
+  })();
+  // The same line at the other distributor.
+  const otherAluminum = (m: QuoteItem) => {
+    const match = matchOf(m.name);
+    if (!match) return "";
+    const isTheirs = isAfdKey(m.priceKey);
+    const price = Number(materialUnitPrices[isTheirs ? match.ours.key : match.theirs.key]) || 0;
+    return `${DISTRIBUTORS[isTheirs ? "weatherables" : "afd"]}: ${price ? `${money(price)} each` : "no price yet"}`;
+  };
 
   const vinylRows = useMemo(
     () => generatedMaterials.filter((m) => (m as any).__vinyl && ((m as any).__cardIds as string[]).includes(String(activeComboCardId))),
@@ -4190,7 +4265,7 @@ function EstimatesPageInner() {
   };
   const applyNewPrices = (lines: any[]) => {
     setIsUpdated(true);
-    const names = new Set(lines.flatMap((m) => [String(m.name || ""), String(m.priceKey || "")]).filter(Boolean).flatMap((n) => [n, sheetName(n), normalizeUnitPriceKey(n), normalizeUnitPriceKey(sheetName(n))]));
+    const names = new Set(lines.flatMap((m) => (isAfdKey(m.priceKey) ? sheetKeysOf(m.priceKey) : [...estimateKeysOf(String(m.name || "")), String(m.priceKey || "")])).filter(Boolean).flatMap((n) => [n, sheetName(n), normalizeUnitPriceKey(n), normalizeUnitPriceKey(sheetName(n))]));
     draftPricesRef.current = Object.fromEntries(Object.entries(draftPricesRef.current).filter(([k]) => !names.has(k) && !names.has(sheetName(k)) && !names.has(normalizeUnitPriceKey(k))));
     const keys = new Set(lines.map((m) => takeoffLineKeyForItem(m)));
     setTakeoffUnitPriceOverrides((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !keys.has(k))));
@@ -4221,7 +4296,7 @@ function EstimatesPageInner() {
       for (const c of changes) {
         // Saved with a bag count on the end before, which would win over this one.
         for (const k of Object.keys(merged)) if (k !== c.sheetKey && sheetName(k) === c.sheetKey) delete merged[k];
-        merged[c.sheetKey] = c.price;
+        for (const k of sheetKeysOf(c.sheetKey)) merged[k] = c.price;
       }
 
       // This draft's saved prices sit above the sheet; update them too so the
@@ -4232,13 +4307,13 @@ function EstimatesPageInner() {
         for (const dk of Object.keys(draftNext)) {
           if (dk === c.sheetKey || sheetName(dk) === c.sheetKey || (nk && normalizeUnitPriceKey(dk) === nk)) draftNext[dk] = c.price;
         }
-        draftNext[c.sheetKey] = c.price;
+        for (const k of estimateKeysOf(c.sheetKey)) draftNext[k] = c.price;
       }
       draftPricesRef.current = draftNext;
       setIsUpdated(true);
 
       await savePriceSheet(merged);
-      sheetPricesRef.current = { ...merged };
+      sheetPricesRef.current = withCatalogKeys(merged);
       rebuildMaterialUnitPrices();
       void priceChecks.check([c.sheetKey]).catch(() => null);
       setPriceSheetSyncNote({ sheetKey: c.sheetKey, text: "Saved to the Price Sheet" });
@@ -4494,9 +4569,8 @@ function EstimatesPageInner() {
   ]);
 
   function buildDraftData(id: string) {
-    const feeNames = new Set(["Disposal", "Delivery", "Equipment Fees"]);
     const hasRealMaterials = Array.isArray(items)
-      ? items.some((i: any) => i && i.section === "materials" && (Number(i.qty) || 0) > 0 && !feeNames.has(String(i.name || "")))
+      ? items.some((i: any) => i && i.section === "materials" && (Number(i.qty) || 0) > 0 && !isFeeName(i.name))
       : false;
     const existingStatus = (() => {
       try {
@@ -6539,7 +6613,7 @@ function EstimatesPageInner() {
     });
   }
 
-  function setMaterialStyle(style: { name: string; thumb: string }) {
+  function setMaterialStyle(style: { name: string; thumb: string; distributor?: AluminumDistributor; saveThumb?: string }) {
     if (String(style?.name || "").trim().toLowerCase() === "fence builder") {
       setSelectedFenceType("wood");
       setSelectedStyle(style);
@@ -6548,27 +6622,38 @@ function EstimatesPageInner() {
     }
 
     postSizeTouchedRef.current = false;
-    setSelectedStyle(style);
+    setSelectedStyle({ name: style.name, thumb: style.saveThumb ?? style.thumb });
 
-    setMaterialsDetails(styleDefaults(style.name));
+    setMaterialsDetails((p) => ({ ...styleDefaults(style.name), ...(selectedFenceType === "aluminum" ? { aluminumDistributor: style.distributor ?? p.aluminumDistributor } : {}) }));
     setStylePickerIdx(false);
     if (selectedFenceType === "vinyl") changeVinyl(style.name, {});
     if (selectedFenceType === "vinyl") setMaterialsDetailsOpen(true);
   }
 
-  const [stylePreview, setStylePreview] = useState<{ name: string; thumb: string } | null>(null);
+  const [stylePreview, setStylePreview] = useState<StyleOption | null>(null);
+  // Theirs. One that matches ours keeps our name and picture on the job.
+  const afdOptions = useMemo(
+    () => AFD_STYLES.map((s): StyleOption => ({ name: s.ours ?? s.name, label: s.name, thumb: afdImage(s), distributor: "afd", afd: s, saveThumb: s.ours ? materialStyles.find((m) => m.type === "aluminum" && m.name === s.ours)?.thumb ?? "" : s.isSimilar || s.hasSign ? "" : afdImage(s) })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
 
-  const visibleStyleOptions = useMemo(() => {
-    const filtered = materialStyles.filter((st) => {
+
+  const visibleStyleOptions = useMemo((): StyleOption[] => {
+    const filtered: StyleOption[] = materialStyles.filter((st) => {
       if (st.type !== selectedFenceType) return false;
       if (selectedFenceType !== "vinyl") return true;
       return (st as any).group === vinylStyleTab;
     });
+    if (selectedFenceType === "aluminum") return filtered.map((st) => ({ ...st, distributor: "weatherables" as const }));
     if (selectedFenceType !== "wood") return filtered;
     const fb = filtered.find((s) => String((s as any).name || "").trim().toLowerCase() === "fence builder");
     if (!fb) return filtered;
     return [fb, ...filtered.filter((s) => s !== fb)];
   }, [materialStyles, selectedFenceType, vinylStyleTab]);
+
+  // Swiping stays in the gallery it was opened from.
+  const previewOptions = stylePreview?.afd ? afdOptions : visibleStyleOptions;
 
   useEffect(() => {
     const open = Boolean(stylePickerIdx || materialsDetailsOpen || measureOpen);
@@ -7651,7 +7736,7 @@ function EstimatesPageInner() {
   // Prices are also kept under a plain lowercase name for looking them up. Only
   // the name as it was typed belongs in a list.
   const pickableMaterials = useMemo(() => {
-    const entries = Object.entries(materialUnitPrices).filter(([name]) => !isRate(name));
+    const entries = Object.entries(materialUnitPrices).filter(([name]) => !isRate(name) && !/^afd[ _]/i.test(name));
     const typed = new Set(entries.flatMap(([name]) => (normalizeUnitPriceKey(name) === name ? [] : [normalizeUnitPriceKey(name)])));
     return entries.filter(([name]) => !typed.has(name)).sort((a, b) => a[0].localeCompare(b[0]));
   }, [materialUnitPrices]);
@@ -8704,6 +8789,7 @@ function EstimatesPageInner() {
                           <option value="aluminum">Aluminum</option>
                           <option value="chainlink">Chainlink</option>
                         </Select>
+                        {selectedFenceType === "aluminum" ? <div className="mt-3"><AluminumDistributorPicker value={isAfdOnly(selectedStyle?.name ?? "") ? "afd" : materialsDetails.aluminumDistributor} style={selectedStyle?.name ?? ""} height={aluminumAllowedPanelHeights.includes(Number(materialsDetails.aluminumPanelHeight)) ? Number(materialsDetails.aluminumPanelHeight) : aluminumAllowedPanelHeights[0]} prices={materialUnitPrices} costs={aluminumCosts} onPick={(aluminumDistributor) => setMaterialsDetails((p) => ({ ...p, aluminumDistributor }))} /></div> : null}
                       </div>
 
                       <div className="rounded-2xl border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] p-3">
@@ -9218,12 +9304,11 @@ function EstimatesPageInner() {
 
                               {generatedMaterials.map((m) => (
                                 <div
-                                  key={m.name}
+                                  key={takeoffLineKeyForItem(m)}
                                   className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-3 py-3"
                                   style={(() => {
-                                    const feeNames = new Set(["Disposal", "Delivery", "Equipment Fees"]);
                                     const hasFenceBuilder = comboCards.some((c) => String((c as any)?.selectedStyle?.name || "").trim().toLowerCase() === "fence builder");
-                                    if (comboCards.length > 1 && hasFenceBuilder && feeNames.has(String((m as any).name || ""))) return undefined;
+                                    if (comboCards.length > 1 && hasFenceBuilder && isFeeName(m.name)) return undefined;
                                     const ids = Array.isArray((m as any).__cardIds) ? ((m as any).__cardIds as string[]) : [];
                                     const shared = Boolean((m as any).__shared);
                                     if (shared) return undefined;
@@ -9244,7 +9329,9 @@ function EstimatesPageInner() {
                                     <div className="text-sm font-extrabold">{m.name}{isOldPrice(m) ? <OldMark /> : null}</div>
                                     <div className="text-sm font-black">{money(m.lineTotal)}</div>
                                   </div>
-                                  {(m as any).__vinyl && !(Number(m.unitPrice) > 0) ? (
+                                  {isAfdKey(m.priceKey) ? <div className="text-[12px]">{DISTRIBUTORS.afd}{(m as any).__order && (m as any).__order !== m.name ? `: ${(m as any).__order}` : ""}</div> : null}
+                                  {otherAluminum(m) ? <div className="text-[12px] text-[rgba(255,255,255,.8)]">{otherAluminum(m)}</div> : null}
+                                  {((m as any).__vinyl || isAfdKey(m.priceKey)) && !(Number(m.unitPrice) > 0) ? (
                                     <div role="alert" className="text-[12px] font-extrabold text-[rgb(255,214,10)]">No price. Type one in below.</div>
                                   ) : null}
                                   <div className="mt-1 grid grid-cols-12 gap-2 items-end">
@@ -9405,7 +9492,8 @@ function EstimatesPageInner() {
                                         </div>
                                         {(() => {
                                           const c = changedPrice(m);
-                                          return c.isChanged ? (
+                                          // Shipping is different every time. Its usual amount is on the Price Sheet.
+                                          return c.isChanged && m.name !== SHIPPING ? (
                                             <PrimaryButton type="button" data-no-swipe="true" className="min-h-11 shrink-0 !px-3" aria-label={`Save ${m.name} price to the Price Sheet`} disabled={Boolean(priceSheetSyncSaving)} onClick={() => void savePriceToSheet(c)}>
                                               {priceSheetSyncSaving === c.sheetKey ? "Saving…" : "Save"}
                                             </PrimaryButton>
@@ -9420,6 +9508,10 @@ function EstimatesPageInner() {
                                 </div>
                               ))}
 
+                              {(() => {
+                                const blank = generatedMaterials.filter((m) => isAfdKey(m.priceKey) && Number(m.qty) > 0 && !(Number(m.unitPrice) > 0)).length;
+                                return blank ? <div role="alert" className="mb-2 rounded-xl border-2 border-[rgb(255,214,10)] p-3 text-[13px] font-extrabold text-[rgb(255,225,90)]">{blank === 1 ? "1 item above has" : `${blank} items above have`} no price, so this total is too low. Get the price from {DISTRIBUTORS.afd} and type it in.</div> : null;
+                              })()}
                               {(() => {
                                 const lines = [...generatedMaterials, ...takeoffManualItems, ...takeoffPerPanelAddonItems].filter((m) => newPriceOf(m) !== null);
                                 return lines.length || isRepriced ? (
@@ -10501,15 +10593,16 @@ function EstimatesPageInner() {
                   </div>
                 ) : null}
 
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  {visibleStyleOptions.map((st) => (
+                {(() => {
+                  const isPicked = (st: StyleOption) => selectedStyle?.name === st.name && (!st.distributor || st.distributor === (isAfdOnly(st.name) ? "afd" : materialsDetails.aluminumDistributor));
+                  const card = (st: StyleOption) => (
                     <button
-                      key={st.name}
+                      key={st.label ?? st.name}
                       type="button"
-                      onClick={() => setStylePreview({ name: st.name, thumb: st.thumb })}
+                      onClick={() => setStylePreview(st)}
                       className={
                         "rounded-2xl border p-2 text-left transition-none " +
-                        (selectedStyle?.name === st.name
+                        (isPicked(st)
                           ? "bg-[rgba(255,214,10,.34)] border-[rgba(255,214,10,.65)]"
                           : "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)]")
                       }
@@ -10535,10 +10628,31 @@ function EstimatesPageInner() {
                             );
                         }}
                       />
-                      <div className="mt-2 text-sm font-extrabold">{st.name}</div>
+                      <div className="mt-2 text-sm font-extrabold">{st.label ?? st.name}</div>
+                      {st.afd?.ours ? <div className="text-[12px]">Matches our {st.afd.ours}</div> : null}
+                      {st.afd?.isSimilar ? <div className="text-[12px] text-[var(--muted)]">Picture is a similar style</div> : null}
                     </button>
-                  ))}
-                </div>
+                  );
+                  if (selectedFenceType !== "aluminum") return <div className="mt-3 grid grid-cols-2 gap-2">{visibleStyleOptions.map(card)}</div>;
+                  const sections = [...new Set(AFD_STYLES.map((s) => s.section))];
+                  return (
+                    <>
+                      <div className="mt-3 rounded-2xl border border-[rgba(255,255,255,.25)] p-3">
+                        <div className="text-lg font-black">{DISTRIBUTORS.weatherables}</div>
+                        <div className="mt-2 grid grid-cols-2 gap-2">{visibleStyleOptions.map(card)}</div>
+                      </div>
+                      <div className="mt-4 rounded-2xl border border-[rgba(255,255,255,.25)] p-3">
+                        <div className="text-lg font-black">{DISTRIBUTORS.afd}</div>
+                        {sections.map((section) => (
+                          <div key={section}>
+                            <div className="mt-3 text-[13px] font-extrabold text-[rgb(255,225,90)]">{section}</div>
+                            <div className="mt-1 grid grid-cols-2 gap-2">{afdOptions.filter((st) => st.afd?.section === section).map(card)}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  );
+                })()}
 
                 {portalReady && stylePreview
                   ? createPortal(
@@ -10549,9 +10663,9 @@ function EstimatesPageInner() {
                       />
                       <div className="absolute inset-0 z-[80]">
                         <SwipeGallery
-                          items={visibleStyleOptions}
-                          index={visibleStyleOptions.findIndex((st) => st.name === stylePreview.name)}
-                          onIndexChange={(i) => setStylePreview({ name: visibleStyleOptions[i].name, thumb: visibleStyleOptions[i].thumb })}
+                          items={previewOptions}
+                          index={previewOptions.findIndex((st) => (st.label ?? st.name) === (stylePreview.label ?? stylePreview.name))}
+                          onIndexChange={(i) => setStylePreview(previewOptions[i])}
                           onTap={() => setStylePreview(null)}
                         />
 
@@ -10563,9 +10677,9 @@ function EstimatesPageInner() {
                             Back
                           </SecondaryButton>
                           <div className="min-w-0 text-center">
-                            <div className="text-sm font-extrabold truncate capitalize">{stylePreview.name}</div>
+                            <div className="text-sm font-extrabold truncate capitalize">{stylePreview.label ?? stylePreview.name}</div>
                             <div className="text-[11px] text-[var(--muted)]">
-                              {visibleStyleOptions.findIndex((st) => st.name === stylePreview.name) + 1} of {visibleStyleOptions.length}
+                              {previewOptions.findIndex((st) => (st.label ?? st.name) === (stylePreview.label ?? stylePreview.name)) + 1} of {previewOptions.length}
                             </div>
                           </div>
                           <PrimaryButton
@@ -11205,6 +11319,7 @@ function EstimatesPageInner() {
                   ) : selectedFenceType === "aluminum" ? (
                   <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                     <div className="text-[11px] text-[var(--muted)] mb-2">Aluminum details</div>
+                      <div className="mb-3"><AluminumDistributorPicker value={isAfdOnly(selectedStyle?.name ?? "") ? "afd" : materialsDetails.aluminumDistributor} style={selectedStyle?.name ?? ""} height={aluminumAllowedPanelHeights.includes(Number(materialsDetails.aluminumPanelHeight)) ? Number(materialsDetails.aluminumPanelHeight) : aluminumAllowedPanelHeights[0]} prices={materialUnitPrices} costs={aluminumCosts} onPick={(aluminumDistributor) => setMaterialsDetails((p) => ({ ...p, aluminumDistributor }))} /></div>
 
                       <div className="grid grid-cols-2 gap-3">
                         <div>
@@ -11232,6 +11347,14 @@ function EstimatesPageInner() {
                           </div>
                         </div>
                       </div>
+
+                      {isAfdOnly(selectedStyle?.name ?? "") ? activeCardSegments.filter((s) => isWalkGateSegment(s) || isDoubleGateSegment(s)).map((s, i) => (
+                        <label key={s.id} className="mt-3 grid grid-cols-[130px_minmax(0,1fr)] items-center gap-2 text-[12px] font-extrabold">{isDoubleGateSegment(s) ? "Double gate" : "Walk gate"} {i + 1}
+                          <Select value={String(materialsDetails.aluminumGateWidths?.[s.id] === 60 ? 60 : 48)} onChange={(e) => setMaterialsDetails((p) => ({ ...p, aluminumGateWidths: { ...p.aluminumGateWidths, [s.id]: Number(e.target.value) } }))}>
+                            {[48, 60].map((w) => <option key={w} value={w}>{isDoubleGateSegment(s) ? `Two ${w}" leaves` : `${w}" wide`}</option>)}
+                          </Select>
+                        </label>
+                      )) : null}
 
                       <div className="mt-3 grid gap-2">
                         <div className="text-[11px] text-[var(--muted)]">Post selectors</div>

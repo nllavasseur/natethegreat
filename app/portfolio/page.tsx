@@ -19,6 +19,7 @@ import { DAY_RATE, isRate, MARKUP, REMOVAL } from "@/lib/rates";
 import { pageScroller } from "@/lib/quotesPlace";
 import { OldMark } from "@/components/OldPrice";
 import { categorize, checkedText, usePriceChecks, type SheetCat } from "@/lib/priceChecks";
+import { AFD_PARTS, ALUMINUM_MATCHES, DISTRIBUTORS, isAfdKey, matchOf, SHIPPING } from "@/lib/aluminumDistributors";
 import { searchMaterials } from "@/lib/search";
 import { reloadSafely } from "@/lib/supabaseClient";
 import { VINYL_PRICES_DATE, vinylPriceList } from "@/lib/weatherables";
@@ -33,6 +34,7 @@ const TOP_RATES = [
   { key: DAY_RATE, label: "Day rate", unit: "$", note: "Labor, per day" },
   { key: "Delivery", label: "Delivery", unit: "$", note: "Before the % is added" },
   { key: "Disposal", label: "Disposal", unit: "$", note: "Before the % is added" },
+  { key: SHIPPING, label: "Aluminum shipping", unit: "$", note: `Only for ${DISTRIBUTORS.afd}. Before the % is added` },
   { key: REMOVAL, label: "Fence removal", unit: "$", note: "Per foot" },
   { key: "Equipment Fees", label: "Equipment", unit: "$", note: "Before the % is added" }
 ];
@@ -49,11 +51,16 @@ type SheetRow = {
 
 const CATS: Array<{ key: SheetCat | "all"; label: string }> = [
   { key: "wood", label: "Wood" },
-  { key: "aluminum", label: "Aluminum" },
+  // Vinyl is from Weatherables too.
+  { key: "aluminum", label: "Weatherables aluminum" },
+  { key: "afd", label: DISTRIBUTORS.afd },
   { key: "vinyl", label: "Vinyl" },
   { key: "misc", label: "Misc" },
   { key: "all", label: "All" }
 ];
+
+// One of theirs that couldn't be found is blank, not free.
+const priceText = (key: string, price: number | string) => (isAfdKey(key) && !(Number(price) > 0) ? "" : String(price));
 
 function parseCsvLine(line: string): string[] {
   const out: string[] = [];
@@ -144,6 +151,13 @@ export default function PriceSheetPage() {
         base[name] = { name, price: Number(price) || 0, cat: categorize(name) };
       }
 
+      for (const { key, name, price } of AFD_PARTS) {
+        delete base[name];
+        // The key goes first: the row is saved under whichever comes first.
+        base[key] = { name, price: price ?? 0, cat: "afd" };
+        base[name] = base[key];
+      }
+
       for (const { name, price } of vinylPriceList()) base[name] = { name, price, cat: "vinyl" };
 
       // Aluminum catalog: keyed rows (ALU_PANEL_...) with display descriptions.
@@ -212,7 +226,7 @@ export default function PriceSheetPage() {
         initialRows.push({
           key,
           name: entry.name,
-          price: String(Number.isFinite(Number(override)) ? override : entry.price),
+          price: priceText(key, Number.isFinite(Number(override)) ? override : entry.price),
           builtin: true,
           cat: entry.cat
         });
@@ -270,7 +284,7 @@ export default function PriceSheetPage() {
       const kept = prev.filter((r) => r.builtin || edited.has(r.key) || r.key in saved);
       const names = new Set(kept.flatMap((r) => [r.key, r.name]));
       return [
-        ...kept.map((r) => (edited.has(r.key) ? r : { ...r, price: String(saved[r.key] ?? baseline[r.key]?.price ?? r.price) })),
+        ...kept.map((r) => (edited.has(r.key) ? r : { ...r, price: priceText(r.key, saved[r.key] ?? baseline[r.key]?.price ?? r.price) })),
         ...Object.entries(saved).filter(([k]) => !names.has(k) && !baseline[k]).map(([k, v]): SheetRow => ({ key: k, name: k, price: String(v), builtin: false, cat: categorize(k) }))
       ].sort((a, b) => a.name.localeCompare(b.name));
     });
@@ -280,6 +294,13 @@ export default function PriceSheetPage() {
   const at = CATS.findIndex((c) => c.key === cat);
   // Which way the list is sliding, so the tab changes as the finger lifts.
   const [heading, setHeading] = useState<-1 | 0 | 1>(0);
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+  // They don't all fit on a phone.
+  useEffect(() => {
+    const row = tabsRef.current;
+    const tab = row?.querySelector<HTMLElement>("[aria-pressed='true']");
+    if (row && tab) row.scrollTo({ left: tab.offsetLeft - row.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2, behavior: "smooth" });
+  }, [at, heading]);
   const pickTab = (key: SheetCat | "all") => {
     setHeading(0);
     setCat(key);
@@ -288,7 +309,7 @@ export default function PriceSheetPage() {
   // This tab's list and the ones a swipe away.
   const lists = useMemo(() => {
     const out = new Map<string, SheetRow[]>();
-    for (const c of CATS.slice(Math.max(0, at - 1), at + 2)) out.set(c.key, searchMaterials(rows.filter((r) => !isRate(r.key) && (c.key === "all" || r.cat === c.key)), query, (r) => r.name));
+    for (const c of CATS.slice(Math.max(0, at - 1), at + 2)) out.set(c.key, searchMaterials(rows.filter((r) => !isRate(r.key) && (c.key === "all" || r.cat === c.key)), query, (r) => (isAfdKey(r.key) ? `${r.name} ${DISTRIBUTORS.afd} ${ALUMINUM_MATCHES.filter((m) => m.theirs.key === r.key).map((m) => m.ours.style).join(" ")}` : r.name)));
     return out;
   }, [rows, query, at]);
 
@@ -393,6 +414,25 @@ export default function PriceSheetPage() {
     }
   }
 
+  // What the same part costs at the other distributor. One of theirs can match a few of ours.
+  const priceAt = useMemo(() => new Map(rows.filter((r) => r.cat === "aluminum" || r.cat === "afd").map((r) => [r.key, r.price])), [rows]);
+  const dollars = (price: string | undefined) => (Number(price) > 0 ? `$${Number(price).toFixed(2)}` : "no price yet");
+  const otherPrice = (r: SheetRow) => {
+    const isTheirs = isAfdKey(r.key);
+    const match = matchOf(r.key);
+    if (!isTheirs && !match) return null;
+    const by = new Map<string, Set<string>>();
+    if (isTheirs) for (const m of ALUMINUM_MATCHES.filter((x) => x.theirs.key === r.key)) by.set(dollars(priceAt.get(m.ours.name)), (by.get(dollars(priceAt.get(m.ours.name))) ?? new Set()).add(m.ours.style));
+    const other = isTheirs ? [...by].map(([price, styles]) => `${price} (${[...styles].join(", ")})`).join(", ") : `${dollars(priceAt.get(match!.theirs.key))} (${match!.theirStyle})`;
+    return (
+      <div className="break-words text-[11px]">
+        <span className="font-extrabold">{DISTRIBUTORS[isTheirs ? "afd" : "weatherables"]}</span>
+        {isTheirs && !isValidPrice(r.price) ? <span className="font-extrabold text-[rgb(255,214,10)]"> · Needs a price</span> : null}
+        {other ? <span className="block text-[rgba(255,255,255,.8)]">{DISTRIBUTORS[isTheirs ? "weatherables" : "afd"]}: {other}</span> : null}
+      </div>
+    );
+  };
+
   const saveButton = (row: SheetRow) =>
     edited.has(row.key) ? (
       <PrimaryButton className="min-h-10 shrink-0 !px-3" aria-label={`Save ${row.name}`} disabled={saving || Boolean(savingKey) || !isValidPrice(row.price)} onClick={() => void saveRow(row)}>
@@ -435,7 +475,7 @@ export default function PriceSheetPage() {
     setSaveError("");
     try {
       setSavedAt(await savePriceSheet({}));
-      setRows((prev) => prev.filter((r) => r.builtin).map((r) => ({ ...r, price: String(baseline[r.key]?.price ?? r.price) })));
+      setRows((prev) => prev.filter((r) => r.builtin).map((r) => ({ ...r, price: priceText(r.key, baseline[r.key]?.price ?? r.price) })));
       setDirty(false);
       setEdited(new Set());
     } catch (e) {
@@ -495,7 +535,7 @@ export default function PriceSheetPage() {
           className="block box-border w-full max-w-full min-w-0 rounded-full px-3 py-2 text-[16px] bg-[rgba(255,255,255,.10)] border border-[rgba(255,255,255,.16)] outline-none"
           style={{ minWidth: 0, WebkitAppearance: "none", appearance: "none" }}
         />
-        <div className="mt-2 flex gap-1.5 overflow-x-auto">
+        <div ref={tabsRef} className="mt-2 flex gap-1.5 overflow-x-auto">
           {CATS.map((c) => (
             <button
               key={c.key}
@@ -561,8 +601,9 @@ export default function PriceSheetPage() {
                         }
                       >
                         <div className="min-w-0 flex-1">
-                          <div className={"text-[12px] font-black " + (isOld(r) ? "break-words" : "truncate")}>{r.name}{isOld(r) ? <OldMark /> : null}</div>
+                          <div className={"text-[12px] font-black " + (isOld(r) || r.cat === "aluminum" || r.cat === "afd" ? "break-words" : "truncate")}>{r.name}{isOld(r) ? <OldMark /> : null}</div>
                           {isOld(r) ? <div className="text-[10px] font-bold text-[rgb(255,214,10)]">{keepError === r.key ? "Didn't save. Try again." : checkedText(checks.checkedAt(r.name))}</div> : null}
+                          {otherPrice(r)}
                           {overridden ? (
                             <div className="text-[10px] text-[var(--muted)]">was ${base.price.toFixed(2)}</div>
                           ) : null}

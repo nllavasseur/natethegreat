@@ -1,14 +1,11 @@
 import { QuoteItem, QuoteTotals } from "./types";
 
+// Not taxed like materials are.
+const FEE_NAMES = new Set(["disposal", "delivery", "shipping", "equipment fees", "equipment fee"]);
+export const isFeeName = (name: unknown) => FEE_NAMES.has(String(name || "").trim().toLowerCase());
+
 // markup: percent, like 25.
 export function computeMaterialsAndExpensesTotal(materialItems: QuoteItem[], markup: number): number {
-  const feeNames = new Set(["disposal", "delivery", "equipment fees", "equipment fee"]);
-  const isFeeName = (name: unknown) => {
-    const n = String(name || "")
-      .trim()
-      .toLowerCase();
-    return feeNames.has(n);
-  };
   const sum = (arr: QuoteItem[]) =>
     arr.reduce((a, b) => {
       const v = Number((b as any)?.lineTotal);
@@ -365,8 +362,6 @@ export function computeGateAwareMaterialsBreakdown(params: {
   }
   flushRun();
 
-  const feeNames = new Set(["disposal", "delivery", "equipment fees", "equipment fee"]);
-  const isFeeName = (name: unknown) => feeNames.has(String(name || "").trim().toLowerCase());
 
   const safeMaterialItems = (Array.isArray(params.materialItems) ? params.materialItems : []).filter(
     (i) => i && i.section === "materials"

@@ -14,6 +14,9 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 ## Vinyl and aluminum prices
 - Weatherables retail. For a new price file: `node scripts/build-weatherables-catalog.mjs <file.csv> <YYYY-MM-DD>`
   rebuilds `lib/weatherablesVinyl.json`; aluminum lives in `public/aluminum_pricing_form.csv` and `lib/priceSheet.ts`.
+- Aluminum also comes from Aluminum Fences Direct, picked per fence (`lib/aluminumDistributors.ts`: their styles, matches to ours, and prices
+  under `AFD_` keys; posts and gates are shared by a group of styles). A matching style keeps our name and picture on the job, so customers
+  don't see the distributor. A missing price stays blank, never the other one's. Pictures came from a file Nate supplied.
 - Vinyl style pictures belong in `public/style-thumbs/vinyl/brochure/styles/<name>.jpg`. Most are still missing:
   weatherables.com was refusing automated requests (HTTP 429) on 2026-12-25.
 

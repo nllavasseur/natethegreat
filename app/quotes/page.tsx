@@ -10,7 +10,7 @@ import { useFollowUps } from "@/lib/followUps";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle, Input } from "@/components/ui";
 import { money } from "@/lib/money";
 import { ratesOf } from "@/lib/rates";
-import { computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
+import { computeMaterialsAndExpensesTotal, computeTotals, isFeeName } from "@/lib/totals";
 import { DEFAULT_WORKSPACE_ID, fetchDraftIndex, fetchDrafts, fetchDraftsByIds, fetchQuotesEntries, fetchQuotesEntryIds, isAppRecord, patchEntriesStatus, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
 import {
   deleteCanonicalJob,
@@ -1564,10 +1564,9 @@ export default function QuotesPage() {
 
       const totals = computeTotals(items, 0, 0, 0);
 
-      const feeNames = new Set(["Disposal", "Delivery", "Equipment Fees"]);
       const materialsSubtotal = sumLineTotals(items.filter((i) => i.section === "materials"));
       const materialsFees = items
-        .filter((i) => i.section === "materials" && feeNames.has(i.name))
+        .filter((i) => i.section === "materials" && isFeeName(i.name))
         .reduce((sum, i) => {
           const v = Number((i as any)?.lineTotal);
           return sum + (Number.isFinite(v) ? v : 0);

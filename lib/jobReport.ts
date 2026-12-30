@@ -4,7 +4,7 @@ import { ratesOf } from "@/lib/rates";
 const TAX = 1.08;
 export const COSTS = { materials: "Materials", delivery: "Delivery", disposal: "Disposal", equipment: "Equipment", other: "Other" } as const;
 export type CostKind = keyof typeof COSTS;
-const FEE_KIND: Record<string, CostKind> = { delivery: "delivery", disposal: "disposal", "equipment fees": "equipment", "equipment fee": "equipment" };
+const FEE_KIND: Record<string, CostKind> = { delivery: "delivery", shipping: "delivery", disposal: "disposal", "equipment fees": "equipment", "equipment fee": "equipment" };
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const list = (v: any): any[] => (Array.isArray(v) ? v.filter(Boolean) : []);
 

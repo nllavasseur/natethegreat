@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import React from "react";
+import { isFeeName } from "@/lib/totals";
 import ContractPhotos from "@/components/ContractPhotos";
 import DigTickets from "@/components/DigTickets";
 import { NoteForm, NoteMessage, OFFICE_TARGET } from "@/components/CrewNotes";
@@ -47,6 +48,9 @@ function PhotoTile({ src, caption, onOpen }: { src: string; caption: string; onO
     </button>
   );
 }
+
+// The database leaves out delivery and the other fees, but not one added since.
+const isPart = (m: { name: string }) => !isFeeName(m.name);
 
 export default function CrewJobPage() {
   const id = String(useParams().id || "");
@@ -291,9 +295,9 @@ export default function CrewJobPage() {
       {job.extraWork.length ? <Section title="Extra work"><div className="text-sm">{job.extraWork.join(", ")}</div></Section> : null}
 
       <Section title="Materials">
-        {job.materials.length ? (
+        {job.materials.some(isPart) ? (
           <div className="divide-y divide-[rgba(255,255,255,.12)] text-sm">
-            {job.materials.map((m, i) => (
+            {job.materials.filter(isPart).map((m, i) => (
               <div key={i} className="flex justify-between gap-3 py-2">
                 <span className="min-w-0 break-words">{m.name}</span>
                 <span className="shrink-0 font-extrabold">{m.qty} {m.unit}</span>

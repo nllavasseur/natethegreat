@@ -19,7 +19,7 @@ import type { QuoteItem } from "@/lib/types";
 import { openInMaps } from "@/lib/maps";
 import { money } from "@/lib/money";
 import { ratesOf } from "@/lib/rates";
-import { computeMaterialsAndExpensesTotal, computeTotals } from "@/lib/totals";
+import { computeMaterialsAndExpensesTotal, computeTotals, isFeeName } from "@/lib/totals";
 
 type DraftEntry = {
   id: string;
@@ -366,10 +366,9 @@ export default function QuoteDetailPage() {
     .reduce((sum, s) => sum + (Number((s as any).length) || 0), 0);
   const removalTotalComputed = Math.round(removalLf * ratesOf(draft).removal * 100) / 100;
 
-  const feeNames = new Set(["Disposal", "Delivery", "Equipment Fees"]);
   const materialsSubtotal = items.filter((i) => i.section === "materials").reduce((sum, i) => sum + (Number(i.lineTotal) || 0), 0);
   const materialsFees = items
-    .filter((i) => i.section === "materials" && feeNames.has(i.name))
+    .filter((i) => i.section === "materials" && isFeeName(i.name))
     .reduce((sum, i) => sum + (Number(i.lineTotal) || 0), 0);
   const materialsUsed = (Number(materialsSubtotal) || 0) - materialsFees;
   const additionalServicesSubtotal = items.filter((i) => i.section === "additional").reduce((sum, i) => sum + (Number(i.lineTotal) || 0), 0);

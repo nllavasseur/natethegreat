@@ -5,13 +5,14 @@ import { supabase } from "@/lib/supabaseClient";
 const OLD_DAYS = 30;
 const CHANGED = "vf-price-checks-changed";
 
-export type SheetCat = "aluminum" | "vinyl" | "wood" | "misc";
+// aluminum: Weatherables'. afd: Aluminum Fences Direct's.
+export type SheetCat = "aluminum" | "afd" | "vinyl" | "wood" | "misc";
 // Which tab of the Price Sheet something is on.
 export function categorize(name: string): SheetCat {
   const n = String(name || "").toLowerCase();
   if (/mansfield|atlantic|pacific|toledo|terrier|aluminum/.test(n)) return "aluminum";
   if (/vinyl/.test(n)) return "vinyl";
-  if (/delivery|disposal|equipment|fee|labor|permit|deposit/.test(n)) return "misc";
+  if (/delivery|disposal|shipping|equipment|fee|labor|permit|deposit/.test(n)) return "misc";
   return "wood";
 }
 
