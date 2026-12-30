@@ -8,7 +8,7 @@ create table if not exists public.vf_time_entries (
   workspace_id uuid not null,
   user_id uuid not null,
   name text not null,
-  kind text not null check (kind in ('job', 'shop', 'drive', 'landfill', 'estimate', 'delivery', 'office', 'app')),
+  kind text not null check (kind in ('job', 'shop', 'drive', 'break', 'lunch', 'landfill', 'estimate', 'delivery', 'office', 'app')),
   job_id text null,
   job_name text null,
   in_at timestamptz not null,
@@ -76,7 +76,7 @@ create table if not exists public.vf_time_settings (
 alter table public.vf_time_entries add column if not exists task text null check (length(task) between 1 and 40);
 -- The last five are only for the office.
 alter table public.vf_time_entries drop constraint if exists vf_time_entries_kind_check;
-alter table public.vf_time_entries add constraint vf_time_entries_kind_check check (kind in ('job', 'shop', 'drive', 'landfill', 'estimate', 'delivery', 'office', 'app'));
+alter table public.vf_time_entries add constraint vf_time_entries_kind_check check (kind in ('job', 'shop', 'drive', 'break', 'lunch', 'landfill', 'estimate', 'delivery', 'office', 'app'));
 -- between: driving to the first stop of the day and home from the last isn't paid.
 alter table public.vf_time_settings add column if not exists drive_paid text not null default 'between' check (drive_paid in ('all', 'between'));
 
@@ -190,8 +190,8 @@ begin
   select * into cur from public.vf_time_entries e where e.user_id = me.user_id and e.out_at is null;
 
   if p_action = 'in' then
-    if p_kind not in ('job', 'shop', 'drive', 'landfill', 'estimate', 'delivery', 'office', 'app') or (p_kind = 'job') <> (p_job is not null)
-      or (p_kind not in ('job', 'shop', 'drive') and me.role <> 'office') then
+    if p_kind not in ('job', 'shop', 'drive', 'break', 'lunch', 'landfill', 'estimate', 'delivery', 'office', 'app') or (p_kind = 'job') <> (p_job is not null)
+      or (p_kind not in ('job', 'shop', 'drive', 'break', 'lunch') and me.role <> 'office') then
       raise exception 'bad_punch';
     end if;
     if p_kind = 'job' then
@@ -259,7 +259,7 @@ begin
   if who.user_id is null and old_row.id is null then
     raise exception 'no_such_person';
   end if;
-  if who.role = 'crew' and p_kind not in ('job', 'shop', 'drive') then
+  if who.role = 'crew' and p_kind not in ('job', 'shop', 'drive', 'break', 'lunch') then
     raise exception 'bad_punch';
   end if;
   if p_in is null or p_in > now() or p_out > now() or p_out <= p_in or p_out - p_in > interval '24 hours' or (p_out is null and p_id is null) then

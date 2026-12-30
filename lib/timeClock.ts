@@ -1,6 +1,6 @@
 import { isNotSetUp } from "@/lib/staff";
 import { supabase } from "@/lib/supabaseClient";
-import { DEFAULT_SETTINGS, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
+import { DEFAULT_SETTINGS, isPause, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
 
 export type Place = { kind: TimeKind; jobId: string | null; name: string; task?: string | null };
 type Spot = { lat: number; lng: number; accuracy: number };
@@ -10,6 +10,7 @@ export type Clock = { place: Place; since: string } | null;
 
 const QUEUE_KEY = "vf_punches_v1";
 const STATE_KEY = "vf_clock_v1";
+const BEFORE_KEY = "vf_clock_before_v1";
 const SPOT_MS = 6000;
 export const CLOCK_CHANGED = "vf-clock-changed";
 const changed = () => window.dispatchEvent(new Event(CLOCK_CHANGED));
@@ -61,8 +62,23 @@ function findSpot(): Promise<Spot | null> {
   });
 }
 
+// What they were on when they went to lunch or on break, to go straight back to it.
+export function beforePause(userId: string): Place | null {
+  const saved = read<{ userId: string; place: Place } | null>(BEFORE_KEY, null);
+  return saved?.userId === userId ? saved.place : null;
+}
+
 // Saved on the phone first, so closing the app right after still counts.
 export async function punch(userId: string, action: "in" | "out", place: Place | null) {
+  const was = currentClock(userId)?.place;
+  // From a break to lunch still goes back to the job.
+  if (place && isPause(place.kind) && was && !isPause(was.kind)) {
+    try {
+      window.localStorage.setItem(BEFORE_KEY, JSON.stringify({ userId, place: was }));
+    } catch {
+      // Only means picking the job again.
+    }
+  }
   const p: Punch = { id: crypto.randomUUID(), userId, action, place, at: new Date().toISOString(), spot: null };
   saveQueue([...queue(), p]);
   changed();

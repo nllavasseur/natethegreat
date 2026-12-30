@@ -7,7 +7,7 @@ import { useCrew } from "@/components/crew/CrewShell";
 import TimeClock from "@/components/crew/TimeClock";
 import { GlassCard, SecondaryButton } from "@/components/ui";
 import { CLOCK_CHANGED, fetchTime, fetchTimeSettings } from "@/lib/timeClock";
-import { clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, msOf, placeName, shiftDay, unpaidDrives, weekOf, type TimeEntry } from "@/lib/timeMath";
+import { clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, msOf, placeName, shiftDay, unpaidTime, weekOf, type TimeEntry } from "@/lib/timeMath";
 
 const WEEKS_BACK = 8;
 
@@ -46,7 +46,7 @@ export default function CrewHoursPage() {
   const days = [...Array(7).keys()].map((i) => shiftDay(first, i));
   const list = Array.isArray(entries) ? entries : [];
   const week = list.filter((e) => days.includes(dayOf(e.in_at)));
-  const unpaid = unpaidDrives(list, settings.drive_paid);
+  const unpaid = unpaidTime(list, settings.drive_paid);
   const total = (es: TimeEntry[]) => duration(es.reduce((sum, e) => sum + (unpaid.has(e.id) ? 0 : msOf(e, now)), 0));
   return (
     <div className="space-y-3">
@@ -79,7 +79,8 @@ export default function CrewHoursPage() {
           </GlassCard>
         ) : null;
       })}
-      {settings.drive_paid === "between" && week.some((e) => unpaid.has(e.id)) ? <div className="text-[12px]">Driving to your first stop and home from your last isn&apos;t counted.</div> : null}
+      {settings.drive_paid === "between" && week.some((e) => e.kind === "drive" && unpaid.has(e.id)) ? <div className="text-[12px]">Driving to your first stop and home from your last isn&apos;t counted.</div> : null}
+      {week.some((e) => e.kind === "lunch") ? <div className="text-[12px]">Lunch isn&apos;t counted. Breaks are.</div> : null}
       {Array.isArray(entries) && !week.length ? <div className="text-sm">No hours this week.</div> : null}
       {me.role === "crew" && Array.isArray(entries) ? <SecondaryButton className="min-h-11 w-full" onClick={() => setWriting(true)}>Something&apos;s wrong with my hours</SecondaryButton> : null}
       {writing ? (

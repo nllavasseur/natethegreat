@@ -51,7 +51,7 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - Days and weeks are Ohio's, through `lib/timeMath.ts`. Location is only saved at clock in and out, and is only a flag.
 - ADP: RUN has no API for private apps, so the Crew page (`/team`, Hours) makes its Time Sheet Import file (`lib/adpExport.ts`, layout from ADP's
   guide GTSG V0418A). Weekly pay, overtime past 40 in a workweek, crew logins only. Nate and Cam's time is for job costs.
-- Nate's rules: they clock out for lunch; driving to the first stop and home from the last isn't paid (`unpaidDrives`).
+- Nate's rules: they clock out for lunch; driving to the first stop and home from the last isn't paid (`unpaidTime`). Lunch can also be clocked, unpaid; breaks are paid.
 - QuickBooks comes next, with its own plan.
 
 ## Pending: turn on the photo dimension reader

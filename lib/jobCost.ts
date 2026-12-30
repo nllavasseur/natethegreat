@@ -1,4 +1,4 @@
-import { dayOf, msOf, unpaidDrives, weekOf, type TimeEntry, type TimeSettings } from "@/lib/timeMath";
+import { dayOf, msOf, unpaidTime, weekOf, type TimeEntry, type TimeSettings } from "@/lib/timeMath";
 
 const OVERTIME_PAY = 1.5;
 export type JobHours = { user_id: string; name: string; hours: number; overtime: number; cost: number | null; isSalaried: boolean; on_now: boolean; tasks: Record<string, number> };
@@ -6,13 +6,13 @@ export type JobHours = { user_id: string; name: string; hours: number; overtime:
 // What a job's hours cost in wages. entries: everything those people did in the same
 // weeks, since a job done after someone's 40 hours is the one that costs overtime.
 export function jobHours({ jobId, entries, wages, hourly, salaries = new Map(), settings, now }: { jobId: string; entries: TimeEntry[]; wages: Map<string, number>; hourly: Set<string>; salaries?: Map<string, number>; settings: TimeSettings; now: number }): JobHours[] {
-  const unpaid = unpaidDrives(entries, settings.drive_paid);
+  const unpaid = unpaidTime(entries, settings.drive_paid);
   const soFar = new Map<string, number>();
   const rows = new Map<string, JobHours>();
   const weekKey = (e: TimeEntry) => `${e.user_id} ${weekOf(dayOf(e.in_at), settings.week_start)}`;
   // A week's salary is split over every hour they clocked in it, whatever it was for.
   const clocked = new Map<string, number>();
-  for (const e of entries) clocked.set(weekKey(e), (clocked.get(weekKey(e)) ?? 0) + msOf(e, now) / 3_600_000);
+  for (const e of entries) if (e.kind !== "lunch") clocked.set(weekKey(e), (clocked.get(weekKey(e)) ?? 0) + msOf(e, now) / 3_600_000);
   for (const e of [...entries].sort((a, b) => Date.parse(a.in_at) - Date.parse(b.in_at))) {
     if (unpaid.has(e.id)) continue;
     const week = weekKey(e);

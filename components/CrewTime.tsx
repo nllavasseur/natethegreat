@@ -14,7 +14,7 @@ import { money } from "@/lib/money";
 import { approveTime, deleteTime, fetchAdp, fetchEdits, fetchJobOptions, fetchOpenEntries, fetchPay, jobSpot, milesBetween, recordExport, saveAdp, savePay, saveInPayroll, saveSalary, saveTime, saveWorkTasks, saveTimeSettings, timeError, type JobOption, type Pay, type TimeEdit, type TimeExport } from "@/lib/officeTime";
 import { fetchStaff, readSavedMe, type StaffRow } from "@/lib/staff";
 import { CLOCK_CHANGED, fetchTime, fetchTimeSettings, saveClock, TIME_COLUMNS, waitingPunches } from "@/lib/timeClock";
-import { byDay, clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, momentOf, msOf, placeName, shiftDay, timeOf, unpaidDrives, weekOf, workFor, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
+import { byDay, clockTime, dayName, dayOf, DEFAULT_SETTINGS, duration, momentOf, msOf, placeName, shiftDay, timeOf, unpaidTime, weekOf, workFor, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
 import { isOffOn, type TimeOff } from "@/lib/timeOff";
 
 const OWNERS = ["nathan@vasseurfencing.com", "cameron@vasseurfencing.com"];
@@ -429,7 +429,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
   const paid = crew.filter((s) => !isTester(s.user_id));
   const crewTime = all.filter((e) => crew.some((s) => s.user_id === e.user_id));
   const paidTime = crewTime.filter((e) => !isTester(e.user_id));
-  const unpaid = unpaidDrives(crewTime, settings.drive_paid);
+  const unpaid = new Set([...unpaidTime(crewTime, settings.drive_paid), ...all.filter((e) => e.kind === "lunch").map((e) => e.id)]);
   const adpSettings = adp && adp !== "off" ? adp.adp : DEFAULT_ADP;
   const made = adp && adp !== "off" ? adp.made : null;
   const weekEntries = entriesIn(paidTime, days[0], days[6]);
@@ -457,7 +457,7 @@ export default function CrewTime({ installs, today, timeOff, setupOpen, onSetup,
   const flags = (e: TimeEntry) =>
     [
       !e.out_at && now - Date.parse(e.in_at) > LONG_MS ? "May have forgotten to clock out" : "",
-      unpaid.has(e.id) ? "Not paid: to the first stop or home" : "",
+      e.kind === "lunch" ? "Not paid" : unpaid.has(e.id) ? "Not paid: to the first stop or home" : "",
       far[e.id],
       e.in_late || e.out_late ? "Sent late, no signal" : "",
       e.kind === "job" && e.in_lat == null && !edits.some((x) => x.entry_id === e.id) ? "No location" : ""

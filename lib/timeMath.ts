@@ -1,5 +1,7 @@
 // What time can go toward besides a job.
-export const WORK = { shop: "Shop", drive: "Drive" } as const;
+export const WORK = { shop: "Shop", drive: "Drive", break: "Break", lunch: "Lunch" } as const;
+// Time away from a job, to come back from.
+export const isPause = (kind: TimeKind) => kind === "break" || kind === "lunch";
 // Only for the office, whose time isn't in payroll.
 export const OFFICE_WORK = { landfill: "Landfill", estimate: "Estimate", delivery: "Delivery", office: "Office work", app: "App work" } as const;
 export const workFor = (isOffice: boolean) => Object.entries({ ...WORK, ...(isOffice ? OFFICE_WORK : {}) }) as Array<[Exclude<TimeKind, "job">, string]>;
@@ -71,10 +73,10 @@ export function momentOf(day: string, time: string) {
   return at;
 }
 
-// Drives to the first stop of a day and home from the last one. A day that was only
-// driving isn't a commute, so all of it counts.
-export function unpaidDrives(entries: TimeEntry[], rule: TimeSettings["drive_paid"]) {
-  const unpaid = new Set<string>();
+// Lunch, and drives to the first stop of a day and home from the last one. A day that was
+// only driving isn't a commute, so all of it counts. Breaks are paid.
+export function unpaidTime(entries: TimeEntry[], rule: TimeSettings["drive_paid"]) {
+  const unpaid = new Set(entries.filter((e) => e.kind === "lunch").map((e) => e.id));
   if (rule === "all") return unpaid;
   const days = new Map<string, TimeEntry[]>();
   for (const e of entries) {
@@ -83,7 +85,7 @@ export function unpaidDrives(entries: TimeEntry[], rule: TimeSettings["drive_pai
   }
   for (const list of days.values()) {
     list.sort((a, b) => Date.parse(a.in_at) - Date.parse(b.in_at));
-    const isStop = (e: TimeEntry) => e.kind !== "drive";
+    const isStop = (e: TimeEntry) => e.kind !== "drive" && e.kind !== "lunch";
     const first = list.findIndex(isStop);
     if (first < 0) continue;
     const last = list.length - 1 - [...list].reverse().findIndex(isStop);

@@ -1,4 +1,4 @@
-import { byDay, dayOf, shiftDay, unpaidDrives, type TimeEntry, type TimeSettings } from "@/lib/timeMath";
+import { byDay, dayOf, shiftDay, unpaidTime, type TimeEntry, type TimeSettings } from "@/lib/timeMath";
 
 // The file ADP RUN's Time Sheet Import takes: a version row, a title row, then a row
 // for each person and earnings code. Layout from ADP's guide, GTSG V0418A.
@@ -17,7 +17,7 @@ export const entriesIn = (entries: TimeEntry[], first: string, last: string) =>
 
 export function payLines(entries: TimeEntry[], people: PayPerson[], first: string, settings: TimeSettings): PayLine[] {
   const days = [...Array(7).keys()].map((i) => shiftDay(first, i));
-  const unpaid = unpaidDrives(entries, settings.drive_paid);
+  const unpaid = unpaidTime(entries, settings.drive_paid);
   return people.flatMap((p) => {
     const worked = byDay(entries.filter((e) => e.user_id === p.id && !unpaid.has(e.id)), Date.now());
     const hundredths = Math.round(days.reduce((n, d) => n + (worked.get(d) ?? 0), 0) / 36_000);

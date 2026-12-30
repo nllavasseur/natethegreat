@@ -6,8 +6,8 @@ import AddGas from "@/components/AddGas";
 import { installDates, type Install } from "@/components/crew/CrewShell";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
 import { toKey } from "@/lib/schedule";
-import { CLOCK_CHANGED, currentClock, fetchTime, fetchTimeSettings, knowsClock, punch, savedTasks, saveClock, sendPunches, waitingPunches, type Clock, type Place } from "@/lib/timeClock";
-import { clockTime, dayName, dayOf, duration, placeName, shiftDay, workFor } from "@/lib/timeMath";
+import { beforePause, CLOCK_CHANGED, currentClock, fetchTime, fetchTimeSettings, knowsClock, punch, savedTasks, saveClock, sendPunches, waitingPunches, type Clock, type Place } from "@/lib/timeClock";
+import { clockTime, dayName, dayOf, duration, isPause, placeName, shiftDay, workFor } from "@/lib/timeMath";
 
 const CHECK_MS = 60_000;
 
@@ -99,6 +99,10 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
   const todays = installs.filter((j) => j.days.includes(todayKey));
   const others = installs.filter((j) => !todays.includes(j));
   const name = clock ? placeName({ kind: clock.place.kind, job_name: clock.place.name, task: null }) : "";
+  const pause = clock && isPause(clock.place.kind) ? clock.place.kind : null;
+  const last = pause ? beforePause(me.id) : null;
+  // Not a job that's been finished or taken off since.
+  const back = last && (!last.jobId || installs.some((j) => j.id === last.jobId)) ? last : null;
   const startDay = clock ? dayOf(clock.since) : "";
   const row = (place: Place, sub: string) => {
     const isCurrent = clock?.place.kind === place.kind && clock.place.jobId === place.jobId;
@@ -124,7 +128,7 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
         <>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-[13px] font-extrabold text-[rgb(150,240,190)]">On the clock</div>
+              <div className={"text-[13px] font-extrabold " + (pause === "lunch" ? "text-[rgb(255,214,10)]" : "text-[rgb(150,240,190)]")}>{pause === "lunch" ? "At lunch, not paid" : pause === "break" ? "On break, still paid" : "On the clock"}</div>
               <div className="break-words text-xl font-black leading-tight">{name}</div>
               {clock.place.task ? <div className="break-words text-base font-extrabold">{clock.place.task}</div> : null}
               <div className="text-[13px]">Since {startDay === dayOf(now) ? "" : `${dayName(startDay)}, `}{clockTime(clock.since)}</div>
@@ -132,6 +136,7 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
             <div className="shrink-0 text-2xl font-black tabular-nums">{duration(Math.max(0, now - Date.parse(clock.since)))}</div>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2">
+            {back ? <PrimaryButton className="col-span-2 min-h-12" onClick={() => void tap("in", back)}>Back to {back.name}{back.task ? `: ${back.task}` : ""}</PrimaryButton> : null}
             {clock.place.jobId && tasks.length ? (
               <SecondaryButton
                 className="min-h-12"
@@ -143,7 +148,7 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
                 Change task
               </SecondaryButton>
             ) : null}
-            <SecondaryButton className="min-h-12" onClick={() => setPicking(true)}>Switch job</SecondaryButton>
+            <SecondaryButton className="min-h-12" onClick={() => setPicking(true)}>{pause ? "Something else" : "Switch job"}</SecondaryButton>
             <PrimaryButton className={"min-h-12 " + (clock.place.jobId && tasks.length ? "col-span-2 " : "") + "!border-[rgb(255,140,140)] !bg-[rgb(140,36,32)]"} onClick={() => void tap("out", null)}>Clock out</PrimaryButton>
           </div>
         </>
@@ -185,7 +190,7 @@ export default function TimeClock({ me, installs, today, isOffice = false }: { m
                 <div className="mt-3 grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain">
                   {todays.length ? <div className="text-[13px] font-extrabold text-[rgb(150,240,190)]">Today</div> : null}
                   {todays.map((j) => row({ kind: "job", jobId: j.id, name: j.name }, j.address))}
-                  <div className="grid grid-cols-2 gap-2">{workFor(isOffice).map(([kind, label]) => row({ kind, jobId: null, name: label }, ""))}</div>
+                  <div className="grid grid-cols-2 gap-2">{workFor(isOffice).map(([kind, label]) => row({ kind, jobId: null, name: label }, kind === "lunch" ? "Not paid" : kind === "break" ? "Paid" : ""))}</div>
                   {others.length ? <div className="mt-2 text-[13px] font-extrabold text-[rgba(255,255,255,.85)]">Other jobs</div> : null}
                   {others.map((j) => row({ kind: "job", jobId: j.id, name: j.name }, [installDates(j), j.address].filter(Boolean).join(" · ")))}
                 </div>

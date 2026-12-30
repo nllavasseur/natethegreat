@@ -209,7 +209,7 @@ begin
     ), shifts as (
       select e.*, (e.in_at at time zone 'America/New_York')::date as day, extract(epoch from e.out_at - e.in_at)::numeric / 3600 as hours
       from public.vf_time_entries e
-      where e.workspace_id = ws and e.out_at is not null
+      where e.workspace_id = ws and e.out_at is not null and e.kind <> 'lunch' -- isn't paid
         and not exists (select 1 from public.vf_pay_settings p where p.user_id = e.user_id and not p.in_payroll)
     ), stops as (
       select s.*, s.day - ((extract(dow from s.day)::int - r.week_start + 7) % 7) as week, min(s.in_at) filter (where s.kind <> 'drive') over d as first_stop, max(s.in_at) filter (where s.kind <> 'drive') over d as last_stop
