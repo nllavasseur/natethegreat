@@ -8,7 +8,7 @@ create table if not exists public.vf_time_entries (
   workspace_id uuid not null,
   user_id uuid not null,
   name text not null,
-  kind text not null check (kind in ('job', 'shop', 'drive', 'break', 'lunch', 'landfill', 'estimate', 'delivery', 'office', 'app')),
+  kind text not null check (kind in ('job', 'shop', 'drive', 'break', 'lunch', 'landfill', 'estimate', 'delivery', 'maintenance', 'office', 'app')),
   job_id text null,
   job_name text null,
   in_at timestamptz not null,
@@ -74,9 +74,9 @@ create table if not exists public.vf_time_settings (
 );
 -- What part of a job it was, like Holes. As it was called then, since the list changes.
 alter table public.vf_time_entries add column if not exists task text null check (length(task) between 1 and 40);
--- The last five are only for the office.
+-- The last six are only for the office.
 alter table public.vf_time_entries drop constraint if exists vf_time_entries_kind_check;
-alter table public.vf_time_entries add constraint vf_time_entries_kind_check check (kind in ('job', 'shop', 'drive', 'break', 'lunch', 'landfill', 'estimate', 'delivery', 'office', 'app'));
+alter table public.vf_time_entries add constraint vf_time_entries_kind_check check (kind in ('job', 'shop', 'drive', 'break', 'lunch', 'landfill', 'estimate', 'delivery', 'maintenance', 'office', 'app'));
 -- between: driving to the first stop of the day and home from the last isn't paid.
 alter table public.vf_time_settings add column if not exists drive_paid text not null default 'between' check (drive_paid in ('all', 'between'));
 
@@ -190,7 +190,7 @@ begin
   select * into cur from public.vf_time_entries e where e.user_id = me.user_id and e.out_at is null;
 
   if p_action = 'in' then
-    if p_kind not in ('job', 'shop', 'drive', 'break', 'lunch', 'landfill', 'estimate', 'delivery', 'office', 'app') or (p_kind = 'job') <> (p_job is not null)
+    if p_kind not in ('job', 'shop', 'drive', 'break', 'lunch', 'landfill', 'estimate', 'delivery', 'maintenance', 'office', 'app') or (p_kind = 'job') <> (p_job is not null)
       or (p_kind not in ('job', 'shop', 'drive', 'break', 'lunch') and me.role <> 'office') then
       raise exception 'bad_punch';
     end if;

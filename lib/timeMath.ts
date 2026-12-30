@@ -3,7 +3,7 @@ export const WORK = { shop: "Shop", drive: "Drive", break: "Break", lunch: "Lunc
 // Time away from a job, to come back from.
 export const isPause = (kind: TimeKind) => kind === "break" || kind === "lunch";
 // Only for the office, whose time isn't in payroll.
-export const OFFICE_WORK = { landfill: "Landfill", estimate: "Estimate", delivery: "Delivery", office: "Office work", app: "App work" } as const;
+export const OFFICE_WORK = { landfill: "Landfill", estimate: "Estimate", delivery: "Delivery", maintenance: "Maintenance", office: "Office work", app: "App work" } as const;
 export const workFor = (isOffice: boolean) => Object.entries({ ...WORK, ...(isOffice ? OFFICE_WORK : {}) }) as Array<[Exclude<TimeKind, "job">, string]>;
 export type TimeKind = "job" | keyof typeof WORK | keyof typeof OFFICE_WORK;
 export type TimeEntry = {
