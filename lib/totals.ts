@@ -1,3 +1,4 @@
+import { panelFeet } from "./aluminumDistributors";
 import { QuoteItem, QuoteTotals } from "./types";
 
 // Not taxed like materials are.
@@ -280,7 +281,7 @@ export function computeGateAwareMaterialsBreakdown(params: {
     const isFourRailPoplar = normStyle.includes("poplar");
 
     const centerFt = (() => {
-      if (first.fenceType === "aluminum") return 6;
+      if (first.fenceType === "aluminum") return panelFeet(first.styleName, first.md);
       if (first.fenceType === "vinyl") return Math.max(1, Number(first.md?.vinylPanelWidthFt) || 6);
       if (first.isSplitRail) return 10;
       if (useHorizCedar) return 5.5;

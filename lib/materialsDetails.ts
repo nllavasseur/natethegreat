@@ -1,4 +1,4 @@
-import type { AluminumDistributor } from "@/lib/aluminumDistributors";
+import type { AluminumDistributor, Extra, GateShape } from "@/lib/aluminumDistributors";
 import type { VinylPostSize, VinylTop } from "@/lib/weatherables";
 
 // How a fence is built, as picked on the estimate. No prices here: the crew app
@@ -44,8 +44,13 @@ export type MaterialsDetails = {
   horizontalCedarExtraBoards: number;
   aluminumDistributor: AluminumDistributor;
   aluminumPanelHeight: number;
-  // For their styles we don't have a match for. By segment: how wide each leaf is, in inches.
+  // The rest are only for Aluminum Fences Direct. By segment: how wide each gate is, or each
+  // side of a double one, in inches.
   aluminumGateWidths: Record<string, number>;
+  aluminumGateExtras: Record<string, Extra[]>;
+  aluminumGateShapes: Record<string, GateShape>;
+  aluminumPanelWidth: number;
+  aluminumColor: string;
   aluminumGateAuto: boolean;
   aluminumCornerPosts: number;
   aluminumGatePosts: number;
@@ -122,6 +127,10 @@ export const DEFAULT_MATERIALS_DETAILS: MaterialsDetails = {
   aluminumDistributor: "weatherables",
   aluminumPanelHeight: 48,
   aluminumGateWidths: {},
+  aluminumGateExtras: {},
+  aluminumGateShapes: {},
+  aluminumPanelWidth: 6,
+  aluminumColor: "Black",
   aluminumGateAuto: true,
   aluminumCornerPosts: 0,
   aluminumGatePosts: 0,

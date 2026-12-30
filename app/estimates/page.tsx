@@ -15,8 +15,9 @@ import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select 
 import { IconCamera, IconChevronRight, IconPhoto, IconRefresh, IconTrash } from "@/components/icons";
 import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
 import { NewPrice, OldMark, OldPrice } from "@/components/OldPrice";
-import AluminumDistributorPicker from "@/components/AluminumDistributorPicker";
-import { afdImage, afdPartNamed, afdStyle, AFD_STYLES, aluminumHeights, aluminumName, DISTRIBUTORS, estimateKeysOf, isAfdKey, isAfdOnly, matchOf, sheetKeysOf, SHIPPING, withCatalogKeys, type AfdStyle, type AluminumDistributor } from "@/lib/aluminumDistributors";
+import AfdOptions from "@/components/AfdOptions";
+import AluminumDistributorPicker, { listWords } from "@/components/AluminumDistributorPicker";
+import { afdImage, afdJobPicture, afdLines, afdPriceIn, afdStyle, AFD_STYLES, aluminumHeights, DISTRIBUTORS, estimateKeysOf, isAfdKey, isAfdStyle, isWhiteKey, matchOf, panelFeet, panelName, sheetKeysOf, SHIPPING, switchAluminum, withCatalogKeys, withTheirNames, type AfdStyle, type AluminumDistributor, type Gate } from "@/lib/aluminumDistributors";
 import { sheetName, usePriceChecks } from "@/lib/priceChecks";
 import { priceOf, readAddon, saveAddon } from "@/lib/contracts";
 import { openInMaps } from "@/lib/maps";
@@ -87,7 +88,7 @@ function emptyItem(section: SectionKey): QuoteItem {
   };
 }
 
-type StyleOption = { name: string; thumb: string; label?: string; distributor?: AluminumDistributor; afd?: AfdStyle; saveThumb?: string };
+type StyleOption = { name: string; thumb: string; distributor?: AluminumDistributor; afd?: AfdStyle; saveThumb?: string };
 
 const numbersIn = (o: unknown): Record<string, number> => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).map(([k, v]): [string, number] => [k, Number(v)]).filter(([, n]) => Number.isFinite(n)));
 
@@ -128,11 +129,10 @@ function canonicalMaterialsMergeKey(name: string) {
 
 function getUnitPriceFromMap(params: { materialUnitPrices: Record<string, number>; name: string; priceKey?: string }) {
   const { materialUnitPrices, name, priceKey } = params;
+  if (isAfdKey(priceKey)) return afdPriceIn(materialUnitPrices, priceKey);
   if (priceKey) {
     const keyed = Number(materialUnitPrices[priceKey] ?? NaN);
     if (Number.isFinite(keyed) && keyed > 0) return keyed;
-    // Its name is the other distributor's too, and so is the price under that.
-    if (isAfdKey(priceKey)) return 0;
   }
   const direct = Number(materialUnitPrices[name] ?? NaN);
   if (Number.isFinite(direct) && direct > 0) return direct;
@@ -1476,6 +1476,7 @@ function EstimatesPageInner() {
 
   const isWalkGateSegment = (s: any) => (s as any).gateType === "walk" || ((s as any).gateType == null && Boolean((s as any).gate));
   const isDoubleGateSegment = (s: any) => (s as any).gateType === "double";
+  const gatesIn = (list: any[]): Gate[] => list.filter((s) => !s.removed && (isWalkGateSegment(s) || isDoubleGateSegment(s))).map((s) => ({ id: String(s.id), kind: isDoubleGateSegment(s) ? "double" : "walk" }));
 
   const splitRailPostsSummary = useMemo(() => {
     const n = String(selectedStyle?.name || "").trim().toLowerCase();
@@ -1620,7 +1621,7 @@ function EstimatesPageInner() {
     const doubleGates = Math.max(0, Number(activeCardDoubleGates) || 0);
     const gateDerived = (walkGates + doubleGates) * 2;
 
-    const w = 6;
+    const w = panelFeet(String(selectedStyle?.name || ""), materialsDetails);
     const segmentLengths = activeCardSegments
       .map((s) => Number(s.length) || 0)
       .filter((n) => n > 0);
@@ -1640,7 +1641,7 @@ function EstimatesPageInner() {
     const line = Math.max(0, total - (corner + gate + end + blank));
 
     return { total, line, corner, end, gate, blank, gateDerived };
-  }, [activeCardDoubleGates, activeCardSegments, activeCardWalkGates, extraPosts, materialsDetails.aluminumBlankPosts, materialsDetails.aluminumCornerPosts, materialsDetails.aluminumEndPosts, materialsDetails.aluminumGateAuto, materialsDetails.aluminumGatePosts, selectedFenceType]);
+  }, [activeCardDoubleGates, activeCardSegments, activeCardWalkGates, extraPosts, materialsDetails, selectedFenceType, selectedStyle?.name]);
 
   const walkGateCount = useMemo(() => {
     return Math.max(
@@ -2164,13 +2165,14 @@ function EstimatesPageInner() {
         return { total: 0, line: 0, corner: 0, end: 0, gate: 0, blank: 0, gateDerived: 0 };
       }
 
+      const panelW = panelFeet(String(selectedStyle?.name || ""), materialsDetails);
       const segmentLengths = segments
         .filter((s) => !s.removed)
         .map((s) => Number(s.length) || 0)
         .filter((n) => n > 0);
       const panels = segmentLengths.length
-        ? segmentLengths.reduce((sum, len) => sum + Math.ceil(len / 6), 0)
-        : (totalLf > 0 ? Math.ceil(totalLf / 6) : 0);
+        ? segmentLengths.reduce((sum, len) => sum + Math.ceil(len / panelW), 0)
+        : (totalLf > 0 ? Math.ceil(totalLf / panelW) : 0);
       const postsBase = panels > 0 ? panels + 1 : 0;
 
       const walkGates = walkGateCount;
@@ -3577,12 +3579,11 @@ function EstimatesPageInner() {
       const lf = Number(totalLf) || 0;
       const style = String(selectedStyle?.name || "Aluminum");
       const hRaw = Math.max(1, Math.floor(Number(materialsDetails.aluminumPanelHeight) || 48));
-      const isAfd = materialsDetails.aluminumDistributor === "afd" || isAfdOnly(style);
       // By this fence's own style, whichever one is open.
       const allowedHeights = aluminumHeights(style);
       const h = allowedHeights.includes(hRaw) ? hRaw : Math.max(1, Math.floor(Number(allowedHeights[0]) || hRaw));
 
-      const w = 6;
+      const w = panelFeet(style, materialsDetails);
       const segmentLengths = segments
         .filter((s) => !s.removed)
         .map((s) => Number(s.length) || 0)
@@ -3602,7 +3603,7 @@ function EstimatesPageInner() {
       const concreteRow = concreteTakeoffRow({ concrete80Bags, concreteMix: materialsDetails.concreteMix });
 
       const heightLabel = h === 54 ? "4.5'" : `${Math.round(h / 12)}'`;
-      const panelName = `${style} aluminum panel 6ft (${heightLabel})`;
+      const panelTitle = `${style} aluminum panel 6ft (${heightLabel})`;
       const linePostName = `${style} line post (${heightLabel})`;
       const cornerPostName = `${style} corner post (${heightLabel})`;
       const endPostName = `${style} end post (${heightLabel})`;
@@ -3618,15 +3619,8 @@ function EstimatesPageInner() {
       const blankPostKey = aluminumPostPriceKey("BLANK", style, h);
       const blankGatePostKey = aluminumBlankGatePostPriceKey(style, h);
 
-      const afdOnlyGates = (kind: "walk" | "double", gates: Array<{ id: string }>) =>
-        ([48, 60] as const).flatMap((width) => {
-          const qty = gates.filter((g) => (materialsDetails.aluminumGateWidths?.[g.id] === 60 ? 60 : 48) === width).length;
-          return qty ? [{ name: aluminumName(style, h, `${kind}${width}`), qty, unit: "ea" }] : [];
-        });
-
       const walkGateItems: Array<{ name: string; qty: number; unit: string; priceKey?: string }> = (() => {
         if (!selectedStyle) return [] as Array<{ name: string; qty: number; unit: string }>;
-        if (isAfdOnly(style)) return afdOnlyGates("walk", segments.filter((s) => !s.removed && isWalkGateSegment(s)));
         const walkCount = Math.max(0, segments.filter((s) => !s.removed).filter((s) => isWalkGateSegment(s)).length);
         if (walkCount <= 0) return [];
 
@@ -3697,7 +3691,6 @@ function EstimatesPageInner() {
       })();
 
       const doubleGateItems: Array<{ name: string; qty: number; unit: string; priceKey?: string }> = (() => {
-        if (isAfdOnly(style)) return afdOnlyGates("double", segments.filter((s) => !s.removed && isDoubleGateSegment(s)));
         const doubleCount = Math.max(0, Number(effectiveDoubleGateCount) || 0);
         if (doubleCount <= 0) return [] as Array<{ name: string; qty: number; unit: string }>;
 
@@ -3767,18 +3760,23 @@ function EstimatesPageInner() {
         return [];
       })();
 
+      const theirs = isAfdStyle(style) ? afdStyle(style)! : null;
       const rows: Array<{ name: string; qty: number; unit: string; priceKey?: string }> = [
-        ...(panels > 0 ? [{ name: panelName, qty: panels, unit: "ea", priceKey: panelKey }] : []),
-        ...(line > 0 ? [{ name: linePostName, qty: line, unit: "ea", priceKey: linePostKey }] : []),
-        ...(corner > 0 ? [{ name: cornerPostName, qty: corner, unit: "ea", priceKey: cornerPostKey }] : []),
-        ...(end > 0 ? [{ name: endPostName, qty: end, unit: "ea", priceKey: endPostKey }] : []),
-        ...(blank > 0 ? [{ name: blankPostName, qty: blank, unit: "ea", priceKey: blankPostKey }] : []),
-        ...(gate > 0 ? [{ name: gatePostName, qty: gate, unit: "ea", priceKey: gatePostKey }] : []),
-        ...(selectedStyle?.name === "Mansfield" && materialsDetails.mansfieldBlankGatePost
-          ? [{ name: blankGatePostName, qty: 1, unit: "ea", priceKey: blankGatePostKey }]
-          : []),
-        ...walkGateItems,
-        ...doubleGateItems,
+        ...(theirs
+          ? afdLines(theirs, materialsDetails, h, { panels, posts: { line, corner, end, blank, gate } }, gatesIn(segments))
+          : [
+            ...(panels > 0 ? [{ name: panelTitle, qty: panels, unit: "ea", priceKey: panelKey }] : []),
+            ...(line > 0 ? [{ name: linePostName, qty: line, unit: "ea", priceKey: linePostKey }] : []),
+            ...(corner > 0 ? [{ name: cornerPostName, qty: corner, unit: "ea", priceKey: cornerPostKey }] : []),
+            ...(end > 0 ? [{ name: endPostName, qty: end, unit: "ea", priceKey: endPostKey }] : []),
+            ...(blank > 0 ? [{ name: blankPostName, qty: blank, unit: "ea", priceKey: blankPostKey }] : []),
+            ...(gate > 0 ? [{ name: gatePostName, qty: gate, unit: "ea", priceKey: gatePostKey }] : []),
+            ...(selectedStyle?.name === "Mansfield" && materialsDetails.mansfieldBlankGatePost
+              ? [{ name: blankGatePostName, qty: 1, unit: "ea", priceKey: blankGatePostKey }]
+              : []),
+            ...walkGateItems,
+            ...doubleGateItems,
+            ]),
         ...(concreteRow ? [{ name: concreteRow.name, qty: concreteRow.qty, unit: concreteRow.unit }] : []),
         { name: "Disposal", qty: fixedOrZero(1), unit: "ea" },
         { name: "Delivery", qty: fixedOrZero(1), unit: "ea" },
@@ -3788,12 +3786,10 @@ function EstimatesPageInner() {
       return rows
         .filter((r) => (Number(r.qty) || 0) > 0)
         .map((r) => {
-          // Weatherables' lines are saved without a key, and prices typed on them go by that.
-          const part = isAfd ? afdPartNamed(style, h, r.name) : null;
-          const theirs = part ? { priceKey: part.key, __order: part.order } : null;
-          const unitPrice = getUnitPriceFromMap({ materialUnitPrices, name: r.name, priceKey: theirs?.priceKey ?? r.priceKey });
+          const unitPrice = getUnitPriceFromMap({ materialUnitPrices, name: r.name, priceKey: r.priceKey });
           const lineTotal = Math.round((r.qty * unitPrice) * 100) / 100;
-          return { section: "materials" as const, name: r.name, ...theirs, qty: r.qty, unit: r.unit, unitPrice, lineTotal };
+          // Weatherables' lines are saved without a key, and prices typed on them go by that.
+          return { section: "materials" as const, ...(isAfdKey(r.priceKey) ? r : { name: r.name, qty: r.qty, unit: r.unit }), unitPrice, lineTotal };
         });
     }
 
@@ -4133,8 +4129,8 @@ function EstimatesPageInner() {
   const wrongHeights = !savedAluminum || comboCards.length < 2 ? [] : comboCards.flatMap((c) => {
     const style = c.fenceType === "aluminum" ? c.selectedStyle?.name ?? "" : "";
     const h = Number(c.materialsDetails.aluminumPanelHeight);
-    if (!aluminumHeights(style).includes(h) || !generatedMaterials.some((m) => m.name === aluminumName(style, h, "panel"))) return [];
-    const isSaved = savedAluminum.names.some((n) => matchOf(n)?.ours.style === style) && !savedAluminum.names.includes(aluminumName(style, h, "panel"));
+    if (!aluminumHeights(style).includes(h) || !generatedMaterials.some((m) => m.name === panelName(style, h))) return [];
+    const isSaved = savedAluminum.names.some((n) => matchOf(n)?.ours.style === style) && !savedAluminum.names.includes(panelName(style, h));
     return isSaved ? [`${h === 54 ? "4.5" : h / 12}' ${style}`] : [];
   });
 
@@ -4147,15 +4143,20 @@ function EstimatesPageInner() {
       const n = Number(from[takeoffLineKeyForItem(m)] ?? NaN);
       return Number.isFinite(n) ? n : null;
     };
-    const linesAt = (aluminumDistributor: AluminumDistributor) => {
+    const { name } = card.selectedStyle;
+    const gates = gatesIn(segments.filter((s) => resolveSegmentCardId(s as any) === card.id));
+    const at = (d: AluminumDistributor) => {
+      const as = switchAluminum(name, card.materialsDetails, gates, d)!;
       const lines = new Map<string, QuoteItem>();
-      for (const r of rowsForCard({ ...card, materialsDetails: { ...card.materialsDetails, aluminumDistributor } })) {
-        if (!matchOf(r.name)) continue;
-        lines.set(r.name, { ...r, qty: r.qty + (lines.get(r.name)?.qty ?? 0) });
+      for (const r of rowsForCard({ ...card, selectedStyle: { ...card.selectedStyle!, name: as.name }, materialsDetails: as.details })) {
+        if (!isAfdKey(r.priceKey) && !matchOf(r.name)) continue;
+        // By the line of ours, to match them up.
+        const key = (r as any).__match ?? r.name;
+        lines.set(key, { ...r, qty: r.qty + (lines.get(key)?.qty ?? 0) });
       }
-      return lines;
+      return { lines, lost: as.lost };
     };
-    const now = linesAt(card.materialsDetails.aluminumDistributor);
+    const now = at(isAfdStyle(name) ? "afd" : "weatherables").lines;
     if (!now.size) return null;
     const others = comboCards.filter((c) => c.id !== card.id);
     // Already on the job when another fence comes from there.
@@ -4163,21 +4164,22 @@ function EstimatesPageInner() {
     const costAt = (d: AluminumDistributor) => {
       let missing = 0;
       let cost = 0;
-      for (const [name, r] of linesAt(d)) {
+      const { lines, lost } = at(d);
+      for (const [key, r] of lines) {
         const price = typed(takeoffUnitPriceOverrides, r) ?? r.unitPrice;
         // A typed amount is for the whole line, which can cover more than one fence.
-        const qty = (others.length ? null : typed(takeoffQtyOverrides, now.get(name))) ?? r.qty;
+        const qty = (others.length ? null : typed(takeoffQtyOverrides, now.get(key))) ?? r.qty;
         if (qty > 0 && !(price > 0)) missing++;
         cost += qty * price * 1.08;
       }
       const shipping = d === "afd" && !isShipped ? typed(takeoffUnitPriceOverrides, { name: SHIPPING, unit: "ea" }) ?? getUnitPriceFromMap({ materialUnitPrices, name: SHIPPING }) : 0;
-      return { cost: Math.round((cost + shipping) * 100) / 100, shipping, missing };
+      return { cost: Math.round((cost + shipping) * 100) / 100, shipping, missing, lost };
     };
     return { weatherables: costAt("weatherables"), afd: costAt("afd") };
   })();
   // The same line at the other distributor.
   const otherAluminum = (m: QuoteItem) => {
-    const match = matchOf(m.name);
+    const match = matchOf((m as any).__match ?? m.name);
     if (!match) return "";
     const isTheirs = isAfdKey(m.priceKey);
     const price = Number(materialUnitPrices[isTheirs ? match.ours.key : match.theirs.key]) || 0;
@@ -6646,11 +6648,18 @@ function EstimatesPageInner() {
     if (selectedFenceType === "vinyl") setMaterialsDetailsOpen(true);
   }
 
+  // The same fence from the other distributor, under its name there.
+  function pickDistributor(d: AluminumDistributor) {
+    const next = selectedStyle ? switchAluminum(selectedStyle.name, materialsDetails, gatesIn(activeCardSegments), d) : null;
+    if (!next) return setMaterialsDetails((p) => ({ ...p, aluminumDistributor: d }));
+    if (next.lost.length && !window.confirm(`${DISTRIBUTORS[d]} doesn't have ${listWords(next.lost)} in ${next.name}. Switch to the closest they have?`)) return;
+    setSelectedStyle({ name: next.name, thumb: d === "afd" ? afdJobPicture(afdStyle(next.name)!) : materialStyles.find((m) => m.type === "aluminum" && m.name === next.name)?.thumb ?? "" });
+    setMaterialsDetails(next.details);
+  }
+
   const [stylePreview, setStylePreview] = useState<StyleOption | null>(null);
-  // Theirs. One that matches ours keeps our name and picture on the job.
   const afdOptions = useMemo(
-    () => AFD_STYLES.map((s): StyleOption => ({ name: s.ours ?? s.name, label: s.name, thumb: afdImage(s), distributor: "afd", afd: s, saveThumb: s.ours ? materialStyles.find((m) => m.type === "aluminum" && m.name === s.ours)?.thumb ?? "" : s.isSimilar || s.hasSign ? "" : afdImage(s) })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => AFD_STYLES.map((s): StyleOption => ({ name: s.name, thumb: afdImage(s), distributor: "afd", afd: s, saveThumb: afdJobPicture(s) })),
     []
   );
 
@@ -7209,6 +7218,7 @@ function EstimatesPageInner() {
         if (ink && projectPhotoUrlRef.current === loadedPhoto) setProjectPhotoInk((prev) => prev ?? ink);
       });
     }
+    d = withTheirNames(d);
     setTenPercentDiscountEnabled(Boolean((d as any).tenPercentDiscountEnabled));
     // Restore combo cards (if present). Falls back to legacy single-card fields.
     const incomingCardsRaw = (d as any).comboCards;
@@ -8811,7 +8821,7 @@ function EstimatesPageInner() {
                           <option value="aluminum">Aluminum</option>
                           <option value="chainlink">Chainlink</option>
                         </Select>
-                        {selectedFenceType === "aluminum" ? <div className="mt-3"><AluminumDistributorPicker value={isAfdOnly(selectedStyle?.name ?? "") ? "afd" : materialsDetails.aluminumDistributor} style={selectedStyle?.name ?? ""} height={aluminumAllowedPanelHeights.includes(Number(materialsDetails.aluminumPanelHeight)) ? Number(materialsDetails.aluminumPanelHeight) : aluminumAllowedPanelHeights[0]} prices={materialUnitPrices} costs={aluminumCosts} onPick={(aluminumDistributor) => setMaterialsDetails((p) => ({ ...p, aluminumDistributor }))} /></div> : null}
+                        {selectedFenceType === "aluminum" ? <div className="mt-3"><AluminumDistributorPicker value={!selectedStyle ? materialsDetails.aluminumDistributor : isAfdStyle(selectedStyle.name) ? "afd" : "weatherables"} style={selectedStyle?.name ?? ""} height={aluminumAllowedPanelHeights.includes(Number(materialsDetails.aluminumPanelHeight)) ? Number(materialsDetails.aluminumPanelHeight) : aluminumAllowedPanelHeights[0]} prices={materialUnitPrices} costs={aluminumCosts} onPick={pickDistributor} /></div> : null}
                       </div>
 
                       <div className="rounded-2xl border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] p-3">
@@ -9351,7 +9361,6 @@ function EstimatesPageInner() {
                                     <div className="text-sm font-extrabold">{m.name}{isOldPrice(m) ? <OldMark /> : null}</div>
                                     <div className="text-sm font-black">{money(m.lineTotal)}</div>
                                   </div>
-                                  {isAfdKey(m.priceKey) ? <div className="text-[12px]">{DISTRIBUTORS.afd}{(m as any).__order && (m as any).__order !== m.name ? `: ${(m as any).__order}` : ""}</div> : null}
                                   {otherAluminum(m) ? <div className="text-[12px] text-[rgba(255,255,255,.8)]">{otherAluminum(m)}</div> : null}
                                   {((m as any).__vinyl || isAfdKey(m.priceKey)) && !(Number(m.unitPrice) > 0) ? (
                                     <div role="alert" className="text-[12px] font-extrabold text-[rgb(255,214,10)]">No price. Type one in below.</div>
@@ -9514,8 +9523,8 @@ function EstimatesPageInner() {
                                         </div>
                                         {(() => {
                                           const c = changedPrice(m);
-                                          // Shipping is different every time. Its usual amount is on the Price Sheet.
-                                          return c.isChanged && m.name !== SHIPPING ? (
+                                          // Shipping is different every time, and white goes by the black price.
+                                          return c.isChanged && m.name !== SHIPPING && !isWhiteKey(m.priceKey) ? (
                                             <PrimaryButton type="button" data-no-swipe="true" className="min-h-11 shrink-0 !px-3" aria-label={`Save ${m.name} price to the Price Sheet`} disabled={Boolean(priceSheetSyncSaving)} onClick={() => void savePriceToSheet(c)}>
                                               {priceSheetSyncSaving === c.sheetKey ? "Saving…" : "Save"}
                                             </PrimaryButton>
@@ -10616,10 +10625,10 @@ function EstimatesPageInner() {
                 ) : null}
 
                 {(() => {
-                  const isPicked = (st: StyleOption) => selectedStyle?.name === st.name && (!st.distributor || st.distributor === (isAfdOnly(st.name) ? "afd" : materialsDetails.aluminumDistributor));
+                  const isPicked = (st: StyleOption) => selectedStyle?.name === st.name;
                   const card = (st: StyleOption) => (
                     <button
-                      key={st.label ?? st.name}
+                      key={st.name}
                       type="button"
                       onClick={() => setStylePreview(st)}
                       className={
@@ -10650,7 +10659,7 @@ function EstimatesPageInner() {
                             );
                         }}
                       />
-                      <div className="mt-2 text-sm font-extrabold">{st.label ?? st.name}</div>
+                      <div className="mt-2 text-sm font-extrabold">{st.name}</div>
                       {st.afd?.ours ? <div className="text-[12px]">Matches our {st.afd.ours}</div> : null}
                       {st.afd?.isSimilar ? <div className="text-[12px] text-[var(--muted)]">Picture is a similar style</div> : null}
                     </button>
@@ -10686,7 +10695,7 @@ function EstimatesPageInner() {
                       <div className="absolute inset-0 z-[80]">
                         <SwipeGallery
                           items={previewOptions}
-                          index={previewOptions.findIndex((st) => (st.label ?? st.name) === (stylePreview.label ?? stylePreview.name))}
+                          index={previewOptions.findIndex((st) => st.name === stylePreview.name)}
                           onIndexChange={(i) => setStylePreview(previewOptions[i])}
                           onTap={() => setStylePreview(null)}
                         />
@@ -10699,9 +10708,9 @@ function EstimatesPageInner() {
                             Back
                           </SecondaryButton>
                           <div className="min-w-0 text-center">
-                            <div className="text-sm font-extrabold truncate capitalize">{stylePreview.label ?? stylePreview.name}</div>
+                            <div className="text-sm font-extrabold truncate capitalize">{stylePreview.name}</div>
                             <div className="text-[11px] text-[var(--muted)]">
-                              {previewOptions.findIndex((st) => (st.label ?? st.name) === (stylePreview.label ?? stylePreview.name)) + 1} of {previewOptions.length}
+                              {previewOptions.findIndex((st) => st.name === stylePreview.name) + 1} of {previewOptions.length}
                             </div>
                           </div>
                           <PrimaryButton
@@ -11341,7 +11350,7 @@ function EstimatesPageInner() {
                   ) : selectedFenceType === "aluminum" ? (
                   <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                     <div className="text-[11px] text-[var(--muted)] mb-2">Aluminum details</div>
-                      <div className="mb-3"><AluminumDistributorPicker value={isAfdOnly(selectedStyle?.name ?? "") ? "afd" : materialsDetails.aluminumDistributor} style={selectedStyle?.name ?? ""} height={aluminumAllowedPanelHeights.includes(Number(materialsDetails.aluminumPanelHeight)) ? Number(materialsDetails.aluminumPanelHeight) : aluminumAllowedPanelHeights[0]} prices={materialUnitPrices} costs={aluminumCosts} onPick={(aluminumDistributor) => setMaterialsDetails((p) => ({ ...p, aluminumDistributor }))} /></div>
+                      <div className="mb-3"><AluminumDistributorPicker value={!selectedStyle ? materialsDetails.aluminumDistributor : isAfdStyle(selectedStyle.name) ? "afd" : "weatherables"} style={selectedStyle?.name ?? ""} height={aluminumAllowedPanelHeights.includes(Number(materialsDetails.aluminumPanelHeight)) ? Number(materialsDetails.aluminumPanelHeight) : aluminumAllowedPanelHeights[0]} prices={materialUnitPrices} costs={aluminumCosts} onPick={pickDistributor} /></div>
 
                       <div className="grid grid-cols-2 gap-3">
                         <div>
@@ -11365,18 +11374,14 @@ function EstimatesPageInner() {
                         <div>
                           <div className="text-[11px] text-[var(--muted)] mb-1">Panel width</div>
                           <div className="rounded-xl border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] px-3 py-2 text-[13px] font-black">
-                            6 ft
+                            {panelFeet(selectedStyle?.name ?? "", materialsDetails)} ft
                           </div>
                         </div>
                       </div>
 
-                      {isAfdOnly(selectedStyle?.name ?? "") ? activeCardSegments.filter((s) => isWalkGateSegment(s) || isDoubleGateSegment(s)).map((s, i) => (
-                        <label key={s.id} className="mt-3 grid grid-cols-[130px_minmax(0,1fr)] items-center gap-2 text-[12px] font-extrabold">{isDoubleGateSegment(s) ? "Double gate" : "Walk gate"} {i + 1}
-                          <Select value={String(materialsDetails.aluminumGateWidths?.[s.id] === 60 ? 60 : 48)} onChange={(e) => setMaterialsDetails((p) => ({ ...p, aluminumGateWidths: { ...p.aluminumGateWidths, [s.id]: Number(e.target.value) } }))}>
-                            {[48, 60].map((w) => <option key={w} value={w}>{isDoubleGateSegment(s) ? `Two ${w}" leaves` : `${w}" wide`}</option>)}
-                          </Select>
-                        </label>
-                      )) : null}
+                      {selectedStyle && isAfdStyle(selectedStyle.name) ? (
+                        <AfdOptions style={afdStyle(selectedStyle.name)!} height={aluminumAllowedPanelHeights.includes(Number(materialsDetails.aluminumPanelHeight)) ? Number(materialsDetails.aluminumPanelHeight) : aluminumAllowedPanelHeights[0]} details={materialsDetails} gates={gatesIn(activeCardSegments)} prices={materialUnitPrices} onChange={(patch) => setMaterialsDetails((p) => ({ ...p, ...patch }))} />
+                      ) : null}
 
                       <div className="mt-3 grid gap-2">
                         <div className="text-[11px] text-[var(--muted)]">Post selectors</div>

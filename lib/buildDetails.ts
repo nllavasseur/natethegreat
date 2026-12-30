@@ -1,3 +1,4 @@
+import { has8ftPanels } from "@/lib/aluminumDistributors";
 import { styleDefaults, woodStyleKind, type MaterialsDetails } from "@/lib/materialsDetails";
 
 export type CrewBuild = {
@@ -130,7 +131,8 @@ export function buildRows(b: CrewBuild, design: CrewDesign | null): BuildRow[] {
     if (d.vinylTop === "Dogear") add("Picket top", "Dogear");
     if (d.vinylPostSize) add("Posts", `${d.vinylPostSize}x${d.vinylPostSize}`);
   } else if (b.fenceType === "aluminum") {
-    if (d.aluminumPanelHeight) add("Panels", `${d.aluminumPanelHeight / 12}' high x 6' wide`);
+    // One that comes in two widths has it on the materials list.
+    if (d.aluminumPanelHeight) add("Panels", `${d.aluminumPanelHeight / 12}' high${has8ftPanels(b.style.trim()) ? "" : " x 6' wide"}`);
     const style = b.style.trim().toLowerCase();
     for (const [kind, name] of [["Walk", "Walk gate"], ["Double", "Double gate"]]) {
       const options = (d as Record<string, unknown>)[`${style}${kind}GateOptions`];
