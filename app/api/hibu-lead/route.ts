@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     if (res.added && lead && canSendPush() && Date.now() - received < NOTIFY_WITHIN_MS) {
       const about = [res.repeat_of ? "Repeat customer" : "", lead.services, lead.contact_by && `Prefers ${lead.contact_by.toLowerCase()}`].filter(Boolean).join(" · ");
       // The lead is already saved, so a failed notification mustn't look like a failed lead.
-      await sendToPhones(res.phones ?? [], () => ({ id: `lead-${res.id}`, title: `New lead: ${lead.name || lead.phone || "website form"}`, body: [about, lead.message].filter(Boolean).join("\n").slice(0, 300), url: "/quotes" })).catch((e) =>
+      await sendToPhones(res.phones ?? [], () => ({ id: `lead-${res.id}`, title: `New lead: ${lead.name || lead.phone || "website form"}`, body: [about, lead.message].filter(Boolean).join("\n").slice(0, 300), url: `/quotes?lead=${res.id}` })).catch((e) =>
         console.error("hibu-lead push", e?.message)
       );
     }

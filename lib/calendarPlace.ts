@@ -1,3 +1,5 @@
+import { askedFor } from "@/lib/openFrom";
+
 // Where the user was on the calendar when they opened a job.
 export type CalendarPlace = {
   month: string;
@@ -45,6 +47,13 @@ export function readCalendarReturn(): CalendarPlace | null {
   } catch {
     return null;
   }
+}
+
+// From an appointment's notification: its day, with it in view.
+export function readCalendarAsk(): CalendarPlace | null {
+  const day = askedFor("day") ?? "";
+  if (!/^\d{4}-\d\d-\d\d$/.test(day)) return null;
+  return { month: `${day.slice(0, 7)}-01`, day, pageTop: 0, jobId: askedFor("job") ?? "", jobTop: 80 };
 }
 
 export function clearCalendarPlace() {

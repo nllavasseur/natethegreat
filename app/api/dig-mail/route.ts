@@ -51,7 +51,7 @@ export async function POST(req: Request) {
       await sendToPhones(res.phones, () => ({
         id: `dig-${id}`,
         ...digMessage(read, res.job || ""),
-        url: "/calendar"
+        url: `/calendar?dig=${read.tickets[0]}`
       })).catch((e) => console.error("dig-mail push", e?.message));
     }
     return NextResponse.json({ ok: true, added: res.added });

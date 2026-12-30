@@ -44,6 +44,10 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - Warranty requests are emails with "warranty" in the subject, sent by the same Gmail script as dig tickets (`lib/digScript.ts`). Changing that
   script means Nate and Cam each have to paste in a new one.
 
+## Notifications
+- Each one's `url` says what to open, like `/calendar?dig=<ticket>`; the page reads it with `askedFor` (`lib/openFrom.ts`). With the app
+  already open, `public/notes-sw.js` leaves the url in a cache and the page picks it up. Not tested on a real iPhone by the agent.
+
 ## App restarts
 - `/restarts` lists when and why the app reloaded on that device. Nothing links to it, at Nate's request.
 

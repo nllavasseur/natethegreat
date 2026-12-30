@@ -9,6 +9,8 @@ import { customerFirstName } from "@/lib/contractEmail";
 import { fetchDraft, upsertDraft } from "@/lib/draftsStore";
 import { fetchLeadFor, fetchNewLeads, handleLead, LEADS_CHANGED, leadsChanged, leadTime, type Lead } from "@/lib/leads";
 import { readLast, recall } from "@/lib/lastSeen";
+import { askedFor, doneAsking } from "@/lib/openFrom";
+import { keepAligned } from "@/lib/quotesPlace";
 import { readSavedMe } from "@/lib/staff";
 
 const CHECK_MS = 30_000;
@@ -132,6 +134,22 @@ export function NewLeads({ onTrash }: { onTrash: (lead: Lead) => void }) {
   const [openId, setOpenId] = React.useState("");
   const [scheduling, setScheduling] = React.useState("");
   const [error, setError] = React.useState("");
+  // From its notification.
+  React.useEffect(() => {
+    const id = askedFor("lead");
+    if (!id) return;
+    let stop = () => {};
+    const t = window.setTimeout(() => {
+      doneAsking();
+      setIsOpen(true);
+      setOpenId(id);
+      stop = keepAligned(() => document.querySelector(`[data-lead="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" }), 6000);
+    }, 0);
+    return () => {
+      window.clearTimeout(t);
+      stop();
+    };
+  }, []);
   const shown = leads.filter((l) => !hidden.includes(l.id));
 
   const finish = async (lead: Lead, isJunk: boolean) => {
@@ -167,7 +185,8 @@ export function NewLeads({ onTrash }: { onTrash: (lead: Lead) => void }) {
         const me = readSavedMe()?.name;
         const hello = `Hi${first ? ` ${first}` : ""}, this is ${me ? `${me} with ` : ""}Vasseur Fencing. Thanks for reaching out about a fence. When would be a good time to set up an estimate?`;
         return (
-          <GlassCard key={lead.id} className="px-4 py-2">
+          <div key={lead.id} data-lead={lead.id}>
+          <GlassCard className="px-4 py-2">
             <button type="button" aria-expanded={isLeadOpen} onClick={() => setOpenId(isLeadOpen ? NONE : lead.id)} className="flex min-h-11 w-full items-center justify-between gap-3 text-left">
               <span className="min-w-0">
                 <span className={"block text-[15px] font-black" + (isLeadOpen ? " break-words" : " truncate")}>{lead.name || lead.phone || "Website form"}</span>
@@ -192,6 +211,7 @@ export function NewLeads({ onTrash }: { onTrash: (lead: Lead) => void }) {
               </>
             ) : null}
           </GlassCard>
+          </div>
         );
       })}
     </div>

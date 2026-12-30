@@ -4,6 +4,7 @@ import clsx from "clsx";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import React from "react";
+import { askedFor } from "@/lib/openFrom";
 import PhotoHost from "@/components/PhotoHost";
 import NotePopup from "@/components/NotePopup";
 import { IconCalendar, IconClock, IconDoc, IconQuote } from "@/components/icons";
@@ -211,9 +212,10 @@ export default function CrewShell({ children }: { children: React.ReactNode }) {
     };
   }, [loadNotes, signedIn]);
 
-  // Oldest first. A day's note only pops up on its day.
+  // The one whose notification was tapped, then oldest first. A day's note only pops up on its day.
+  const [asked] = React.useState(() => askedFor("note"));
   const unread =
-    me?.role === "crew" ? (notes ?? []).filter((n) => n.posted_by !== me.id && isFor(n, me) && !readIds.has(n.id) && (!n.day || n.day === toKey(today)) && isNoteUp(n.day)).reverse() : [];
+    me?.role === "crew" ? (notes ?? []).filter((n) => n.posted_by !== me.id && isFor(n, me) && !readIds.has(n.id) && (!n.day || n.day === toKey(today)) && isNoteUp(n.day)).reverse().sort((a, b) => Number(b.id === asked) - Number(a.id === asked)) : [];
 
   const { installs, blocked } = React.useMemo(
     () => (calendar ? buildInstalls(calendar, today) : { installs: [], blocked: new Set<string>() }),

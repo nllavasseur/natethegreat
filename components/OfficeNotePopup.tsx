@@ -3,6 +3,7 @@
 import React from "react";
 import NotePopup from "@/components/NotePopup";
 import { fetchCrewNotes, markRead, NOTES_CHANGED, notesChanged, sendReads, unreadNotes, type CrewNote } from "@/lib/crewNotes";
+import { askedFor } from "@/lib/openFrom";
 import { readSavedMe } from "@/lib/staff";
 
 const CHECK_MS = 20_000;
@@ -12,6 +13,7 @@ const CHECK_MS = 20_000;
 export default function OfficeNotePopup({ onCount }: { onCount: (unread: number) => void }) {
   const [unread, setUnread] = React.useState<CrewNote[]>([]);
   const [free, setFree] = React.useState(true);
+  const [asked] = React.useState(() => askedFor("note"));
 
   React.useEffect(() => {
     let stopped = false;
@@ -22,7 +24,8 @@ export default function OfficeNotePopup({ onCount }: { onCount: (unread: number)
       const res = await fetchCrewNotes();
       if (stopped || !res) return;
       const list = unreadNotes(res.notes, res.reads, me).reverse();
-      setUnread(list);
+      // The one whose notification was tapped comes first.
+      setUnread([...list.filter((n) => n.id === asked), ...list.filter((n) => n.id !== asked)]);
       onCount(list.length);
     };
     const onLoad = () => void load();
@@ -40,7 +43,7 @@ export default function OfficeNotePopup({ onCount }: { onCount: (unread: number)
       document.removeEventListener("visibilitychange", onLoad);
       navigator.serviceWorker?.removeEventListener("message", onPush);
     };
-  }, [onCount]);
+  }, [asked, onCount]);
 
   React.useEffect(() => {
     if (!unread.length) return;

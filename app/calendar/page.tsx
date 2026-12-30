@@ -17,7 +17,7 @@ import { startChangePolling } from "@/lib/changePolling";
 import { customerFirstName } from "@/lib/contractEmail";
 import { assignJobColors, readLocalJobColors, syncJobColors } from "@/lib/jobColors";
 import { decideTimeOff, fetchTimeOff, isOffOn, timeOffChanged, timeOffDates, type TimeOff } from "@/lib/timeOff";
-import { clearCalendarPlace, readCalendarReturn, saveCalendarPlace } from "@/lib/calendarPlace";
+import { clearCalendarPlace, readCalendarAsk, readCalendarReturn, saveCalendarPlace } from "@/lib/calendarPlace";
 import { openAuditorMap, openInGoogleMaps, openInMaps } from "@/lib/maps";
 import { DAY_GAP_PX, useDaySwipe } from "@/lib/useDaySwipe";
 import { useSwipe } from "@/lib/useSwipe";
@@ -38,7 +38,8 @@ import {
 import { applyClosedJobs, findClosedJobs, isClosedStatus, saveClosedJobs, type ClosedJobs } from "@/lib/closedJobs";
 import { ContractsPanel, useContracts } from "@/components/ContractActions";
 import DigTickets, { DigSetupLink } from "@/components/DigTickets";
-import { markDigsSeen } from "@/lib/dig";
+import { fetchDigJob, markDigsSeen } from "@/lib/dig";
+import { askedFor, doneAsking } from "@/lib/openFrom";
 import { useWarranty, WarrantyBar, WarrantyPanel } from "@/components/WarrantyRequests";
 import { needsYou } from "@/lib/warrantyRequests";
 import WaitingDigs, { useDigAlerts, useNewDigs, WaitingBar } from "@/components/WaitingDigs";
@@ -2179,6 +2180,30 @@ export default function CalendarPage() {
   const warranty = useWarranty(null);
   const warrantyNews = Array.isArray(warranty) ? warranty.filter(needsYou).length : 0;
   const [warrantyOpen, setWarrantyOpen] = React.useState(false);
+  // From a notification.
+  const [isAsked] = React.useState(() => ["dig", "warranty", "todo", "day"].some((k) => askedFor(k)));
+  React.useEffect(() => {
+    const ticket = askedFor("dig");
+    const [isWarranty, isToDo] = [askedFor("warranty"), askedFor("todo")];
+    if (!isAsked) return;
+    let stopped = false;
+    const t = window.setTimeout(() => {
+      doneAsking();
+      if (isWarranty) setWarrantyOpen(true);
+      if (isToDo) setToDoOpen(true);
+      if (ticket)
+        void fetchDigJob(ticket).catch(() => null).then((found) => {
+          if (stopped) return;
+          if (!found) setNoteMessage(`Couldn't open dig ticket ${ticket}. Check your signal.`);
+          else if (found.job) setDigJobOpen(found.job);
+          else setDigsOpen(true);
+        });
+    }, 0);
+    return () => {
+      stopped = true;
+      window.clearTimeout(t);
+    };
+  }, [isAsked]);
   const [losingDay, setLosingDay] = React.useState("");
   const [addingFile, setAddingFile] = React.useState<{ kind: FileKind; job: { id: string; name: string } } | null>(null);
   const [orderJob, setOrderJob] = React.useState<ToDoJob | null>(null);
@@ -2315,7 +2340,7 @@ export default function CalendarPage() {
   }, [taskReturn, toDoJobs]);
 
   // The first time the calendar opens each day, if anything is due.
-  const shouldRemind = jobTasks.isCurrent && toDoNow.count > 0;
+  const shouldRemind = jobTasks.isCurrent && toDoNow.count > 0 && !isAsked;
   React.useEffect(() => {
     if (!shouldRemind) return;
     const t = window.setTimeout(() => {
@@ -3266,7 +3291,7 @@ export default function CalendarPage() {
   );
 
   // Coming back from a job: reopen the same day with that job in the same spot.
-  const [placeOnOpen] = React.useState(readCalendarReturn);
+  const [placeOnOpen] = React.useState(() => readCalendarAsk() ?? readCalendarReturn());
   React.useEffect(() => {
     clearCalendarPlace();
     // The browser brought the page back as it was, so there's nothing to restore.
@@ -3287,12 +3312,13 @@ export default function CalendarPage() {
       if (!card || !job) return;
       const off = job.getBoundingClientRect().top - card.getBoundingClientRect().top - placeOnOpen.jobTop;
       if (Math.abs(off) > 1) card.scrollTop += off;
-    });
+      // From a notification, the calendar can still be loading.
+    }, isAsked ? 12_000 : undefined);
     return () => {
       stop();
       window.removeEventListener("pageshow", onPageShow);
     };
-  }, [placeOnOpen]);
+  }, [isAsked, placeOnOpen]);
 
   const onGridPointerDown = (e: React.PointerEvent) => {
     if (!jobDragActiveRef.current) monthSwipe.down(e); // a job drag owns this gesture

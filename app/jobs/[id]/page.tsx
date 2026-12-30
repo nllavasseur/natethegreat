@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import React from "react";
+import { askedFor, doneAsking } from "@/lib/openFrom";
+import { keepAligned } from "@/lib/quotesPlace";
 import { createPortal } from "react-dom";
 import DigTickets from "@/components/DigTickets";
 import AddJobFile, { FILE_KINDS, fileTitle } from "@/components/AddJobFile";
@@ -84,6 +86,13 @@ export default function JobFilePage() {
     if (new URLSearchParams(window.location.search).get("from") === "calendar") markCalendarReturn();
     const t = window.setTimeout(() => setPortalReady(true), 0);
     return () => window.clearTimeout(t);
+  }, []);
+  // From a notification: straight to that part, once it has loaded.
+  React.useEffect(() => {
+    const part = askedFor("show");
+    if (!part) return;
+    doneAsking();
+    return keepAligned(() => document.querySelector(`[data-show="${CSS.escape(part)}"]`)?.scrollIntoView({ block: "start" }), 6000);
   }, []);
   // The page before this one keeps its own place. Opened straight from a link, there isn't one.
   const goBack = React.useCallback(() => (window.history.length > 1 ? window.history.back() : router.push("/quotes")), [router]);
@@ -192,11 +201,11 @@ export default function JobFilePage() {
             )}
           </GlassCard>
 
-          <ContractsCard jobId={id} signHref={`/estimates/contract?draft=${encodeURIComponent(id)}&sign=1`} files={fileList} to={{ name: String(draft.customerName || ""), phone: String(draft.phoneNumber || ""), email: String(draft.email || ""), total: Number(draft.totals?.total) || 0, was: null }} />
+          <div data-show="contract" className="scroll-mt-32 empty:hidden"><ContractsCard jobId={id} signHref={`/estimates/contract?draft=${encodeURIComponent(id)}&sign=1`} files={fileList} to={{ name: String(draft.customerName || ""), phone: String(draft.phoneNumber || ""), email: String(draft.email || ""), total: Number(draft.totals?.total) || 0, was: null }} /></div>
 
-          <WarrantyCard jobId={id} />
+          <div data-show="warranty" className="scroll-mt-32 empty:hidden"><WarrantyCard jobId={id} /></div>
 
-          <PaymentsCard job={{ id, name }} refreshKey={draft} />
+          <div data-show="payments" className="scroll-mt-32 empty:hidden"><PaymentsCard job={{ id, name }} refreshKey={draft} /></div>
 
           {m && time ? (
             <GlassCard className="p-4">

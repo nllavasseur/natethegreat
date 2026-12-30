@@ -32,7 +32,7 @@ export async function POST(req: Request) {
         id: `signed-${token}`,
         title: `${data.name} signed the ${isAddon ? "added work" : "contract"}`,
         body: `${isAddon ? `${money(Number(data.was))} to ` : ""}${money(Number(data.total))}. Tap to send them a confirmation and invoice.`,
-        url: `/jobs/${encodeURIComponent(data.job)}`
+        url: `/jobs/${encodeURIComponent(data.job)}?show=contract`
       })).catch((e) => console.error("sign push", e?.message));
     }
     return NextResponse.json({ ok: true });

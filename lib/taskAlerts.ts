@@ -32,6 +32,6 @@ export function taskMessage(list: ReturnType<typeof dueTasks>, todayKey: string)
     title: [now ? `${now} urgent task${now === 1 ? "" : "s"}` : "", soon ? (now ? `${soon} coming up` : `${soon} task${soon === 1 ? "" : "s"} coming up`) : ""].filter(Boolean).join(", "),
     // Urgent first, since a phone only shows the first few lines.
     body: [...lines("now", "Now"), ...lines("soon", "Coming up")].join("\n").slice(0, 600),
-    url: "/calendar"
+    url: "/calendar?todo=1"
   };
 }

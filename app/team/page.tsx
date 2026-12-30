@@ -11,6 +11,7 @@ import SwipeBar from "@/components/SwipeBar";
 import { buildInstalls } from "@/components/crew/CrewShell";
 import { clockAlerts } from "@/lib/clockAlerts";
 import { fetchCrewCalendar, readSavedCrewCalendar, type CrewCalendar } from "@/lib/crewStore";
+import { askedFor, doneAsking } from "@/lib/openFrom";
 import { startOfDay, toKey } from "@/lib/schedule";
 import { useTimeOff } from "@/lib/timeOff";
 
@@ -25,6 +26,15 @@ const SECTIONS = [
 export default function CrewPage() {
   const [section, setSection] = React.useState<(typeof SECTIONS)[number]["key"]>("hours");
   const [portalReady, setPortalReady] = React.useState(false);
+  // From a day-off notification.
+  React.useEffect(() => {
+    if (askedFor("show") !== "off") return;
+    const t = window.setTimeout(() => {
+      doneAsking();
+      setSection("off");
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, []);
   const [today, setToday] = React.useState(() => startOfDay(new Date()));
   const [calendar, setCalendar] = React.useState<CrewCalendar | null>(null);
   const installs = React.useMemo(() => (calendar ? buildInstalls(calendar, today).installs : []), [calendar, today]);

@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { canSendPush, morningToken, sendToPhones, type Phone } from "@/lib/sendPush";
-import { clockTime } from "@/lib/timeMath";
+import { clockTime, dayOf } from "@/lib/timeMath";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -29,7 +29,8 @@ export async function GET() {
             id: `${d.ref}-${d.at}`,
             title: `${d.kind === "visit" ? "Site revisit" : "Estimate"} at ${clockTime(d.at)}: ${d.name || "Customer"}`,
             body: [d.address, d.phone, d.who === "nate" || d.who === "cam" ? "" : "No one is assigned yet."].filter(Boolean).join("\n") || "Open the calendar for details.",
-            url: "/calendar"
+            // ref is "estimate:" or "visit:", then its id.
+            url: `/calendar?day=${dayOf(d.at)}&job=${encodeURIComponent(d.ref.slice(d.ref.indexOf(":") + 1))}`
           }),
           undefined,
           // No use to a phone that was off until after the appointment.

@@ -21,6 +21,6 @@ export async function recordOnline(p: { invoice: string | null; session: string;
   if (!data?.news) return false;
   const words = WORDS[p.status](data.name, money(Number(data.amount)));
   // Already saved, so a failed notification isn't a failed payment.
-  await sendToPhones(data.phones as Phone[], () => ({ id: `pay-${p.session || p.intent}-${p.status}`, title: `${p.isTest ? "TEST: " : ""}${words.title}`, body: words.body, url: `/jobs/${encodeURIComponent(data.job)}` })).catch((e) => console.error("online payment push", e?.message));
+  await sendToPhones(data.phones as Phone[], () => ({ id: `pay-${p.session || p.intent}-${p.status}`, title: `${p.isTest ? "TEST: " : ""}${words.title}`, body: words.body, url: `/jobs/${encodeURIComponent(data.job)}?show=payments` })).catch((e) => console.error("online payment push", e?.message));
   return true;
 }

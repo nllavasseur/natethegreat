@@ -10,7 +10,8 @@ import SwipeBar from "@/components/SwipeBar";
 import { GlassCard } from "@/components/ui";
 import { deleteCrewNote, fetchAllNotes, fetchPeople, highNotes, isFor, NOTES_CHANGED, notesChanged, noteTo, type CrewNote, type NoteRead, type Person } from "@/lib/crewNotes";
 import { addDays, toKey } from "@/lib/schedule";
-import { pageScroller } from "@/lib/quotesPlace";
+import { askedFor, doneAsking } from "@/lib/openFrom";
+import { keepAligned, pageScroller } from "@/lib/quotesPlace";
 import { searchRank } from "@/lib/search";
 import { readSavedMe } from "@/lib/staff";
 import { useNoteTrash } from "@/lib/useNoteTrash";
@@ -105,6 +106,24 @@ export default function NotesPage() {
     };
   }, [load]);
 
+  // From its notification: the list it's in, with it in view.
+  const [asked, setAsked] = React.useState(() => askedFor("note"));
+  React.useEffect(() => {
+    if (asked) doneAsking();
+  }, [asked]);
+  React.useEffect(() => {
+    if (!asked || !data) return;
+    const note = data.notes.find((n) => n.id === asked);
+    const t = window.setTimeout(() => {
+      setAsked(null);
+      if (!note) return setMessage("That note isn't here anymore.");
+      setPage(note.day ? "daily" : "general");
+      setMonthPicked(listOf(note));
+      keepAligned(() => document.querySelector(`[data-side="0"] [data-note="${CSS.escape(note.id)}"]`)?.scrollIntoView({ block: "center" }), 1500);
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [asked, data]);
+
   const others = people.filter((p) => p.id !== meId).sort((a, b) => Number(a.role === "crew") - Number(b.role === "crew"));
   const person = others.find((p) => p.id === who);
   // The same ones the red number on the calendar counts, daily and general alike.
@@ -188,10 +207,12 @@ export default function NotesPage() {
     return list.map((n, i) => (
       <React.Fragment key={n.id}>
         {i && dateOf(list[i - 1]) === dateOf(n) ? null : <div className={"text-[13px] font-extrabold text-[rgba(255,255,255,.9)]" + (i ? " pt-2" : "")}>{n.day ? dayTitle(dateOf(n)) : longDay(dateOf(n))}</div>}
+        <div data-note={n.id}>
         <NoteCard onAway={trash.ready ? () => void putAway(n) : undefined}>
           <OfficeNote note={n} reads={data!.reads} people={people} onError={setMessage} />
           <button type="button" onClick={() => void remove(n)} className="mt-1 min-h-9 text-[12px] font-extrabold text-[var(--muted)] underline underline-offset-2">Delete for everyone</button>
         </NoteCard>
+        </div>
       </React.Fragment>
     ));
   };

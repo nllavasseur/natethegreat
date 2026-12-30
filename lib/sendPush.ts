@@ -59,7 +59,7 @@ export const pushNote = (note: Note, phones: Phone[], onGone?: (endpoint: string
       // Not "from": iPhones put "from" and the app's name right after this.
       title: `${note.high ? "High priority: " : ""}${note.posted_by_name}${note.isTask ? (note.daily ? "'s tasks for today" : " sent you tasks") : note.daily ? "'s note for today" : " sent a note"}`,
       body: `${note.job_name ? `${note.job_name}: ` : ""}${note.body || "Sent a picture"}`.slice(0, 300),
-      url: role === "crew" ? "/crew" : "/calendar"
+      url: `${role === "crew" ? "/crew" : "/notes"}?note=${encodeURIComponent(note.id)}`
     }),
     onGone,
     ttlSeconds

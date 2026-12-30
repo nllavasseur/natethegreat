@@ -59,6 +59,16 @@ export async function fetchDigs(jobId: string): Promise<DigTicket[] | "off" | nu
   return withReplies(data);
 }
 
+// The job a ticket is on. job: null while it needs one picked. Null when it couldn't be read.
+export async function fetchDigJob(ticket: string): Promise<{ job: { id: string; name: string } | null } | null> {
+  const { data, error } = await supabase.from("vf_dig_tickets").select("quote_id").eq("ticket", ticket).maybeSingle();
+  if (error) return null;
+  const id = data?.quote_id as string | null | undefined;
+  if (!id) return { job: null };
+  const quote = await supabase.from("vf_quotes").select("customer_name,title").eq("id", id).maybeSingle();
+  return { job: { id, name: String(quote.data?.customer_name || quote.data?.title || "").trim() } };
+}
+
 // For the calendar: tickets that need a job, and the jobs with a warning.
 export async function fetchDigAlerts(): Promise<{ waiting: DigTicket[]; warned: Set<string> } | null> {
   const [open, high] = await Promise.all([

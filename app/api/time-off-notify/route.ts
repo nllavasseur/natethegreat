@@ -28,7 +28,7 @@ export async function POST(req: Request) {
       id: `off-${id}`,
       title: `${name} asked for time off`,
       body: `${from === to ? dayName(from) : `${dayName(from)} – ${dayName(to)}`}${reason ? `: ${reason}` : ""}`.slice(0, 300),
-      url: "/calendar"
+      url: "/team?show=off"
     }));
     return NextResponse.json({ ok: true, phones: reached.size });
   } catch (e: any) {

@@ -53,7 +53,7 @@ export async function POST(req: Request) {
         id: `warranty-${id}`.slice(0, 200),
         title: `${res.is_first ? "Warranty request" : "Warranty reply"}: ${res.name}`,
         body: `${res.job ? "" : "It needs a job picked. "}${newWords(body).replace(/\s+/g, " ").slice(0, 160) || "Tap to read it."}`,
-        url: res.job ? `/jobs/${encodeURIComponent(res.job)}` : "/calendar"
+        url: res.job ? `/jobs/${encodeURIComponent(res.job)}?show=warranty` : "/calendar?warranty=1"
       })).catch((e) => console.error("warranty-mail push", e?.message));
     }
     return NextResponse.json({ ok: true, added: res.added });
