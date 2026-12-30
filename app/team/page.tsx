@@ -9,6 +9,7 @@ import CrewPeople from "@/components/CrewPeople";
 import CrewTime from "@/components/CrewTime";
 import SwipeBar from "@/components/SwipeBar";
 import { buildInstalls, type Install } from "@/components/crew/CrewShell";
+import { clockAlerts } from "@/lib/clockAlerts";
 import { fetchCrewCalendar } from "@/lib/crewStore";
 import { startOfDay } from "@/lib/schedule";
 import { useTimeOff } from "@/lib/timeOff";
@@ -31,6 +32,15 @@ export default function CrewPage() {
   const closeMenu = React.useCallback(() => setMenu(null), []);
   const [setupOpen, setSetupOpen] = React.useState(false);
   const [tasksOpen, setTasksOpen] = React.useState(false);
+  // Null until it's known, and before it's set up.
+  const [alerts, setAlerts] = React.useState<boolean | null>(null);
+  const [message, setMessage] = React.useState("");
+  const toggleAlerts = async () => {
+    const next = await clockAlerts(!alerts);
+    if (next === null) return setMessage("That didn't save. Check your signal and try again.");
+    setAlerts(next);
+    setMessage(next ? "You'll get a notification when someone clocks in or out." : "Clock notifications are off for you.");
+  };
   const actions = [
     {
       label: "Payroll setup",
@@ -48,6 +58,7 @@ export default function CrewPage() {
         setTasksOpen(true);
       }
     },
+    ...(alerts === null ? [] : [{ label: "Clock notifications", note: alerts ? "On for you. Tap to turn off" : "Off for you. Tap to turn on", onSelect: () => void toggleAlerts() }]),
     { label: "Employees", note: "Add someone or shut off their access", onSelect: () => setSection("people") },
     { label: "See what they see", note: "The crew app, without prices", divider: true, onSelect: () => router.push("/crew") }
   ];
@@ -56,6 +67,7 @@ export default function CrewPage() {
   React.useEffect(() => {
     let stopped = false;
     const t = window.setTimeout(() => setPortalReady(true), 0);
+    void clockAlerts().then((on) => !stopped && setAlerts(on), () => null);
     void fetchCrewCalendar().then((res) => !stopped && res.ok && setInstalls(buildInstalls(res.data, today).installs));
     return () => {
       stopped = true;
@@ -69,6 +81,7 @@ export default function CrewPage() {
         <h1 className="!text-xl font-black !normal-case !tracking-tight">{SECTIONS.find((s) => s.key === section)?.label}</h1>
         <DotsButton label="Crew options" title="Crew" actions={actions} onOpen={setMenu} />
       </div>
+      {message ? <div role="status" className="text-sm font-extrabold">{message}</div> : null}
       {section === "hours" ? <CrewTime installs={installs} today={today} timeOff={list ?? []} setupOpen={setupOpen} onSetup={setSetupOpen} tasksOpen={tasksOpen} onTasks={setTasksOpen} onMenu={setMenu} /> : section === "off" ? <CrewDaysOff list={list} installs={installs} onRefresh={load} /> : <CrewPeople />}
       {menu ? <ActionMenu menu={menu} onClose={closeMenu} /> : null}
       {portalReady

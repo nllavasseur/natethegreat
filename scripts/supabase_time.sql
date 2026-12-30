@@ -160,6 +160,14 @@ create trigger vf_mark_export_changed after insert or update or delete on public
 -- Clocks the person signed in in or out. The office's own time is only for job costs. p_action: 'in' (also switches jobs) or
 -- 'out'. p_at is the phone's time, used only when the tap was sent late.
 drop function if exists public.vf_punch(uuid, text, text, text, timestamptz, double precision, double precision, double precision);
+-- What to tell the office about a tap: null when it was only a switch.
+alter table public.vf_time_punches add column if not exists notice text null;
+alter table public.vf_time_punches add column if not exists happened_at timestamptz null;
+alter table public.vf_time_punches add column if not exists kind text null;
+alter table public.vf_time_punches add column if not exists job_name text null;
+alter table public.vf_time_punches add column if not exists task text null;
+alter table public.vf_time_punches add column if not exists told_at timestamptz null;
+
 create or replace function public.vf_punch(p_id uuid, p_action text, p_kind text, p_job text, p_at timestamptz, p_lat double precision, p_lng double precision, p_accuracy double precision, p_task text default null)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
@@ -221,6 +229,12 @@ begin
   if p_action = 'in' then
     insert into public.vf_time_entries (workspace_id, user_id, name, kind, job_id, job_name, task, in_at, in_late, in_lat, in_lng, in_accuracy)
     values (me.workspace_id, me.user_id, me.name, p_kind, p_job, jname, part, at, late, p_lat, p_lng, p_accuracy);
+  end if;
+  -- Starting or finishing, not switching. For scripts/supabase_clock_alerts.sql.
+  if p_action = 'out' or cur.id is null then
+    update public.vf_time_punches set notice = p_action, happened_at = at,
+      kind = case when p_action = 'in' then p_kind else cur.kind end, job_name = case when p_action = 'in' then jname else cur.job_name end, task = case when p_action = 'in' then part else cur.task end
+    where id = p_id;
   end if;
 end $$;
 

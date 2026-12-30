@@ -1,3 +1,4 @@
+import { sendClockNotices } from "@/lib/clockAlerts";
 import { isNotSetUp } from "@/lib/staff";
 import { supabase } from "@/lib/supabaseClient";
 import { DEFAULT_SETTINGS, isPause, type TimeEntry, type TimeKind, type TimeSettings } from "@/lib/timeMath";
@@ -101,6 +102,7 @@ export function sendPunches(userId: string): Promise<string> {
 
 async function sendAll(userId: string) {
   let refused = "";
+  let isSent = false;
   for (;;) {
     const p = queue().find((q) => q.userId === userId);
     if (!p) break;
@@ -120,13 +122,14 @@ async function sendAll(userId: string) {
         // Only the database saying no is final. Anything else is tried again.
         if (error.code !== "P0001") break;
         refused = `The office's list didn't have ${p.place?.name || "that job"} anymore, so that tap wasn't counted. Tell the office.`;
-      }
+      } else isSent = true;
     } catch {
       break;
     }
     saveQueue(queue().filter((q) => q.id !== p.id));
   }
   changed();
+  if (isSent) void sendClockNotices();
   return refused;
 }
 
