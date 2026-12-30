@@ -2824,7 +2824,7 @@ export default function QuotesPage() {
                     >
                       <span className="inline-flex items-center gap-2">
                         <span>Follow up</span>
-                        {followUps.waiting.length ? <span className="rounded-full border border-[rgba(255,255,255,.18)] bg-[rgba(0,0,0,.18)] px-2 py-[2px] text-[11px] font-black leading-none">{followUps.waiting.length}</span> : null}
+                        {followUps.waiting.length ? <span className="rounded-full bg-[rgb(230,50,50)] px-2 py-[3px] text-[11px] font-black leading-none text-white">{followUps.waiting.length}</span> : null}
                       </span>
                     </button>
                   </div>
