@@ -1541,7 +1541,7 @@ export default function QuotesPage() {
   }
 
   function filterPillClass(s: DraftEntry["status"] | "all") {
-    if (s === "all") return "bg-[rgba(150,80,255,.42)] border-[rgba(185,135,255,.80)]";
+    if (s === "all") return "bg-[rgba(255,255,255,.28)] border-[rgba(255,255,255,.65)]";
     return statusPillClass(s);
   }
 
