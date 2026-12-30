@@ -1,6 +1,6 @@
 import { openPhotos } from "@/components/PhotoHost";
-import { digPages, type DigTicket } from "@/lib/dig";
-import { digAnswers, digDates, digMembers, isInfoOnly, needsLook, notOnList, senderName, type DigAnswer } from "@/lib/digMail";
+import { digPages, readDig, type DigTicket } from "@/lib/dig";
+import { isInfoOnly, senderName, type DigAnswer } from "@/lib/digMail";
 import { clockTime, dayName, dayOf, momentOf } from "@/lib/timeMath";
 import React from "react";
 
@@ -27,13 +27,8 @@ export default function DigReplies({ dig, isSlide }: { dig: DigTicket; isSlide?:
     }
     setOpening("");
   };
-  // Ohio 811 sends its list again when more come in, so the newest one counts.
-  const summary = dig.replies.filter((r) => senderName(r.utility) === "Ohio 811").map((r) => ({ r, ...digAnswers(r.body) })).filter((x) => x.list.length).at(-1);
-  const told = dig.replies.filter((r) => senderName(r.utility) === "Ohio 811").map((r) => digMembers(r.body)).filter((l) => l.length).at(-1) ?? [];
-  const missing = notOnList(told, summary?.list ?? []);
-  const look = summary?.list.filter((a) => needsLook(a) && !isInfoOnly(a)) ?? [];
+  const { summary, missing, look, dates } = readDig(dig);
   const rest = summary?.list.filter((a) => !look.includes(a)) ?? [];
-  const dates = dig.replies.filter((r) => senderName(r.utility) === "Ohio 811").map((r) => digDates(r.body)).filter((d) => d.from || d.by).at(-1);
   const [now] = React.useState(() => Date.now());
   const isPast = (d: { day: string; time: string }) => new Date(momentOf(d.day, d.time)).getTime() < now;
   const warned = dig.replies.filter((r) => r.high);

@@ -5,10 +5,16 @@ import React from "react";
 import DigReplies from "@/components/DigReplies";
 import { openPhotos } from "@/components/PhotoHost";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
-import { DIG_CHANGED, fetchDigs, splitDigs, setDigJob, setDigNote, type DigTicket } from "@/lib/dig";
+import { DIG_CHANGED, digState, fetchDigs, splitDigs, setDigJob, setDigNote, type DigState, type DigTicket } from "@/lib/dig";
 import { addInstallPhoto, fetchInstallPhotos, type InstallPhoto } from "@/lib/installPhotos";
 import { supabase } from "@/lib/supabaseClient";
 
+const STATES: Record<DigState, [string, string]> = {
+  clear: ["All answers in", "text-[rgb(150,240,190)]"],
+  look: ["Needs a look", "text-[rgb(255,150,150)]"],
+  waiting: ["Waiting on answers", "text-[rgb(255,214,10)]"],
+  expired: ["Expired", "text-[rgba(255,255,255,.75)]"]
+};
 const FAILED = "That didn't save. Check your signal and try again.";
 const photoNote = (ticket: string) => `Dig ticket ${ticket}`;
 
@@ -108,6 +114,15 @@ export default function DigTickets({ jobId, isOffice, canAdd = true, empty = nul
   const ticket = (d: DigTicket) => <Ticket key={d.ticket} dig={d} jobId={jobId} isOffice={isOffice} canAdd={canAdd} photos={photos} onPhotos={loadPhotos} />;
   return frame(
     <>
+      {digs.length > 1 ? (
+        <div className="mb-3 rounded-xl border border-[rgba(255,255,255,.22)] p-3 text-[14px]">
+          <div className="font-extrabold">{digs.length} tickets on this job</div>
+          {[...now, ...older].map((d) => {
+            const [text, color] = STATES[digState(d)];
+            return <div key={d.ticket} className="mt-1 flex justify-between gap-3"><span className="font-extrabold tabular-nums">{d.ticket}</span><span className={"text-right font-extrabold " + color}>{text}</span></div>;
+          })}
+        </div>
+      ) : null}
       {now.map(ticket)}
       {older.length ? (
         <details className="border-t border-[rgba(255,255,255,.2)] pt-2">

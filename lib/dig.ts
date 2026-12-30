@@ -1,6 +1,6 @@
 import type { JobPhoto } from "@/lib/jobPhotos";
 import { pdfPages } from "@/lib/pdfPages";
-import { digDates, senderName } from "@/lib/digMail";
+import { digAnswers, digDates, digMembers, isInfoOnly, needsLook, notOnList, senderName } from "@/lib/digMail";
 import { isNotSetUp } from "@/lib/staff";
 import { momentOf } from "@/lib/timeMath";
 import { supabase } from "@/lib/supabaseClient";
@@ -8,17 +8,36 @@ import { supabase } from "@/lib/supabaseClient";
 export type DigReply = { id: string; ticket: string; utility: string; subject: string; body: string; high: boolean; pdf_names: string[]; received_at: string };
 export type DigTicket = { ticket: string; address: string; place: string; quote_id: string | null; matched_by: string | null; dismissed: boolean; note: string; created_at: string; replies: DigReply[] };
 
-// Past the day digging had to start by.
-const isExpired = (dig: DigTicket) => {
-  const by = dig.replies.filter((r) => senderName(r.utility) === "Ohio 811").map((r) => digDates(r.body).by).filter((d) => d !== null).at(-1);
-  return Boolean(by) && new Date(momentOf(by!.day, by!.time)).getTime() < Date.now();
-};
-// Expired, with a newer ticket on the same job that isn't.
+// What Ohio 811 has said about a ticket. It sends its list again when more answers come
+// in, so the newest one counts.
+export function readDig(dig: DigTicket) {
+  const from811 = dig.replies.filter((r) => senderName(r.utility) === "Ohio 811");
+  const summary = from811.map((r) => ({ r, ...digAnswers(r.body) })).filter((x) => x.list.length).at(-1);
+  const told = from811.map((r) => digMembers(r.body)).filter((l) => l.length).at(-1) ?? [];
+  const missing = notOnList(told, summary?.list ?? []);
+  const look = summary?.list.filter((a) => needsLook(a) && !isInfoOnly(a)) ?? [];
+  const dates = from811.map((r) => digDates(r.body)).filter((d) => d.from || d.by).at(-1);
+  return { summary, missing, look, dates, isClear: Boolean(summary?.isAll) && !missing.length && !look.length };
+}
+
+export type DigState = "clear" | "look" | "waiting" | "expired";
+export function digState(dig: DigTicket): DigState {
+  const { summary, look, dates, isClear } = readDig(dig);
+  // Past the day digging had to start by.
+  if (dates?.by && new Date(momentOf(dates.by.day, dates.by.time)).getTime() < Date.now()) return "expired";
+  return isClear ? "clear" : summary && (look.length || !summary.isAll) ? "look" : "waiting";
+}
+// The newest one that's cleared goes first, so a ticket called in again takes over once its
+// answers are in, not before. Older: expired, with a newer ticket on the same job that isn't.
 export function splitDigs(digs: DigTicket[]): { now: DigTicket[]; older: DigTicket[] } {
+  const states = new Map(digs.map((d) => [d.ticket, digState(d)]));
   // Their numbers start with the day they were called in.
-  const newest = digs.filter((d) => !isExpired(d)).map((d) => d.ticket).sort().at(-1) ?? "";
-  const older = digs.filter((d) => isExpired(d) && d.ticket < newest);
-  return { now: digs.filter((d) => !older.includes(d)), older };
+  const sorted = [...digs].sort((a, b) => b.ticket.localeCompare(a.ticket));
+  const newest = sorted.find((d) => states.get(d.ticket) !== "expired")?.ticket ?? "";
+  const older = sorted.filter((d) => states.get(d.ticket) === "expired" && d.ticket < newest);
+  const now = sorted.filter((d) => !older.includes(d));
+  const top = now.find((d) => states.get(d.ticket) === "clear");
+  return { now: top ? [top, ...now.filter((d) => d !== top)] : now, older };
 }
 
 export const DIG_CHANGED = "vf-dig-changed";
