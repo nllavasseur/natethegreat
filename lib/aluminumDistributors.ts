@@ -97,7 +97,8 @@ export const afdImage = (s: AfdStyle) => `/style-thumbs/aluminum/afd/${s.image ?
 // By the name a job has it under.
 export const afdStyle = (name: string) => AFD_STYLES.find((s) => (s.ours ?? s.name) === name);
 export const isAfdOnly = (name: string) => Boolean(afdStyle(name)) && !afdStyle(name)!.ours;
-export const afdHeights = (name: string) => Object.keys(afdStyle(name)?.panels ?? {}).map(Number);
+// The heights a style comes in. Ours are offered in the same ones wherever they're from.
+export const aluminumHeights = (name: string) => (afdStyle(name) ? Object.keys(afdStyle(name)!.panels).map(Number) : [48]);
 
 const feet = (h: number) => (h === 54 ? "4.5'" : `${h / 12}'`);
 const NAMES: Record<AluminumKind, (style: string, h: number) => string> = {
@@ -138,7 +139,7 @@ export function afdPart(style: string, height: number, kind: AluminumKind): (Afd
 }
 const KINDS = Object.keys(NAMES) as AluminumKind[];
 export const AFD_PARTS: AfdPart[] = [
-  ...new Map(AFD_STYLES.flatMap((s) => afdHeights(s.ours ?? s.name).flatMap((h) => KINDS.map((kind) => afdPart(s.ours ?? s.name, h, kind)!))).map(({ key, name, price }) => [key, { key, name, price }])).values()
+  ...new Map(AFD_STYLES.flatMap((s) => aluminumHeights(s.ours ?? s.name).flatMap((h) => KINDS.map((kind) => afdPart(s.ours ?? s.name, h, kind)!))).map(({ key, name, price }) => [key, { key, name, price }])).values()
 ];
 const partByKey = new Map(AFD_PARTS.flatMap((p) => [p.key, p.name].map((k) => [k, p] as const)));
 export const afdPartOf = (keyOrName: string) => partByKey.get(keyOrName);
@@ -147,7 +148,7 @@ export const isAfdKey = (key: unknown): key is string => typeof key === "string"
 // The same part at each. Weatherables has no Terrier gates over 48".
 export type AluminumMatch = { ours: { key: string; name: string; style: string }; theirs: AfdPart; theirStyle: string };
 export const ALUMINUM_MATCHES: AluminumMatch[] = AFD_STYLES.filter((s) => s.ours).flatMap((s) =>
-  afdHeights(s.ours!).flatMap((h) =>
+  aluminumHeights(s.ours!).flatMap((h) =>
     KINDS.filter((kind) => s.ours !== "Terrier" || !kind.endsWith("60")).map((kind) => ({ ours: { key: catalogKey(s.ours!, h, kind), name: NAMES[kind](s.ours!, h), style: s.ours! }, theirs: afdPart(s.ours!, h, kind)!, theirStyle: s.name }))
   )
 );

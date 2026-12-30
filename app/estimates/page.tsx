@@ -16,7 +16,7 @@ import { IconCamera, IconChevronRight, IconPhoto, IconRefresh, IconTrash } from 
 import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
 import { NewPrice, OldMark, OldPrice } from "@/components/OldPrice";
 import AluminumDistributorPicker from "@/components/AluminumDistributorPicker";
-import { afdHeights, afdImage, afdPartNamed, afdStyle, AFD_STYLES, aluminumName, DISTRIBUTORS, estimateKeysOf, isAfdKey, isAfdOnly, matchOf, sheetKeysOf, SHIPPING, withCatalogKeys, type AfdStyle, type AluminumDistributor } from "@/lib/aluminumDistributors";
+import { afdImage, afdPartNamed, afdStyle, AFD_STYLES, aluminumHeights, aluminumName, DISTRIBUTORS, estimateKeysOf, isAfdKey, isAfdOnly, matchOf, sheetKeysOf, SHIPPING, withCatalogKeys, type AfdStyle, type AluminumDistributor } from "@/lib/aluminumDistributors";
 import { sheetName, usePriceChecks } from "@/lib/priceChecks";
 import { priceOf, readAddon, saveAddon } from "@/lib/contracts";
 import { openInMaps } from "@/lib/maps";
@@ -1682,14 +1682,7 @@ function EstimatesPageInner() {
 
   const aluminumAllowedPanelHeights = useMemo(() => {
     if (selectedFenceType !== "aluminum") return [48];
-    const style = String(selectedStyle?.name || "");
-    if (isAfdOnly(style)) return afdHeights(style);
-    if (style === "Mansfield") return [48, 60];
-    if (style === "Atlantic") return [48];
-    if (style === "Pacific") return [54];
-    if (style === "Toledo") return [48, 60];
-    if (style === "Terrier") return [48];
-    return [48];
+    return aluminumHeights(String(selectedStyle?.name || ""));
   }, [selectedFenceType, selectedStyle?.name]);
 
   useEffect(() => {
@@ -1942,6 +1935,9 @@ function EstimatesPageInner() {
 
   const [todaysRates, setTodaysRates] = useState(() => ratesFrom(null));
   // What a new estimate would use, whatever this one was saved with.
+  // The aluminum a saved quote was priced with. On a job with more than one fence, it could be
+  // the wrong height before.
+  const [savedAluminum, setSavedAluminum] = useState<{ names: string[]; total: number } | null>(null);
   // The prices a saved quote had when it was opened.
   const [quoted, setQuoted] = useState<{ prices: Record<string, number>; typed: Record<string, number>; byHand: Record<string, number> } | null>(null);
   const [isUpdated, setIsUpdated] = useState(false);
@@ -3583,7 +3579,7 @@ function EstimatesPageInner() {
       const hRaw = Math.max(1, Math.floor(Number(materialsDetails.aluminumPanelHeight) || 48));
       const isAfd = materialsDetails.aluminumDistributor === "afd" || isAfdOnly(style);
       // By this fence's own style, whichever one is open.
-      const allowedHeights = isAfd ? afdHeights(style) : aluminumAllowedPanelHeights;
+      const allowedHeights = aluminumHeights(style);
       const h = allowedHeights.includes(hRaw) ? hRaw : Math.max(1, Math.floor(Number(allowedHeights[0]) || hRaw));
 
       const w = 6;
@@ -3933,7 +3929,13 @@ function EstimatesPageInner() {
       }
 
       const merged = allRows.reduce((acc, r) => {
-        const key = `${canonicalMaterialsMergeKey(r.name)}__${r.unit}${isAfdKey(r.priceKey) ? `__${r.priceKey}` : ""}`;
+        let key = `${canonicalMaterialsMergeKey(r.name)}__${r.unit}${isAfdKey(r.priceKey) ? `__${r.priceKey}` : ""}`;
+        // The height isn't in that, so another height of the same style gets a line of its own.
+        const match = matchOf(r.name);
+        if (match && acc.has(key) && acc.get(key)!.name !== r.name) {
+          key += `__${match.ours.key}`;
+          if (!r.priceKey) r = { ...r, priceKey: match.ours.key };
+        }
         const prev = acc.get(key);
         if (prev) {
           const prevIds = Array.isArray((prev as any).__cardIds) ? ((prev as any).__cardIds as string[]) : [];
@@ -4128,6 +4130,14 @@ function EstimatesPageInner() {
     }
   }, [baseComboCardId, comboCards, fenceBuilder, materialUnitPrices, segments, takeoffQtyOverrides, takeoffUnitPriceOverrides]);
 
+  const wrongHeights = !savedAluminum || comboCards.length < 2 ? [] : comboCards.flatMap((c) => {
+    const style = c.fenceType === "aluminum" ? c.selectedStyle?.name ?? "" : "";
+    const h = Number(c.materialsDetails.aluminumPanelHeight);
+    if (!aluminumHeights(style).includes(h) || !generatedMaterials.some((m) => m.name === aluminumName(style, h, "panel"))) return [];
+    const isSaved = savedAluminum.names.some((n) => matchOf(n)?.ours.style === style) && !savedAluminum.names.includes(aluminumName(style, h, "panel"));
+    return isSaved ? [`${h === 54 ? "4.5" : h / 12}' ${style}`] : [];
+  });
+
   // This fence's aluminum at each distributor, taxed, with shipping. Amounts and prices typed
   // on the lines count. Null when only one of them has the style.
   const aluminumCosts = (() => {
@@ -4224,7 +4234,8 @@ function EstimatesPageInner() {
     const price = typed === undefined ? Number((takeoffUnitPriceOverrides as any)[k]) : typed.trim() === "" ? NaN : Number(typed);
     const name = String((m as any).name || "").trim();
     const priceKey = typeof (m as any).priceKey === "string" ? String((m as any).priceKey).trim() : "";
-    const sheetKey = priceKey || sheetName(name);
+    // The Price Sheet has Weatherables' aluminum by name.
+    const sheetKey = priceKey && (isAfdKey(priceKey) || !matchOf(name)) ? priceKey : sheetName(name);
     const was = (m as any).__vinyl?.base ?? getUnitPriceFromMap({ materialUnitPrices, name, priceKey: priceKey || undefined });
     return { sheetKey, price, isChanged: Boolean(sheetKey) && Number.isFinite(price) && price >= 0 && Math.abs(price - was) >= 0.005 };
   }
@@ -4408,7 +4419,7 @@ function EstimatesPageInner() {
       (!projectPhotoUrl || projectPhotoUrl.startsWith("data:")) &&
       !sanitizePhotosForStorage({ projectPhotoDataUrl, preInstallPhotos }).projectPhotoDataUrl;
     if (photoWouldBeLost || saving || savingAsNew || photoScanBusy || preInstallPendingCount > 0) throw new Error("busy");
-    return { ...buildUnsavedSnapshot(), cloneParam, extraPostSize, takeoffManualItems, takeoffPerPanelAddons, takeoffManualDraft, loadedStatus, quoted };
+    return { ...buildUnsavedSnapshot(), cloneParam, extraPostSize, takeoffManualItems, takeoffPerPanelAddons, takeoffManualDraft, loadedStatus, quoted, savedAluminum };
   }
 
   function loadNewVersion() {
@@ -4717,6 +4728,7 @@ function EstimatesPageInner() {
   // True once it's saved for everyone, not only on this phone.
   async function save(): Promise<boolean> {
     let isShared = false;
+    if (heightFix && !window.confirm(`${heightFix.styles} on this job was priced at the wrong height before. Saving changes the total from ${money(heightFix.was)} to ${money(grandTotal)}.${loadedStatus === "sold" || loadedStatus === "complete" ? " That changes what they owe." : ""} Save it?`)) return false;
     const id = draftId || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     setSaving(true);
     setSaveError(null);
@@ -4742,6 +4754,7 @@ function EstimatesPageInner() {
       try {
         writeDraftStore(store);
         localWriteOk = true;
+        setSavedAluminum(null);
       } catch (e) {
         if (!isQuotaError(e)) {
           try {
@@ -4885,6 +4898,7 @@ function EstimatesPageInner() {
       try {
         tryWrite(store);
         localWriteOk = true;
+        setSavedAluminum(null);
       } catch (e) {
         if (!isQuotaError(e)) {
           try {
@@ -6417,6 +6431,8 @@ function EstimatesPageInner() {
     return Math.round(v * 100) / 100;
   }, [additionalFeesTotal, laborBaseTotal, materialsDepositTotal, removalTotal]);
 
+  const heightFix = wrongHeights.length && Math.abs(grandTotal - savedAluminum!.total) >= 0.01 ? { styles: wrongHeights.join(" and "), was: savedAluminum!.total } : null;
+
   const sharedTotal = useMemo(() => {
     const lf = Number(totalLf) || 0;
     const sLf = Number(sharedLf) || 0;
@@ -6843,6 +6859,7 @@ function EstimatesPageInner() {
     startWithTodaysPrices();
     setLoadedStatus("");
     setQuoted(null);
+    setSavedAluminum(null);
     setIsUpdated(false);
     setTakeoffUnitPriceOverrides({});
     setTakeoffUnitPriceOverrideDrafts({});
@@ -6950,6 +6967,7 @@ function EstimatesPageInner() {
     startWithTodaysPrices();
     setLoadedStatus("");
     setQuoted(null);
+    setSavedAluminum(null);
     setIsUpdated(false);
     setTakeoffUnitPriceOverrides({});
     setTakeoffUnitPriceOverrideDrafts({});
@@ -7484,6 +7502,10 @@ function EstimatesPageInner() {
       }));
     }
     setLoadedStatus(String((d as any).loadedStatus ?? d.status ?? ""));
+    {
+      const names = (Array.isArray((d as any).takeoffMaterials) ? (d as any).takeoffMaterials : []).map((m: any) => String(m?.name || "")).filter((n: string) => matchOf(n));
+      setSavedAluminum((d as any).savedAluminum ?? (names.length && Number(d.totals?.total) > 0 ? { names, total: Number(d.totals?.total) } : null));
+    }
     {
       const incoming = savedPrices(d);
       const patch: Record<string, number> = {};
@@ -13706,6 +13728,11 @@ function EstimatesPageInner() {
           </div>
         </div>
 
+        {heightFix ? (
+          <div role="alert" className="mt-3 rounded-xl border-2 border-[rgb(255,214,10)] p-3 text-[13px]">
+            <b>{heightFix.styles} was priced at the wrong height before.</b> This was saved at {money(heightFix.was)}. With the right height, it&apos;s {money(grandTotal)}. Nothing changes unless you save.
+          </div>
+        ) : null}
         {hasOldRates ? (
           <div className="mt-3 rounded-xl border border-[rgba(255,214,10,.5)] bg-[rgba(255,214,10,.10)] p-3 text-[13px]">
             <div className="font-extrabold">Priced with your old rates</div>
