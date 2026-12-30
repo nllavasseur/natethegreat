@@ -236,10 +236,15 @@ export function buildSoldQueue({ drafts, workdays, today0 }: { drafts: DraftEntr
   const underWay = new Set<string>();
   const underWayIds = new Set<string>();
   const starts = soldJobs.map((d) => ({ d, start: startOf(d) })).filter((x) => x.start);
-  // The sure ones first: two can be held for one day, and only one of them started.
-  [...starts.filter((x) => x.start!.isSure), ...starts.filter((x) => !x.start!.isSure)].forEach(({ d, start }) => {
+  // Whoever started first keeps their days. A mark from an earlier day is trusted before a
+  // hold that's passed: two can be held for one day, and only one of them started. One made
+  // today comes last: if the job before it grew a day, that one's still going.
+  const trust = (x: { iso: string; isSure: boolean }) => (!x.isSure ? 1 : x.iso < toKey(today0) ? 0 : 2);
+  const taken = new Set<string>();
+  starts.sort((a, b) => trust(a.start!) - trust(b.start!) || a.start!.iso.localeCompare(b.start!.iso)).forEach(({ d, start }) => {
     const days = daysFrom(d, start!.iso);
-    if (!start!.isSure && days.some((day) => occupied.has(toKey(day)))) return;
+    if (taken.has(toKey(days[0])) || (!start!.isSure && days.some((day) => occupied.has(toKey(day)) || taken.has(toKey(day))))) return;
+    days.forEach((day) => taken.add(toKey(day)));
     startedById.set(String((d as any).id), start!.iso);
     const end = days[days.length - 1];
     if (end.getTime() < today0.getTime()) return;

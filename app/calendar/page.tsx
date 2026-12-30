@@ -4,7 +4,7 @@ import React from "react";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
-import { DEFAULT_WORKSPACE_ID, fetchCalendarEntries, fetchDraft, fetchDrafts, fetchJobStatuses, fetchQuotesEntries, patchEntriesStatus, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
+import { DEFAULT_WORKSPACE_ID, fetchCalendarEntries, fetchDraft, fetchDrafts, fetchJobStatuses, fetchQuotesEntries, fetchStarts, patchEntriesStatus, resolveWorkspaceId, upsertDraft } from "@/lib/draftsStore";
 import {
   deleteCanonicalJob,
   fetchCanonicalCalendarBlockouts,
@@ -1230,6 +1230,17 @@ export default function CalendarPage() {
         }
       }
 
+      // The same marks the crew's calendar goes by, so the two can't disagree.
+      try {
+        const soldIds = remoteList.filter((d) => d.status === "sold" && !(d as any).calendarHidden).map((d) => String(d.id));
+        const starts = await withTimeout(fetchStarts(soldIds), 3000);
+        if (starts) remoteList = remoteList.map((d) => {
+          const start = starts.get(String(d.id));
+          return start && (start.queueLocked != null || start.queueLockedAt != null) ? ({ ...d, ...start } as DraftEntry) : d;
+        });
+      } catch {
+      }
+
       // Re-read local store right before merge so recent local mutations (toggles, locks, moves)
       // can't be overwritten by a stale snapshot captured before the remote fetch finished.
       saveClosedJobs(closedJobs);
@@ -2345,8 +2356,10 @@ export default function CalendarPage() {
         if (!isQueueLocked(j) && Number(j.queueLockedAt) !== UNLOCKED_BY_HAND) autoSetLocked(j, true, j.installDate);
         return;
       }
-      // Older data can have others locked to a day; those go back in line.
-      if (i && j.queueLocked === true) autoSetLocked(j, false);
+      // Older data can have others locked to a day; those go back in line. So does one marked
+      // as started today, once the job before it needs today too.
+      const isMarkedToday = Number(j.queueLockedAt) > 0 && toKey(new Date(Number(j.queueLockedAt))) === todayIso;
+      if ((i || isMarkedToday) && j.queueLocked === true) autoSetLocked(j, false);
     });
   }, [soldQueue, setQueueLocked, today0, weekends.isFresh]);
 

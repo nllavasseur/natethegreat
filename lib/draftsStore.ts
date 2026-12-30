@@ -1007,3 +1007,14 @@ export async function uploadDraftPhoto(params: {
     return { ok: false as const, reason: "error" as const, error: e, url: "", path: "" };
   }
 }
+
+// Which sold jobs have started, and when. The calendar's lists don't carry it.
+export async function fetchStarts(ids: string[]): Promise<Map<string, { queueLocked?: boolean; queueLockedAt?: number }> | null> {
+  if (!supabaseConfigured || !ids.length) return null;
+  const { data, error } = await supabase
+    .from("drafts")
+    .select("draft_id,queueLocked:draft->queueLocked,queueLockedAt:draft->queueLockedAt")
+    .eq("workspace_id", resolveWorkspaceId())
+    .in("draft_id", ids);
+  return error ? null : new Map((data as any[]).map((r) => [String(r.draft_id), { queueLocked: r.queueLocked ?? undefined, queueLockedAt: r.queueLockedAt ?? undefined }]));
+}

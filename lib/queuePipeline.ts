@@ -463,7 +463,7 @@ export async function setQueueLocked(params: {
 
   // The calendar tidies up from what this device had. If the job has been held, moved or
   // started since, that would undo it, so it only catches up.
-  const place = (d?: QueueDraft) => [isQueueLocked(d), Number(d?.queueLockedAt) || 0, String(d?.holdDate || "").slice(0, 10)].join();
+  const place = (d?: QueueDraft) => [isQueueLocked(d), Number(d?.queueLockedAt) || 0, String(d?.holdDate || "").slice(0, 10), Number(d?.laborDays) > 0 ? Number(d?.laborDays) : Number((d as any)?.laborManualDays) || 0].join();
   const res = await editPlace(params.id, params.fallback, (prev, isSure) => !params.byHand && !isSure ? null : !params.byHand && place(prev) !== place(params.fallback) ? prev : ({
     ...prev,
     id: String(params.id),
