@@ -52,6 +52,8 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - Unframed board on board: same rails as standard. Horizontal: 5.5" boards, 1/4" apart, 2" off the ground. Basket weave: no rails, 2x2s centered on
   the posts and one in the middle, boards tight. 1x4 shadowbox: 6' boards 2" off the ground, cap on top. Split rail: set by the posts.
 - Hog wire (he calls it cattle panel) has a top cap, a 2x4x16 besides the five 2x4x8s a panel. On by default for new estimates.
+- Nate checked these and the math is right as is, so don't raise them again: 4 rails a panel on Casto and Mary Jane, no 2x2s on Mary Jane,
+  13 boards on 6' horizontal, 14 on basket weave.
 - Four rail poplar gets a box of 3" nails (`fourRailPoplarNails`, new estimates only). He's checking A & M, lattice panel and hog wire's height.
 
 ## Vinyl spec sheets
