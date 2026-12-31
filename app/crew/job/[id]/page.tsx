@@ -160,7 +160,10 @@ export default function CrewJobPage() {
   // A section with no style of its own belongs to the first.
   const all = job.builds ?? [];
   const buildOf = (s: CrewJob["segments"][number]) => all.find((b) => b.id && b.id === s.build) ?? all[0];
-  const drawings = woodSlides(all.map((b) => ({ ...b, runs: fence.filter((s) => buildOf(s) === b).map((s) => ({ label: s.label || "", feet: s.length, hasGate: s.gate !== "none" })) })));
+  // Whether the rails are 16' isn't sent, but it's on the materials list. With more than one fence there's no telling whose.
+  const [has8, has16] = [8, 16].map((n) => job.materials.some((m) => m.name.startsWith(`2x4 ${n}'`)));
+  const isLong = all.length === 1 && has8 !== has16 ? has16 : undefined;
+  const drawings = woodSlides(all.map((b) => ({ ...b, details: { ...b.details, scallopedUse16FtRails: isLong, shadowboxUse16FtRails: isLong }, runs: fence.filter((s) => buildOf(s) === b).map((s) => ({ label: s.label || "", feet: s.length, hasGate: s.gate !== "none" })) })));
   const allPhotos = [...drawings, ...photos, ...(installPhotos ?? []).map((p) => ({ src: p.src, note: installPhotoCaption(p) }))];
   const builds = all
     .map((build) => ({

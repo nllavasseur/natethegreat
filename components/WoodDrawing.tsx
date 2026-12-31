@@ -1,5 +1,5 @@
 import { feetInches, inches } from "@/lib/tape";
-import { GRID, type WoodBuild } from "@/lib/woodSpecs";
+import { GRID, SCALLOP, type WoodBuild } from "@/lib/woodSpecs";
 
 const WOODS: Array<[RegExp, string, string]> = [
   [/tone/i, "#b27a48", "#6d4524"],
@@ -32,11 +32,12 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
   const isBehind = !b.isFramed && Boolean(b.pickets);
   const hasFrontPosts = !isBehind;
   // How far the posts stand above the fence.
-  const over = b.hasPostCaps ? 3 : 0;
+  const isCapStyle = b.isFramed && b.hasPostCaps;
+  const over = isCapStyle ? 3.5 : b.hasPostCaps ? 3 : 0;
   // The part above the pickets on the fancier ones.
   const topBand = b.top === "grid" ? GRID.tall + 3.3 : b.top ? 13 : 0;
   const capIn = b.hasCap ? 1.5 : 0;
-  const bodyTop = top + capIn;
+  const bodyTop = top + (isCapStyle ? over : capIn);
 
   // From the top of the post, not the cap or the pickets.
   const postTop = b.postTopIn ? ground - b.postTopIn : bodyTop - over;
@@ -47,7 +48,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
     if (!b.pickets) return null;
     const { spacing, width, layout } = b.pickets;
     const count = Math.ceil((to - from) / spacing);
-    const dip = (x: number) => (b.isScalloped ? 9 * Math.sin((Math.PI * Math.min(across, Math.max(0, x - left))) / across) : 0);
+    const dip = (x: number) => (b.isScalloped ? SCALLOP * Math.sin((Math.PI * Math.min(across, Math.max(0, x - left))) / across) : 0);
     const one = (i: number, shift: number, look: typeof wood, isDogEar: boolean) => {
       const x = from + i * spacing + shift;
       const w = Math.min(width, to - x);
@@ -68,7 +69,8 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
     return Array.from({ length: gaps - 1 }, (_, i) => inside[0] + gap + i * (gap + 1.5));
   })();
   // Behind the pickets, so just their outline.
-  const railYs = b.marks.length && !b.isFramed ? b.marks.map((m) => (postTop + m.at + 1.75 - top) / tall) : b.rails === 2 ? [b.isScalloped ? 0.26 : 0.16, 0.84] : b.rails === 4 ? [0.09, 0.36, 0.63, 0.9] : [b.isScalloped ? 0.24 : 0.12, 0.5, 0.88];
+  const scalloped = b.marks.length ? (b.marks[0].at + 1.75) / tall : 0.2;
+  const railYs = b.marks.length === b.rails && !b.isFramed ? b.marks.map((m) => (postTop + m.at + 1.75 - top) / tall) : b.rails === 2 ? [b.isScalloped ? scalloped : 0.16, 0.84] : b.rails === 4 ? [0.09, 0.36, 0.63, 0.9] : [b.isScalloped ? scalloped : 0.12, 0.5, 0.88];
 
   const mesh = (y0: number, y1: number, step: number) => (
     <g stroke="#6d757a" strokeWidth={step > 3 ? 0.55 : 0.3}>
@@ -138,6 +140,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
           {b.isMiddleBehind ? (
             <path d={`M${inside[0]} ${(bodyTop + bottomRail) / 2}H${inside[1]}m0 3.5H${inside[0]}`} stroke={edge} strokeWidth="0.6" strokeDasharray="2 1.6" fill="none" />
           ) : null}
+          {isCapStyle ? board("flat", inside[0], bodyTop - 1.5, inside[1] - inside[0], 1.5) : null}
           {board("bottom", inside[0], bottomRail, inside[1] - inside[0], 3.5)}
         </>
       );

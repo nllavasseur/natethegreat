@@ -12,6 +12,8 @@ const FOUR_INCH = 3.5;
 const OFF_GROUND = 2;
 const RAIL = 3.5;
 const MIDDLE_IN = 22;
+// With post caps the post is this much taller: 1 1/2" for the 2x4 on top of the rail and trim, 2" for the cap to sit on.
+const CAP_POST = 3.5;
 // Standard and shadowbox: 68" of post for a 6' fence, with pickets 4" past it. Top rail 2" down the post,
 // the top of the bottom one 11" off the ground, and the rest evenly between.
 const PAST_POST = 4;
@@ -20,6 +22,11 @@ const BOTTOM_RAIL = 11;
 // Rail styles with a roll of wire: it starts at the same 2", with a rail along the top and bottom of it.
 const WIRE = 48;
 const BOARD = 5.5;
+// Scalloped: how far it dips, then 1" to the top rail. Rails between the posts can sit lower
+// than 16' ones, which go by BOTTOM_RAIL.
+export const SCALLOP = 6;
+const BELOW_SCALLOP = 1;
+const BETWEEN_POSTS = 4;
 const DEPTHS: Record<number, number> = { 8: 27, 10: 36 };
 
 export type WoodBuild = {
@@ -168,13 +175,15 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     // Nate's photos of these two have trim at the top and bottom only.
     build.hasMiddle = !isShort && key !== "2 trim picture framed" && (kind === "wood_am" || d.pictureFrameTrimPieces !== 2);
     build.isMiddleBehind = !build.hasMiddle && !build.top && build.rails > 2;
-    if (!build.top && !caps) {
-      build.postTopIn = build.heightIn + OFF_GROUND;
-      const bottom = build.postTopIn - OFF_GROUND - RAIL;
-      if (build.hasMiddle) build.marks.push({ at: MIDDLE_IN, what: "top of the middle trim" });
-      if (build.isMiddleBehind) build.marks.push({ at: bottom / 2, what: "top of the middle 2x4, centered" });
-      build.marks.push({ at: bottom, what: "top of the bottom rail" });
-    } else if (!build.top && build.hasMiddle) build.marks.push({ at: MIDDLE_IN, what: "top of the middle trim" });
+    // Post caps change how far the post sticks up, not where the rails are.
+    const above = caps ? CAP_POST : 0;
+    build.postTopIn = build.heightIn + OFF_GROUND + above;
+    const bottom = build.postTopIn - OFF_GROUND - RAIL;
+    if (caps) build.marks.push({ at: above, what: "top of the rail and trim, with a 2x4 flat on top of it" });
+    // Nate hasn't given the middle for ones with a design at the top.
+    if (build.hasMiddle && !build.top) build.marks.push({ at: above + MIDDLE_IN, what: "top of the middle trim" });
+    if (build.isMiddleBehind) build.marks.push({ at: (above + bottom) / 2, what: "top of the middle 2x4, centered" });
+    build.marks.push({ at: bottom, what: "top of the bottom rail" });
     panel(build.rails, `2x4x8 rails, ${lower(rail)}`);
     if (cap) panel(0.5, `2x4x16 top cap, ${lower(d.topCapMaterial || rail)}`);
     panel(kind === "wood_board_on_board_fence" ? 22.5 : perPanel, `6' pickets, ${picket}`);
@@ -191,6 +200,16 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     build.rails = tall >= 6 ? 3 : 2;
     build.pickets = side;
     build.isScalloped = true;
+    {
+      const first = SCALLOP + BELOW_SCALLOP;
+      const last = build.heightIn - (long ? BOTTOM_RAIL : BETWEEN_POSTS + RAIL);
+      build.marks.push({ at: first, what: `top of the top rail, ${inches(BELOW_SCALLOP)} below the scallop` });
+      // Which rails it is decides the rest.
+      if (long !== undefined) {
+        if (build.rails > 2) build.marks.push({ at: (first + last) / 2, what: "top of the middle rail, centered" });
+        build.marks.push({ at: last, what: "top of the bottom rail" });
+      }
+    }
     panel(long ? build.rails / 2 : build.rails, `${railSize(long)} rails, ${lower(rail)}`);
     panel(perPanel, `6' pickets, ${picket}`);
   } else if (kind === "wood_shadowbox") {
@@ -283,7 +302,13 @@ export function woodSpec(name: string, details?: MaterialsDetails, runs: Run[] =
   add("Post depth", b.depthIn > 0 && `${inches(b.depthIn)} in the ground`);
   const wanted = DEPTHS[d.postSize] ?? 0;
   add("Check the posts", b.postTopIn > 0 && wanted > 0 && !b.depthIn && `An ${d.postSize}' post is too short for ${inches(b.postTopIn)} up and ${inches(wanted)} down. It would only be ${inches(d.postSize * 12 - b.postTopIn)} in the ground. Ask Nate or Cam.`);
-  b.marks.forEach((m, i) => add(i ? "" : b.isFromRail ? "Down from the top of the top rail" : "Down from the top of the post", `${inches(m.at)} to the ${m.what}`));
+  b.marks.forEach((m, i) => add(i ? "" : b.isFromRail ? "Down from the top of the top rail" : b.isScalloped ? "Down from the top of the tallest picket" : "Down from the top of the post", `${inches(m.at)} to the ${m.what}`));
+  if (b.isScalloped) {
+    const between = `${inches(BETWEEN_POSTS)} from the ground to the bottom of it`;
+    const long = `${inches(BOTTOM_RAIL)} from the ground to the top of it`;
+    add("Scallop", `${inches(SCALLOP)} deep`);
+    add("Bottom rail", d.scallopedUse16FtRails === undefined ? `Rails between the posts: ${between}. 16' rails: ${long}` : d.scallopedUse16FtRails ? long : between);
+  }
   add("Wire", b.mesh === "roll" && (b.kind === "wood_split_rail" ? `Starts ${inches(OFF_GROUND)} off the ground` : `${inches(WIRE)} tall, starting ${inches(OFF_GROUND)} off the ground`));
   add("Bottom rail", (b.isFramed || ["wood_hog_wire", "wood_wire_mesh", "wood_four_rail_poplar", "wood_4_rail_wire_mesh"].includes(b.kind)) && `${inches(OFF_GROUND)} off the ground`);
   runs.forEach((r, i) => {

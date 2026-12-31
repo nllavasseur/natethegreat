@@ -39,7 +39,9 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
   Standard and plain shadowbox 6' have 68" of post, top rail 2" down it and 6" below the picket tops, bottom rail's top 11" off the ground, the middle centered, 16' rails
   staggered. Posts go 27" deep (8') or 36" (10'). Runs are spaced evenly, under 8' apart so 8' and 16' boards reach (the materials math still
   figures 7.5'). Niko's top is a 12" tall 2x2 grid with
-  about 3 3/4" openings, inside to inside, both ways. Rail
+  about 3 3/4" openings, inside to inside, both ways. Post cap styles keep the same rails but
+  the post is 3 1/2" taller: 1 1/2" for a 2x4 on top of the rail and trim, 2" for the cap to sit on. Scalloped dips 6", with the top
+  rail 1" below that; the bottom rail is 4" off the ground to its bottom between posts, or 11" to its top with 16' rails. Rail
   styles with wire: 48" of it starting 2" off the ground, a rail along the top and bottom of it, the rest evenly between. Ask him for a style that isn't here; don't guess.
 - The drawing is in the contract swipe and on the crew's job page.
 - `lib/woodSpecs.ts` repeats the wood rules in `app/estimates/page.tsx` to describe and draw each style. It doesn't price anything. If a rule changes
