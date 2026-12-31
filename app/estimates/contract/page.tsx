@@ -2,7 +2,7 @@
 
 import React from "react";
 import { createPortal } from "react-dom";
-import ContractPhotos from "@/components/ContractPhotos";
+import ContractPhotos, { CloseX } from "@/components/ContractPhotos";
 import { markCalendarReturn } from "@/lib/calendarPlace";
 import { asJobPhotos, fetchInstallPhotos, removeInstallPhoto } from "@/lib/installPhotos";
 import { inOrder, jobDrawings, jobPhotos, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
@@ -716,8 +716,9 @@ export default function EstimateContractPage() {
       {portalReady
         ? (!embed
           ? createPortal(
+          <>
+            {isMenuOpen ? <button type="button" aria-label="Close the menu" className="noPrint menuShade" onClick={() => setIsMenuOpen(false)} /> : null}
           <div className="noPrint stickyBack" aria-label="Contract actions">
-            {isMenuOpen ? <button type="button" aria-label="Close the menu" className="menuShade" onClick={() => setIsMenuOpen(false)} /> : null}
             <div className="stickyBackInner" onKeyDown={(e) => e.key === "Escape" && setIsMenuOpen(false)}>
               {signState && signState !== "Checking…" ? <div role="alert" className="signNote">{signState}</div> : null}
               {isMenuOpen ? (
@@ -758,12 +759,13 @@ export default function EstimateContractPage() {
                   ))}
                 </select>
               </div>
-                <button type="button" onClick={goBack} className="menuItem">Back</button>
               </div>
               ) : null}
+              <button type="button" aria-label="Go back" className="leaveX" onClick={goBack}><CloseX /></button>
               <button type="button" className="menuPill" aria-expanded={isMenuOpen} aria-controls="contract-menu" onClick={() => setIsMenuOpen((v) => !v)}>{signState === "Checking…" ? "Checking…" : isMenuOpen ? "Close" : "Options"}<span aria-hidden="true">{isMenuOpen ? "▾" : "▴"}</span></button>
             </div>
-          </div>,
+          </div>
+          </>,
           document.body
           )
           : null)
@@ -1241,10 +1243,11 @@ body{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .sigLine{ height:1px; background:#000; opacity:.8; }
 .sigLabel{ font-size:8.5px; margin-top:3px; }
 
-.stickyBack{ position:fixed; left:0; right:0; bottom:0; z-index:50; padding:0 16px calc(env(safe-area-inset-bottom) + 12px); pointer-events:none; }
+.stickyBack{ position:fixed; left:0; right:0; bottom:0; z-index:50; padding:0 16px calc(env(safe-area-inset-bottom) + 12px); pointer-events:none; transform:translateZ(0); will-change:transform; isolation:isolate; }
 .stickyBackInner{ position:relative; display:grid; justify-items:center; gap:8px; max-width:980px; margin:0 auto; }
 .stickyBackInner > *{ pointer-events:auto; }
-.menuShade{ position:fixed; inset:0; border:0; background:rgba(0,0,0,.35); pointer-events:auto; }
+.leaveX{ position:absolute; left:0; bottom:0; display:grid; place-items:center; width:48px; height:48px; border-radius:999px; border:1px solid rgba(255,255,255,.3); background:rgb(20,30,24); color:#fff; }
+.menuShade{ position:fixed; inset:0; z-index:49; border:0; background:rgba(0,0,0,.35); pointer-events:auto; }
 .menuPill{ display:flex; align-items:center; gap:8px; min-height:44px; padding:0 22px; border-radius:999px; border:1px solid rgba(255,255,255,.3); background:rgb(31,77,58); color:#fff; font-size:15px; font-weight:900; }
 .menuList{ width:min(320px, 100%); overflow:hidden; border-radius:16px; border:1px solid rgba(255,255,255,.22); background:rgb(38,50,42); box-shadow:0 12px 36px rgba(0,0,0,.55); }
 .menuItem{ display:block; width:100%; min-height:52px; padding:0 18px; border:0; border-top:1px solid rgba(255,255,255,.14); background:none; color:#fff; font-size:16px; font-weight:900; text-align:left; }
@@ -1356,7 +1359,8 @@ body{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     min-height: 100vh;
     display: block;
     padding: 24px 0 140px;
-    overflow-y: auto;
+    /* One scroller, the page itself: with two, iPhones drag the fixed buttons along. */
+    overflow: visible;
   }
   .page{
     box-shadow: 0 10px 30px rgba(0,0,0,.12);

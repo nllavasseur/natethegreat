@@ -1,71 +1,86 @@
 "use client";
 
 import React from "react";
-import { createVelocity } from "@/lib/useSwipe";
+import { createVelocity, swipeSide } from "@/lib/useSwipe";
 
-const GAP_PX = 24;
-// Dots showing on each side of the middle one.
-const REACH = 6.5;
-const FLICK_MS = 180;
-const MOST_FLICK = 12;
+// How far a finger goes for each photo.
+const GAP_PX = 40;
+// Enough dots each way for the widest screen.
+const REACH = 16;
+// Photos per ms. The fastest it spins, and the slowest that counts as a spin.
+const FASTEST = 0.008;
+const SLOWEST = 0.001;
+// How long the fastest spin takes to run down.
+const SPIN_MS = 4000;
+const FADE = "linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent)";
+const PLAIN = "rgba(255,255,255,.5)";
 
-export type DotWheelHandle = { lean: (side: 1 | -1) => void };
-type Latest = { count: number; onIndex: (i: number) => void };
+// For turning it from the rest of the page. unit: how far a finger goes for each photo.
+export type DotWheelHandle = {
+  isSpinning: () => boolean;
+  grab: (x: number, t: number, unit: number) => void;
+  drag: (x: number, t: number) => void;
+  release: (x: number, t: number) => void;
+  cancel: () => void;
+  // Straight to the nearest photo, for printing.
+  snap: () => void;
+};
+// offset: how far off that photo the wheel is, from -0.5 to 0.5.
+type Latest = { colors: string[]; onMove: (i: number, offset: number) => void };
 
 // Moves the dots directly, once a frame, so rolling through doesn't wait on React.
 function createWheel(startAt: number, first: Latest, onBusy: (isBusy: boolean) => void) {
   let latest = first;
-  // Keeps counting past the ends; which dot that is wraps around.
+  // Keeps counting past the ends; which photo that is wraps around.
   let pos = startAt;
   let sent = startAt;
   let frame = 0;
+  // The wheel is moving the photos, not following them.
   let isDriving = false;
   let row: HTMLElement | null = null;
-  let hold: { x: number; pos: number; moved: boolean; speed: ReturnType<typeof createVelocity> } | null = null;
-  const wrap = (i: number) => ((i % latest.count) + latest.count) % latest.count;
-  // The short way around from the middle.
-  const away = (i: number) => {
-    const n = latest.count;
-    return ((((i - pos + n / 2) % n) + n) % n) - n / 2;
+  let hold: { x: number; t: number; pos: number; unit: number; isPage: boolean; moved: boolean; wasSpinning: boolean; speed: ReturnType<typeof createVelocity> } | null = null;
+  const wrap = (i: number) => {
+    const n = latest.colors.length;
+    return ((i % n) + n) % n;
   };
   const draw = () => {
-    const n = latest.count;
-    const reach = Math.min(REACH, n / 2);
-    [...(row?.children ?? [])].forEach((el, i) => {
-      const d = away(i);
-      const o = Math.min(1, Math.max(0, (reach - Math.abs(d)) * 1.5 + (n / 2 <= REACH ? 0.45 : 0)));
-      (el as HTMLElement).style.transform = `translateX(${d * GAP_PX}px)`;
-      (el as HTMLElement).style.opacity = String(o);
+    const middle = Math.round(pos);
+    // With only a few photos the same dots come around again, so it's always full.
+    [...(row?.children ?? [])].forEach((el, k) => {
+      const at = middle + k - REACH;
+      const dot = el as HTMLElement;
+      dot.style.transform = `translateX(${(at - pos) * GAP_PX}px)`;
+      dot.style.background = latest.colors[wrap(at)] || PLAIN;
     });
   };
-  const send = () => {
-    const i = wrap(Math.round(pos));
-    if (!isDriving || i === sent) return;
-    sent = i;
-    latest.onIndex(i);
+  const show = () => {
+    draw();
+    if (!isDriving) return;
+    const middle = Math.round(pos);
+    sent = wrap(middle);
+    latest.onMove(sent, middle - pos);
   };
   const stop = () => {
     window.cancelAnimationFrame(frame);
     frame = 0;
   };
-  const roll = (to: number) => {
+  // Slows down evenly the whole way there.
+  const roll = (to: number, ms: number) => {
     stop();
-    let last = performance.now();
+    const from = pos;
+    const start = performance.now();
     const step = (now: number) => {
-      pos += (to - pos) * (1 - Math.exp(-Math.max(1, now - last) / 70));
-      last = now;
-      const isDone = Math.abs(to - pos) < 0.02;
-      if (isDone) pos = to;
-      draw();
-      send();
-      if (!isDone) frame = window.requestAnimationFrame(step);
-      else {
-        isDriving = false;
-        onBusy(false);
-      }
+      const left = 1 - Math.min(1, Math.max(0, now - start) / ms);
+      pos = left ? to - (to - from) * left ** 3 : to;
+      frame = left ? window.requestAnimationFrame(step) : 0;
+      show();
+      if (left) return;
+      isDriving = false;
+      onBusy(false);
     };
     frame = window.requestAnimationFrame(step);
   };
+  const settle = () => roll(Math.round(pos), 260);
   return {
     use(next: Latest) {
       latest = next;
@@ -76,65 +91,91 @@ function createWheel(startAt: number, first: Latest, onBusy: (isBusy: boolean) =
     },
     draw,
     stop,
-    // The photo was swiped, or changed some other way.
+    // The photo was changed some other way.
     follow(i: number) {
       if (isDriving || i === sent) return;
       sent = i;
-      roll(pos + away(i));
+      const n = latest.colors.length;
+      const away = wrap(i - Math.round(pos));
+      roll(Math.round(pos) + (away > n / 2 ? away - n : away), 300);
     },
-    lean(side: 1 | -1) {
-      isDriving = false;
+    isSpinning: () => isDriving && frame > 0,
+    snap() {
+      stop();
       hold = null;
-      const to = Math.round(pos) + side;
-      sent = wrap(to);
-      roll(to);
+      pos = Math.round(pos);
+      show();
+      isDriving = false;
+      onBusy(false);
+    },
+    cancel() {
+      if (!hold) return;
+      hold = null;
+      settle();
     },
     by(n: number) {
       isDriving = true;
-      roll(Math.round(pos) + n);
+      roll(Math.round(pos) + n, 300);
     },
-    down(x: number, t: number) {
+    // unit: only when it's the page being dragged, not the wheel.
+    down(x: number, t: number, unit?: number) {
+      const wasSpinning = isDriving && frame > 0;
       stop();
       isDriving = true;
       onBusy(true);
-      hold = { x, pos, moved: false, speed: createVelocity() };
+      hold = { x, t, pos, unit: unit ?? GAP_PX, isPage: Boolean(unit), moved: false, wasSpinning, speed: createVelocity() };
       hold.speed.add(x, t);
+      show();
     },
     move(x: number, t: number) {
       if (!hold) return;
       hold.speed.add(x, t);
       if (Math.abs(x - hold.x) > 5) hold.moved = true;
       if (!hold.moved) return;
-      pos = hold.pos - (x - hold.x) / GAP_PX;
-      draw();
-      send();
+      pos = hold.pos - (x - hold.x) / hold.unit;
+      show();
     },
-    up(x: number, t: number, middle: number) {
+    // tapAt: the middle of the wheel, when a tap can pick a dot.
+    up(x: number, t: number, tapAt?: number) {
       if (!hold) return;
-      const { moved, speed } = hold;
+      const { moved, wasSpinning, speed, unit, isPage, x: x0, t: t0, pos: from } = hold;
       hold = null;
       if (!moved) {
-        const most = Math.floor(Math.min(REACH, latest.count / 2));
-        return roll(Math.round(pos) + Math.max(-most, Math.min(most, Math.round((x - middle) / GAP_PX))));
+        // A touch while it's spinning only stops it.
+        const steps = wasSpinning || tapAt === undefined ? 0 : Math.round((x - tapAt) / GAP_PX);
+        return roll(Math.round(pos) + steps, 300 + Math.abs(steps) * 120);
       }
-      const extra = (-speed.at(t) * FLICK_MS) / GAP_PX;
-      roll(Math.round(pos + Math.max(-MOST_FLICK, Math.min(MOST_FLICK, extra))));
+      const velocity = speed.at(t);
+      const v = -velocity / unit;
+      const fast = Math.min(FASTEST, Math.abs(v));
+      // Even a light swipe across a photo goes to the next one.
+      const side = isPage ? swipeSide({ x: x - x0, velocity, width: unit, moved: x - x0, ms: t - t0 }) : 0;
+      const next = side ? Math.round(from) + side : null;
+      const atLeast = (to: number) => (next === null ? to : side > 0 ? Math.max(next, to) : Math.min(next, to));
+      if (fast < SLOWEST) return roll(atLeast(Math.round(pos)), 300);
+      // Lands on a photo, starting at the speed the finger left it.
+      const ms = SPIN_MS * (0.35 + 0.65 * (fast / FASTEST));
+      const to = atLeast(Math.round(pos + (Math.sign(v) * fast * ms) / 3));
+      const far = Math.abs(to - pos);
+      return roll(to, far < 0.5 ? 300 : Math.min(SPIN_MS * 1.2, (far * 3) / fast));
     }
   };
 }
 
 // Dots that roll under a bold one that stays in the middle, and go all the way around.
-// Slide along them, flick them or tap one. colors: "" for plain white.
-export default function DotWheel({ names, colors, index, onIndex, handle }: { names: string[]; colors: string[]; index: number; onIndex: (i: number) => void; handle?: React.Ref<DotWheelHandle> }) {
+// Slide along them, spin them or tap one. colors: "" for plain white.
+export default function DotWheel({ names, colors, index, onMove, handle }: { names: string[]; colors: string[]; index: number; onMove: Latest["onMove"]; handle?: React.Ref<DotWheelHandle> }) {
   const [isBusy, setIsBusy] = React.useState(false);
-  const [wheel] = React.useState(() => createWheel(index, { count: names.length, onIndex }, setIsBusy));
+  const [wheel] = React.useState(() => createWheel(index, { colors, onMove }, setIsBusy));
   React.useLayoutEffect(() => {
-    wheel.use({ count: names.length, onIndex });
+    wheel.use({ colors, onMove });
   });
-  React.useLayoutEffect(() => wheel.draw(), [names.length, wheel]);
+  const row = React.useCallback((el: HTMLDivElement | null) => wheel.row(el), [wheel]);
+  const allColors = colors.join();
+  React.useLayoutEffect(() => wheel.draw(), [allColors, wheel]);
   React.useEffect(() => wheel.follow(index), [index, wheel]);
   React.useEffect(() => wheel.stop, [wheel]);
-  React.useImperativeHandle(handle, () => ({ lean: wheel.lean }), [wheel]);
+  React.useImperativeHandle(handle, () => ({ isSpinning: wheel.isSpinning, grab: wheel.down, drag: wheel.move, release: (x, t) => wheel.up(x, t), cancel: wheel.cancel, snap: wheel.snap }), [wheel]);
   return (
     <>
       {isBusy ? <div aria-hidden="true" style={{ padding: "6px 14px", borderRadius: 999, background: "rgb(20,30,24)", color: "#fff", fontSize: 16, fontWeight: 800 }}>{names[index]}</div> : null}
@@ -161,18 +202,15 @@ export default function DotWheel({ names, colors, index, onIndex, handle }: { na
           const box = e.currentTarget.getBoundingClientRect();
           wheel.up(e.clientX, e.timeStamp, box.left + box.width / 2);
         }}
-        onPointerCancel={(e) => {
-          const box = e.currentTarget.getBoundingClientRect();
-          wheel.up(box.left + box.width / 2, e.timeStamp, box.left + box.width / 2);
-        }}
-        style={{ position: "relative", width: `min(100%, ${Math.max(3, Math.min(13, names.length)) * GAP_PX + 24}px)`, height: 44, overflow: "hidden", borderRadius: 999, background: "rgba(20,30,24,.82)", pointerEvents: "auto", cursor: "pointer", outlineOffset: 2, touchAction: "none", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
+        onPointerCancel={() => wheel.cancel()}
+        style={{ position: "relative", width: "100%", height: 48, overflow: "hidden", borderRadius: 999, background: "rgba(20,30,24,.82)", pointerEvents: "auto", cursor: "pointer", outlineOffset: 2, touchAction: "none", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
       >
-        <div ref={(el) => wheel.row(el)} aria-hidden="true">
-          {names.map((name, i) => (
-            <span key={name} style={{ position: "absolute", left: "50%", top: "50%", width: 9, height: 9, margin: "-4.5px 0 0 -4.5px", borderRadius: 999, background: colors[i] || "rgba(255,255,255,.5)" }} />
+        <div ref={row} aria-hidden="true" style={{ position: "absolute", inset: 0, WebkitMaskImage: FADE, maskImage: FADE }}>
+          {Array.from({ length: REACH * 2 + 1 }, (_, k) => (
+            <span key={k} style={{ position: "absolute", left: "50%", top: "50%", width: 11, height: 11, margin: "-5.5px 0 0 -5.5px", borderRadius: 999, willChange: "transform" }} />
           ))}
         </div>
-        <span aria-hidden="true" style={{ position: "absolute", left: "50%", top: "50%", width: 17, height: 17, margin: "-8.5px 0 0 -8.5px", borderRadius: 999, background: colors[index] || "#fff", boxShadow: "0 0 0 3px rgb(20,30,24)" }} />
+        <span aria-hidden="true" style={{ position: "absolute", left: "50%", top: "50%", width: 20, height: 20, margin: "-10px 0 0 -10px", borderRadius: 999, background: colors[index] || "#fff", boxShadow: "0 0 0 3px rgb(20,30,24)" }} />
       </div>
     </>
   );

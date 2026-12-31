@@ -1,14 +1,14 @@
 "use client";
 
 import React from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import DigReplies from "@/components/DigReplies";
 import DotWheel, { type DotWheelHandle } from "@/components/DotWheel";
 import FitSlide from "@/components/FitSlide";
 import { VinylSlide } from "@/components/VinylSheet";
 import { WoodSlide } from "@/components/WoodSheet";
 import type { JobPart, JobPhoto } from "@/lib/jobPhotos";
-import { useSwipe } from "@/lib/useSwipe";
+import { isSideways, keepSideways, SWIPE_START_PX } from "@/lib/useSwipe";
 
 function contractEl() {
   return document.querySelector<HTMLElement>(".printOuter");
@@ -98,6 +98,10 @@ function createPhotoZoom() {
   };
 }
 
+export const CloseX = () => (
+  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" /></svg>
+);
+
 // Full-screen photo pages to the right of the contract. Page 0 is the contract
 // itself, which is only moved while a swipe is under way, so nothing here
 // affects how it prints.
@@ -127,31 +131,23 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
 
   // Which way it was last pulled, so the contract comes back to the side it was on.
   const pulledRef = React.useRef(0);
-  const place = (x: number, transition = "none") => {
+  const place = (x: number) => {
     if (x) pulledRef.current = Math.sign(x);
     // After the last photo, the contract is the next screen over.
     const contractAt = current && current === photos.length && pulledRef.current < 0 ? 1 : -current;
     for (const [el, at] of [[trackRef.current, -current], [contractEl(), contractAt]] as const) {
       if (!el) continue;
-      el.style.transition = transition;
       el.style.transform = `translate3d(${x + at * window.innerWidth}px,0,0)`;
     }
     const contract = contractEl();
-    if (!x && transition === "none" && contract) contract.style.transform = contract.style.transition = "";
+    if (!x && contract) contract.style.transform = "";
   };
   // It goes all the way around.
   const pageAt = (side: 1 | -1) => (current + side > photos.length ? firstPage : current + side < firstPage ? photos.length : current + side);
   const wheelRef = React.useRef<DotWheelHandle | null>(null);
-  const swipe = useSwipe({
-    el: () => trackRef.current,
-    width: () => window.innerWidth,
-    has: (side) => pageAt(side) !== current,
-    onRelease: (side) => side && wheelRef.current?.lean(side),
-    commit: (side) => setPage(pageAt(side)),
-    place,
-    restX: () => -current * window.innerWidth
-  });
   const currentRef = React.useRef(current);
+  // Where the wheel has the photo, while it turns.
+  const offsetRef = React.useRef(0);
   const [zoom] = React.useState(createPhotoZoom);
   const placeRef = React.useRef(place);
   React.useLayoutEffect(() => {
@@ -163,39 +159,59 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
     document.querySelectorAll<HTMLElement>("[data-photo]").forEach((el) => {
       el.style.transform = "";
     });
-    placeRef.current(0);
+    placeRef.current(offsetRef.current);
   }, [current, zoom]);
 
   React.useEffect(() => {
+    let drag: { x: number; y: number; t: number; isHeld: boolean } | null = null;
     const onDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest?.("button,select,input,textarea,a,[data-photo-dots]")) return;
       const onPhoto = currentRef.current > 0 && Boolean(target?.closest?.("[data-photo-layer]"));
       if (onPhoto) zoom.down(e);
       // A second finger is a pinch, not a swipe.
-      if (!e.isPrimary || zoom.fingers() > 1) return swipe.cancel();
+      if (!e.isPrimary || zoom.fingers() > 1) {
+        drag = null;
+        return wheelRef.current?.cancel();
+      }
       if (e.pointerType === "mouse" || zoom.isZoomed()) return;
-      swipe.down(e);
+      // A finger anywhere stops a spin, and can turn it from there.
+      const isHeld = Boolean(wheelRef.current?.isSpinning());
+      drag = { x: e.clientX, y: e.clientY, t: e.timeStamp, isHeld };
+      if (isHeld) wheelRef.current?.grab(e.clientX, e.timeStamp, window.innerWidth);
     };
     const onMove = (e: PointerEvent) => {
       zoom.move(e);
-      swipe.move(e);
+      if (!drag || !e.isPrimary) return;
+      const dx = e.clientX - drag.x;
+      if (!drag.isHeld) {
+        // Only a sideways drag; up and down scrolls as usual.
+        if (Math.abs(dx) <= SWIPE_START_PX || !isSideways(dx, e.clientY - drag.y)) return;
+        drag.isHeld = true;
+        wheelRef.current?.grab(drag.x, drag.t, window.innerWidth);
+      }
+      wheelRef.current?.drag(e.clientX, e.timeStamp);
     };
     const onUp = (e: PointerEvent) => {
       zoom.up(e);
-      swipe.end(e);
+      if (!drag || !e.isPrimary) return;
+      // A quick flick can lift before a move is reported.
+      onMove(e);
+      if (drag.isHeld) wheelRef.current?.release(e.clientX, e.timeStamp);
+      drag = null;
     };
     const onCancel = (e: PointerEvent) => {
       zoom.up(e);
-      swipe.end(e, true);
+      drag = null;
+      wheelRef.current?.cancel();
     };
-    const onBeforePrint = () => swipe.reset();
+    const onBeforePrint = () => wheelRef.current?.snap();
     const onResize = () => {
       zoom.reset();
       placeRef.current(0);
     };
 
-    const stopKeeping = swipe.area(document.body);
+    const stopKeeping = keepSideways(document.body, () => Boolean(drag));
     window.addEventListener("pointerdown", onDown);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -203,7 +219,7 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
     window.addEventListener("beforeprint", onBeforePrint);
     window.addEventListener("resize", onResize);
     return () => {
-      stopKeeping?.();
+      stopKeeping();
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
@@ -211,16 +227,20 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
       window.removeEventListener("beforeprint", onBeforePrint);
       window.removeEventListener("resize", onResize);
       const contract = contractEl();
-      if (contract) contract.style.transform = contract.style.transition = "";
+      if (contract) contract.style.transform = "";
     };
-  }, [swipe, zoom]);
+  }, [zoom]);
 
   const pages = [...Array(photos.length + 1).keys()].slice(firstPage);
-  const goTo = (next: number) => {
-    zoom.reset();
-    // A photo still sliding doesn't hold up the next one.
-    swipe.reset();
-    setPage(next);
+  // The wheel moves the photos with it. offset: how much of a screen from the middle.
+  const roll = (next: number, offset: number) => {
+    offsetRef.current = offset * window.innerWidth;
+    if (zoom.isZoomed()) zoom.reset();
+    if (next !== currentRef.current) {
+      flushSync(() => setPage(next));
+    }
+    placeRef.current(offsetRef.current);
+    if (!offset) offsetRef.current = 0;
   };
 
   // The contract scrolls up and down and swipes sideways, but doesn't zoom.
@@ -303,14 +323,14 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
       {pages.length > 1 ? (
         <div
           className="noPrint"
-          style={{ position: "fixed", left: onClose ? 112 : 16, right: 16, bottom: `calc(env(safe-area-inset-bottom) + ${onClose ? 88 : 68}px)`, zIndex: onTop ? 101 : onClose ? 59 : 45, display: "grid", justifyItems: "center", gap: 6, pointerEvents: "none" }}
+          style={{ position: "fixed", left: onClose ? 76 : 16, right: 16, bottom: `calc(env(safe-area-inset-bottom) + ${onClose ? 88 : 68}px)`, zIndex: onTop ? 101 : onClose ? 59 : 45, display: "grid", justifyItems: "center", gap: 6, pointerEvents: "none", transform: "translateZ(0)", willChange: "transform", isolation: "isolate" }}
         >
           <DotWheel
             handle={wheelRef}
             names={pages.map((n) => (n ? `${n} of ${photos.length}` : "Contract"))}
             colors={pages.map((n) => { const part = photos[n - 1]?.part; return n ? (part ? DOTS[part] : "") : YELLOW; })}
             index={current - firstPage}
-            onIndex={(n) => goTo(pages[n])}
+            onMove={(n, offset) => roll(pages[n], offset)}
           />
         </div>
       ) : null}
@@ -325,10 +345,11 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
       {onClose ? (
         <button
           type="button"
+          aria-label="Close"
           onClick={onClose}
-          style={{ position: "fixed", left: 16, bottom: "calc(env(safe-area-inset-bottom) + 88px)", zIndex: onTop ? 102 : 60, padding: "12px 20px", borderRadius: 4, border: "1px solid rgba(255,255,255,.3)", background: "rgb(31,77,58)", color: "#fff", fontSize: 14, fontWeight: 700 }}
+          style={{ position: "fixed", left: 16, bottom: "calc(env(safe-area-inset-bottom) + 88px)", zIndex: onTop ? 102 : 60, display: "grid", placeItems: "center", width: 48, height: 48, borderRadius: 999, border: "1px solid rgba(255,255,255,.3)", background: "rgb(20,30,24)", color: "#fff" }}
         >
-          Close
+          <CloseX />
         </button>
       ) : null}
     </>,
