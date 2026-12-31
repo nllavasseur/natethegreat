@@ -21,6 +21,7 @@ const TOP_RAIL = 2;
 const BOTTOM_RAIL = 11;
 // Rail styles with a roll of wire: it starts at the same 2", with a rail along the top and bottom of it.
 const WIRE = 48;
+const CATTLE_PANEL = 50;
 // Between horizontal boards.
 const BOARD_GAP = 0.25;
 const BOARD = 5.5;
@@ -239,6 +240,13 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     build.mesh = "cattle";
     // It's in Nate's photo, and it goes on unless the posts are capped instead.
     build.hasCap = !caps;
+    build.heightIn = OFF_GROUND + CATTLE_PANEL;
+    build.hasHeight = true;
+    if (!caps) {
+      build.isFlush = true;
+      build.postTopIn = build.heightIn;
+      build.marks = [{ at: CATTLE_PANEL - RAIL, what: "top of the bottom rail" }];
+    }
     panel(5 + extra, `2x4x8 for the frame, ${lower(rail)}`);
     if (cap) panel(0.5, `2x4x16 top cap, ${lower(d.topCapMaterial || rail)}`);
     panel(0.5, "16' cattle panel");
@@ -324,6 +332,7 @@ export function woodSpec(name: string, details?: MaterialsDetails): Spec {
     add("Boards", `${inches(BOARD)} wide, stacked tight`);
   }
   if (b.kind === "wood_hog_wire") {
+    add("Cattle panel", `${inches(CATTLE_PANEL)} tall, starting ${inches(OFF_GROUND)} off the ground`);
     add("Top rail", "Even with the top of the post");
     add("Top cap", b.hasCap && "A 2x4 laid flat across the posts and the top rail");
   }
