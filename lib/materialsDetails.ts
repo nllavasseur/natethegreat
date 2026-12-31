@@ -31,6 +31,8 @@ export type MaterialsDetails = {
   fourRailPoplarWireMesh: boolean;
   fourRailPoplarPostCaps: boolean;
   fourRailPoplarThreeRail: boolean;
+  // Missing on quotes from when this style was ordered as 2x4 rails and pickets by mistake. Those keep their price.
+  fourRailPoplarBoards: boolean;
   fourRailWireMeshWireMesh: boolean;
   fourRailWireMeshPostCaps: boolean;
   fourRailWireMeshThreeRail: boolean;
@@ -119,6 +121,7 @@ export const DEFAULT_MATERIALS_DETAILS: MaterialsDetails = {
   fourRailPoplarWireMesh: false,
   fourRailPoplarPostCaps: false,
   fourRailPoplarThreeRail: false,
+  fourRailPoplarBoards: false,
   fourRailWireMeshWireMesh: false,
   fourRailWireMeshPostCaps: false,
   fourRailWireMeshThreeRail: false,
@@ -270,9 +273,10 @@ export function styleDefaults(name: string): MaterialsDetails {
       topCaps: true
     };
   } else if (styleName === "2 trim picture framed") {
-    overrides = { postSize: 10 };
+    overrides = { postSize: 10, pictureFrameTrimPieces: 2 };
   } else if (styleName === "4' picture framed") {
     overrides = {
+      pictureFrameTrimPieces: 2,
       woodType: "Pressure treated",
       postSize: 8,
       postType: "Pressure treated",
@@ -301,6 +305,7 @@ export function styleDefaults(name: string): MaterialsDetails {
     };
   } else if (styleName === "all cedar niko") {
     overrides = {
+      topCapMaterial: "Cedar",
       woodType: "Cedar",
       railMaterial: "Cedar",
       picketMaterial: "Cedar",
@@ -403,7 +408,7 @@ export function styleDefaults(name: string): MaterialsDetails {
       takeoffPreset: "standard",
       topCaps: false
     };
-  } else if (styleName === "four rail poplar") {
+  } else if (styleName === "four rail poplar" || styleName === "four rail poplar 6x6") {
     overrides = {
       woodType: "Pressure treated",
       postDim: "6x6",
@@ -414,6 +419,7 @@ export function styleDefaults(name: string): MaterialsDetails {
       fourRailPoplarWireMesh: false,
       fourRailPoplarPostCaps: false,
       fourRailPoplarThreeRail: false,
+      fourRailPoplarBoards: true,
       topCaps: false
     };
   } else if (styleName === "4 rail wire mesh") {

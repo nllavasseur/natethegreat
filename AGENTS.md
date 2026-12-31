@@ -36,8 +36,11 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 ## Wood spec sheets
 - Nate's build rules, measured with a tape hooked on top of the post: picture framed with 3 pieces of trim has the middle one's top edge at 22"; with
   2, the middle 2x4 is centered between the top and bottom rails. A 6' one with a top cap or flat top has 74" of post, bottom rail 2" off the ground.
-  Standard 6' has 68" of post, top rail 2" down it and 6" below the picket tops, bottom rail's top 11" off the ground, the middle centered, 16' rails
-  staggered. Posts go 27" deep (8') or 36" (10'). Runs are spaced evenly. Ask him for a style that isn't here; don't guess.
+  Standard and plain shadowbox 6' have 68" of post, top rail 2" down it and 6" below the picket tops, bottom rail's top 11" off the ground, the middle centered, 16' rails
+  staggered. Posts go 27" deep (8') or 36" (10'). Runs are spaced evenly, under 8' apart so 8' and 16' boards reach (the materials math still
+  figures 7.5'). Niko's top is a 12" tall 2x2 grid with
+  about 3 3/4" openings, inside to inside, both ways. Rail
+  styles with wire: 48" of it starting 2" off the ground, a rail along the top and bottom of it, the rest evenly between. Ask him for a style that isn't here; don't guess.
 - The drawing is in the contract swipe and on the crew's job page.
 - `lib/woodSpecs.ts` repeats the wood rules in `app/estimates/page.tsx` to describe and draw each style. It doesn't price anything. If a rule changes
   there, change it here too.

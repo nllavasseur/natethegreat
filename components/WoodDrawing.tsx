@@ -1,5 +1,5 @@
 import { feetInches, inches } from "@/lib/tape";
-import type { WoodBuild } from "@/lib/woodSpecs";
+import { GRID, type WoodBuild } from "@/lib/woodSpecs";
 
 const WOODS: Array<[RegExp, string, string]> = [
   [/tone/i, "#b27a48", "#6d4524"],
@@ -14,7 +14,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
   const dark = b.wood === "Poplar" ? "#c7b581" : /cedar/i.test(b.wood) ? "#b0763f" : "#bfab75";
   const across = b.centersFt * 12;
   const p = b.postIn;
-  const tall = b.isFramed && b.postTopIn ? b.postTopIn + (b.hasCap ? 1.5 : 0) : b.heightIn;
+  const tall = b.isFramed && b.postTopIn ? b.postTopIn + (b.hasCap ? 1.5 : 0) : b.heightIn + (b.isFromRail && b.hasCap ? 1.5 : 0);
   const [left, top] = [12, 20];
   const ground = top + tall;
   const right = left + across;
@@ -34,12 +34,13 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
   // How far the posts stand above the fence.
   const over = b.hasPostCaps ? 3 : 0;
   // The part above the pickets on the fancier ones.
-  const topBand = b.top ? 13 : 0;
+  const topBand = b.top === "grid" ? GRID.tall + 3.3 : b.top ? 13 : 0;
   const capIn = b.hasCap ? 1.5 : 0;
   const bodyTop = top + capIn;
 
   // From the top of the post, not the cap or the pickets.
   const postTop = b.postTopIn ? ground - b.postTopIn : bodyTop - over;
+  const markTop = b.isFromRail ? bodyTop : postTop;
   const markOf = (what: string) => b.marks.find((m) => m.what.includes(what));
 
   const pickets = (from: number, to: number, y: number, bottom: number) => {
@@ -59,6 +60,13 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
     const list = Array.from({ length: count }, (_, i) => i);
     return layout === "side" ? list.map((i) => one(i, 0, wood, isEared)) : <>{list.map((i) => one(i, 0, back, isEared))}{[-1, ...list].map((i) => (from + i * spacing + spacing / 2 < from ? null : one(i, spacing / 2, wood, isEared)))}</>;
   };
+  // As close to the gap as comes out even.
+  const spindles = (() => {
+    const room = inside[1] - inside[0];
+    const gaps = Math.round((room + 1.5) / (GRID.gap + 1.5));
+    const gap = (room - (gaps - 1) * 1.5) / gaps;
+    return Array.from({ length: gaps - 1 }, (_, i) => inside[0] + gap + i * (gap + 1.5));
+  })();
   // Behind the pickets, so just their outline.
   const railYs = b.marks.length && !b.isFramed ? b.marks.map((m) => (postTop + m.at + 1.75 - top) / tall) : b.rails === 2 ? [b.isScalloped ? 0.26 : 0.16, 0.84] : b.rails === 4 ? [0.09, 0.36, 0.63, 0.9] : [b.isScalloped ? 0.24 : 0.12, 0.5, 0.88];
 
@@ -111,8 +119,9 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
         <>
           {pickets(inside[0], inside[1], b.top ? start + 1 : bodyTop, ground - 2)}
           {b.top ? <rect x={inside[0]} y={bodyTop} width={inside[1] - inside[0]} height={topBand} fill="#eef3ea" /> : null}
-          {b.top === "grid" ? [3.4, 6.6].map((y) => board(`g${y}`, inside[0], bodyTop + 1.5 + y, inside[1] - inside[0], 1.2)) : null}
-          {b.top === "grid" || b.top === "spindles" ? Array.from({ length: Math.floor((inside[1] - inside[0]) / 5) }, (_, i) => board(`s${i}`, inside[0] + 3.5 + i * 5, bodyTop, 1.5, topBand)) : null}
+          {b.top === "grid" ? [1, 2].map((n) => board(`g${n}`, inside[0], bodyTop + 1.8 + (n * (GRID.tall - 3)) / 3 + (n - 1) * 1.5, inside[1] - inside[0], 1.5)) : null}
+          {b.top === "grid" ? spindles.map((x) => board(`s${x}`, x, bodyTop, 1.5, topBand)) : null}
+          {b.top === "spindles" ? Array.from({ length: Math.floor((inside[1] - inside[0]) / 5) }, (_, i) => board(`s${i}`, inside[0] + 3.5 + i * 5, bodyTop, 1.5, topBand)) : null}
           {b.top === "lattice" ? (
             <g stroke={edge} strokeWidth="0.9">
               {Array.from({ length: Math.ceil((inside[1] - inside[0]) / 4) }, (_, i) => {
@@ -171,11 +180,18 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
       {b.hasPostCaps ? [left, right].map((x) => <path key={`cap${x}`} d={`M${x - p / 2 - 1} ${bodyTop - over}h${p + 2}v-1.2l-${p / 2 + 1} -2.4l-${p / 2 + 1} 2.4Z`} {...wood} />) : null}
       {b.postTopIn && isBehind ? [left, right].map((x) => <rect key={`h${x}`} x={x - p / 2} y={postTop} width={p} height={ground - postTop} stroke={edge} strokeWidth="0.6" strokeDasharray="2 1.6" fill="none" />) : null}
       <path {...line} d={`M${left} ${ground + 12}H${right}M${left} ${ground + 9}v6M${right} ${ground + 9}v6`} />
-      <text {...text} x={(left + right) / 2} y={ground + 20.5} textAnchor="middle">{`${feetInches(across)} at most, center to center`}</text>
+      <text {...text} x={(left + right) / 2} y={ground + 20.5} textAnchor="middle">{`${b.spacing}, center to center`}</text>
       {b.postTopIn || b.hasHeight ? (
         <>
-          <path {...line} d={`M${right + 10} ${b.postTopIn ? postTop : top}V${ground}M${right + 7} ${b.postTopIn ? postTop : top}h6M${right + 7} ${ground}h6`} />
-          <text {...text} x={right + 14} y={(ground + top) / 2 + 2}>{b.postTopIn ? inches(b.postTopIn) : feetInches(tall)}</text>
+          <path {...line} d={`M${right + 10} ${b.postTopIn ? postTop : b.isFromRail ? bodyTop : top}V${ground}M${right + 7} ${b.postTopIn ? postTop : b.isFromRail ? bodyTop : top}h6M${right + 7} ${ground}h6`} />
+          <text {...text} x={right + 14} y={(ground + top) / 2 + 2}>{b.postTopIn || b.isFromRail ? inches(b.postTopIn || b.heightIn) : feetInches(tall)}</text>
+        </>
+      ) : null}
+      {b.top === "grid" ? (
+        <>
+          <path {...line} d={`M${right - 14} ${bodyTop + 1.8}v${GRID.tall}m-3 0h6m-3 ${-GRID.tall}m-3 0h6`} />
+          <rect x={right - 34} y={bodyTop + 1.8 + GRID.tall / 2 - 4.5} width="17" height="9" rx="1.5" fill="#eef3ea" stroke="#1b241d" strokeWidth="0.3" />
+          <text {...text} x={right - 25.5} y={bodyTop + 1.8 + GRID.tall / 2 + 2.2} textAnchor="middle">{inches(GRID.tall)}</text>
         </>
       ) : null}
       {b.depthIn ? (
@@ -186,15 +202,15 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
       ) : null}
       {b.marks.length ? (
         <>
-          <path {...line} d={`M${left + 26} ${postTop}V${postTop + b.marks.at(-1)!.at}M${left + 23} ${postTop}h6`} />
+          <path {...line} d={`M${left + 26} ${markTop}V${markTop + b.marks.at(-1)!.at}M${left + 23} ${markTop}h6`} />
           {b.marks.map((m) => {
             const label = inches(m.at);
             const w = label.length * size * 0.56 + 4;
             return (
               <g key={m.at}>
-                <path {...line} d={`M${left + 23} ${postTop + m.at}h6`} />
-                <rect x={left + 31} y={postTop + m.at - 4.5} width={w} height="9" rx="1.5" fill="#eef3ea" stroke="#1b241d" strokeWidth="0.3" />
-                <text {...text} x={left + 31 + w / 2} y={postTop + m.at + 2.2} textAnchor="middle">{label}</text>
+                <path {...line} d={`M${left + 23} ${markTop + m.at}h6`} />
+                <rect x={left + 31} y={markTop + m.at - 4.5} width={w} height="9" rx="1.5" fill="#eef3ea" stroke="#1b241d" strokeWidth="0.3" />
+                <text {...text} x={left + 31 + w / 2} y={markTop + m.at + 2.2} textAnchor="middle">{label}</text>
               </g>
             );
           })}

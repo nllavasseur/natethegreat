@@ -12,16 +12,22 @@ const FOUR_INCH = 3.5;
 const OFF_GROUND = 2;
 const RAIL = 3.5;
 const MIDDLE_IN = 22;
-// Standard: 68" of post for a 6' fence, with pickets 4" past it. Top rail 2" down the post,
+// Standard and shadowbox: 68" of post for a 6' fence, with pickets 4" past it. Top rail 2" down the post,
 // the top of the bottom one 11" off the ground, and the rest evenly between.
 const PAST_POST = 4;
 const TOP_RAIL = 2;
 const BOTTOM_RAIL = 11;
+// Rail styles with a roll of wire: it starts at the same 2", with a rail along the top and bottom of it.
+const WIRE = 48;
+const BOARD = 5.5;
 const DEPTHS: Record<number, number> = { 8: 27, 10: 36 };
 
 export type WoodBuild = {
   kind: string;
+  // What the materials are figured at. Posts can really go up to mostIn apart.
   centersFt: number;
+  mostIn: number;
+  spacing: string;
   heightIn: number;
   // Whether the estimate has a height for it, or it's just drawn that tall.
   hasHeight: boolean;
@@ -37,6 +43,8 @@ export type WoodBuild = {
   depthIn: number;
   // With a tape hooked on top of the post, where the top edge of each rail goes.
   marks: Array<{ at: number; what: string }>;
+  // Measured from the top of the top rail instead of the post.
+  isFromRail: boolean;
   hasMiddle: boolean;
   // With 2 pieces of trim: a 2x4 behind the pickets, halfway between the top and bottom rails.
   isMiddleBehind: boolean;
@@ -127,14 +135,24 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
   const build: WoodBuild = {
     kind: isHorizontal ? "wood_horizontal" : kind,
     centersFt: kind === "wood_split_rail" ? 10 : isHorizontal || kind === "wood_4_rail_wire_mesh" ? 5.5 : 7.5,
+    mostIn: 0, spacing: "",
     heightIn: (isOpen || isShort ? 4 : tall) * 12,
     hasHeight: !isOpen,
     postIn: d.postDim === "6x6" ? 5.5 : 3.5,
-    rails: 3, pickets: null, boards: 0, isFramed, postTopIn: 0, depthIn: kind === "wood_split_rail" ? 0 : DEPTHS[d.postSize] ?? 0, marks: [], hasMiddle: false, isMiddleBehind: false, hasCap: cap, hasPostCaps: caps, top: "", mesh: "", isScalloped: false,
+    rails: 3, pickets: null, boards: 0, isFramed, postTopIn: 0, depthIn: kind === "wood_split_rail" ? 0 : DEPTHS[d.postSize] ?? 0, marks: [], isFromRail: false, hasMiddle: false, isMiddleBehind: false, hasCap: cap, hasPostCaps: caps, top: "", mesh: "", isScalloped: false,
     wood: isHorizontal ? d.woodType : kind === "wood_four_rail_poplar" ? "Poplar" : kind === "wood_split_rail" ? d.splitRailMaterial : isOpen || kind === "wood_basket_weave" ? rail : kind === "wood_shadowbox" ? d.shadowboxBoardMaterial : d.picketMaterial
   };
+  build.mostIn = build.centersFt * 12;
+  build.spacing = `${feetInches(build.mostIn)} at most`;
   const side = { spacing, width: PICKET_IN, layout: "side" as const };
   const perPanel = (build.centersFt * 12) / spacing;
+
+  const markRails = () => {
+    build.postTopIn = build.heightIn - PAST_POST;
+    const bottom = build.postTopIn - BOTTOM_RAIL;
+    const step = (bottom - TOP_RAIL) / (build.rails - 1);
+    build.marks = Array.from({ length: build.rails }, (_, i) => ({ at: TOP_RAIL + i * step, what: i === 0 ? "top of the top rail" : i === build.rails - 1 ? "top of the bottom rail" : build.rails === 3 ? "top of the middle rail, centered" : `top of rail ${i + 1}` }));
+  };
 
   if (isHorizontal) {
     const profile = d.horizontalCedarBoardProfile === "1x6" ? "1x6" : "5/4x6";
@@ -165,12 +183,7 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
   } else if (kind === "wood_standard" || kind === "wood_board_on_board") {
     build.rails = kind === "wood_standard" ? (tall >= 8 ? 4 : tall <= 4 ? 2 : 3) : 3;
     build.pickets = kind === "wood_standard" ? side : { spacing: 8, width: PICKET_IN, layout: "lapped" };
-    if (kind === "wood_standard") {
-      build.postTopIn = build.heightIn - PAST_POST;
-      const bottom = build.postTopIn - BOTTOM_RAIL;
-      const step = (bottom - TOP_RAIL) / (build.rails - 1);
-      build.marks = Array.from({ length: build.rails }, (_, i) => ({ at: TOP_RAIL + i * step, what: i === 0 ? "top of the top rail" : i === build.rails - 1 ? "top of the bottom rail" : build.rails === 3 ? "top of the middle rail, centered" : `top of rail ${i + 1}` }));
-    }
+    if (kind === "wood_standard") markRails();
     panel(build.rails / 2, `2x4x16 rails, staggered, ${lower(rail)}`);
     panel(kind === "wood_standard" ? perPanel : 22.5, `${kind === "wood_standard" && tall >= 8 ? 8 : 6}' pickets, ${picket}`);
   } else if (kind === "wood_scalloped") {
@@ -192,6 +205,8 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     build.rails = isCapped && tall <= 4 ? 2 : 3;
     build.pickets = { spacing: 8, width: PICKET_IN, layout: "shadow" };
     build.hasCap = isCapped;
+    // With a cap the pickets can't run past the post, so Nate has to give those.
+    if (!isCapped) markRails();
     panel(long ? 1.5 : build.rails, `${railSize(long)} rails, ${lower(rail)}`);
     if (isCapped) panel(0.5, `2x4x16 top cap, ${lower(d.topCapMaterial || rail)}`);
     panel(22.5, `6' pickets, ${picket}`);
@@ -230,6 +245,15 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
   }
   // Not a depth that post can reach.
   if (build.postTopIn + build.depthIn > d.postSize * 12) build.depthIn = 0;
+  if (build.mesh === "roll" && kind !== "wood_split_rail") {
+    build.heightIn = OFF_GROUND + WIRE;
+    build.hasHeight = true;
+    build.isFromRail = true;
+    const step = (WIRE - BOARD) / (build.rails - 1);
+    build.marks = Array.from({ length: build.rails - 1 }, (_, i) => ({ at: step * (i + 1), what: i === build.rails - 2 ? "top of the bottom rail" : build.rails === 3 ? "top of the middle rail, centered" : `top of rail ${i + 2}` }));
+  }
+  // Nate: anything under 8', so 8' and 16' boards reach.
+  if (build.centersFt === 7.5) Object.assign(build, { mostIn: 95.875, spacing: "Under 8'" });
   return { build, parts, d };
 }
 
@@ -246,26 +270,30 @@ function amount({ qty, item, each }: Part) {
   return `(1) ${item}, for every ${Math.round((1 / qty) * 10) / 10} ${each}s`;
 }
 
+// Nate's numbers for Niko. The gaps are inside to inside.
+export const GRID = { tall: 12, gap: 3.75 };
 const TOPS = { grid: "2x2 grid", spindles: "2x2 spindles", lattice: "lattice" };
 export function woodSpec(name: string, details?: MaterialsDetails, runs: Run[] = []): Spec {
   const { build: b, parts, d } = woodBuild(name, details);
   const rows: Spec["rows"] = [];
   const add = (label: string, value: string | false | undefined) => value && rows.push([label, value]);
-  add("Height", b.hasHeight ? feet(b.heightIn) + (b.kind === "wood_basket_weave" ? ", 14 boards stacked" : "") : "");
+  if (b.isFromRail) add("Top rail", `${inches(b.heightIn)} from the ground to the top of it`);
+  else add("Height", b.hasHeight ? feet(b.heightIn) + (b.kind === "wood_basket_weave" ? ", 14 boards stacked" : "") : "");
   add("Top of post", b.postTopIn > 0 && `${inches(b.postTopIn)} off the ground${b.isFramed && b.hasCap ? ", with the top cap above that" : ""}`);
   add("Post depth", b.depthIn > 0 && `${inches(b.depthIn)} in the ground`);
   const wanted = DEPTHS[d.postSize] ?? 0;
   add("Check the posts", b.postTopIn > 0 && wanted > 0 && !b.depthIn && `An ${d.postSize}' post is too short for ${inches(b.postTopIn)} up and ${inches(wanted)} down. It would only be ${inches(d.postSize * 12 - b.postTopIn)} in the ground. Ask Nate or Cam.`);
-  b.marks.forEach((m, i) => add(i ? "" : "Down from the top of the post", `${inches(m.at)} to the ${m.what}`));
+  b.marks.forEach((m, i) => add(i ? "" : b.isFromRail ? "Down from the top of the top rail" : "Down from the top of the post", `${inches(m.at)} to the ${m.what}`));
+  add("Wire", b.mesh === "roll" && (b.kind === "wood_split_rail" ? `Starts ${inches(OFF_GROUND)} off the ground` : `${inches(WIRE)} tall, starting ${inches(OFF_GROUND)} off the ground`));
   add("Bottom rail", (b.isFramed || ["wood_hog_wire", "wood_wire_mesh", "wood_four_rail_poplar", "wood_4_rail_wire_mesh"].includes(b.kind)) && `${inches(OFF_GROUND)} off the ground`);
   runs.forEach((r, i) => {
-    const { posts, spaces, each, marks } = postLayout(r, b.centersFt);
+    const { posts, spaces, each, marks } = postLayout(r, b.mostIn);
     const name = `${r.label || `Run ${i + 1}`}, ${feetInches(r.feet * 12)}`;
-    if (r.hasGate) return add(i ? "" : "Post layout", `${name}: has a gate. Set the gate posts first, then space the rest evenly, no more than ${feetInches(b.centersFt * 12)} apart.`);
+    if (r.hasGate) return add(i ? "" : "Post layout", `${name}: has a gate. Set the gate posts first, then space the rest evenly, ${b.spacing[0].toLowerCase()}${b.spacing.slice(1)} apart.`);
     add(i ? "" : "Post layout", `${name}: ${posts} posts, ${feetInches(each)} apart. ${spaces > 1 ? `Hook the tape on the first post and mark ${marks.map(feetInches).join(", ")}.` : ""}`);
   });
   if (runs.some((r) => !r.hasGate)) add("", "Every mark is the center of a post. A corner post is shared by both runs.");
-  add("Post spacing", `No more than ${feetInches(b.centersFt * 12)}, center to center`);
+  add("Post spacing", `${b.spacing}, center to center`);
   add("Posts", b.kind === "wood_split_rail" ? `Split rail posts, ${b.rails} hole, ${d.splitRailMaterial.toLowerCase()}` : `${d.postDim} x ${d.postSize}', ${d.postType.toLowerCase()}`);
   if (b.pickets) {
     const { spacing, width, layout } = b.pickets;
@@ -273,7 +301,7 @@ export function woodSpec(name: string, details?: MaterialsDetails, runs: Run[] =
     const lap = (width - gap) / 2;
     add(b.kind === "wood_shadowbox" ? "Boards" : "Pickets", layout === "side" ? `${width}" wide${gap ? `, ${gap}" apart` : ", touching"}` : layout === "shadow" ? `${width}" wide on both sides, ${gap}" apart${lap > 0 ? `, overlapping ${lap}" at each edge` : ", so each one covers the gap behind it"}` : `Two layers, ${width}" wide. The front ones cover a ${gap}" gap and lap ${lap}" on each side`);
   }
-  if (b.top) add("Top section", TOPS[b.top][0].toUpperCase() + TOPS[b.top].slice(1));
+  if (b.top) add("Top section", TOPS[b.top][0].toUpperCase() + TOPS[b.top].slice(1) + (b.top === "grid" ? `, ${inches(GRID.tall)} tall. Openings about ${inches(GRID.gap)} inside to inside, both ways` : ""));
   add("Post caps", b.hasPostCaps && "Yes");
   parts.forEach((p, i) => add(i ? "" : p.each === "panel" ? `In each ${b.centersFt}' panel` : "On each post", amount(p)));
   add("Concrete", "160 lb a post, two 80 lb bags");

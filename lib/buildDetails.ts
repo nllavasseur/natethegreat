@@ -29,12 +29,6 @@ const CAPPED = [...TRIMMED, "wood_hog_wire", "wood_shadowbox_top_cap"];
 const PICKETED = [...TRIMMED, "wood_standard", "wood_board_on_board", "wood_scalloped", "wood_shadowbox_pickets", "wood_shadowbox_top_cap"];
 const WITH_HEIGHT = ["wood_standard", "wood_scalloped", "wood_horizontal", ...TRIMMED.filter((k) => k !== "wood_picture_framed_4ft"), "wood_board_on_board", "wood_shadowbox", "wood_shadowbox_pickets"];
 
-// Styles the estimate page doesn't set up the way their name says.
-const USUAL_BY_NAME: Record<string, Partial<MaterialsDetails>> = {
-  "2 trim picture framed": { pictureFrameTrimPieces: 2 },
-  "four rail poplar 6x6": { postDim: "6x6" }
-};
-
 const yesNo = (v: unknown) => (v ? "Yes" : "No");
 const wood = (v: string) => (v === "Pressure Treated" ? "Pressure treated" : v === "CedarTone" ? "Cedar tone" : v);
 
@@ -49,7 +43,7 @@ function woodRows(b: CrewBuild, design: CrewDesign | null): BuildRow[] {
   const d = b.details;
   const isBuilder = b.style.trim().toLowerCase() === "fence builder";
   const kind = woodStyleKind(b.style);
-  const usual = isBuilder ? null : { ...styleDefaults(b.style), ...USUAL_BY_NAME[b.style.trim().toLowerCase()] };
+  const usual = isBuilder ? null : styleDefaults(b.style);
   const changed = (...keys: Array<keyof MaterialsDetails>) => Boolean(usual) && keys.some((k) => d[k] !== undefined && d[k] !== usual![k]);
   const rows: BuildRow[] = [];
   const add = (label: string, value: string | null | undefined, isChanged = false) => value && rows.push({ label, value, changed: isChanged });
