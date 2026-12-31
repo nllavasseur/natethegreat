@@ -32,7 +32,7 @@ function partName(style: string, h: number, kind: AluminumKind, panelFt = 6) {
 // Black and bronze, from aluminumfencesdirect.net on 2026-12-30. What isn't here couldn't be
 // found, and shows as needing a price. They don't list blank posts, so those go by the line
 // and gate posts.
-type Group = "residential" | "close" | "castle" | "commercial" | "privacy" | "semi" | "woodgrain";
+type Group = "residential" | "close" | "castle" | "commercial" | "privacy" | "semi" | "woodgrain" | "woodgrainSemi";
 const at = (...prices: number[]): ByHeight => Object.fromEntries(([36, 48, 54, 60, 72] as const).map((h, i) => [h, prices[i]]));
 const GROUPS: Record<Group, { name: string; postsFrom?: Group; prices: Partial<Record<Shared, ByHeight>> }> = {
   residential: {
@@ -64,7 +64,13 @@ const GROUPS: Record<Group, { name: string; postsFrom?: Group; prices: Partial<R
   commercial: {
     name: "Commercial",
     prices: {
+      // Their 2" posts.
+      post: { 48: 29, 54: 35, 60: 35, 72: 44 },
       gatePost: { 48: 52, 54: 69, 60: 69, 72: 78 },
+      walk36: { 48: 395, 54: 410, 60: 425, 72: 445 },
+      walk48: { 48: 425, 54: 435, 60: 445, 72: 455 },
+      walk60: { 48: 435, 54: 445, 60: 455, 72: 485 },
+      walk72: { 48: 440, 54: 455, 60: 485, 72: 515 },
       double48: { 48: 865, 54: 925, 60: 950, 72: 995 },
       double60: { 48: 885, 54: 995, 60: 1050, 72: 1295 },
       double72: { 48: 995, 54: 1295, 60: 1395, 72: 1495 }
@@ -74,8 +80,20 @@ const GROUPS: Record<Group, { name: string; postsFrom?: Group; prices: Partial<R
     name: "Solid privacy",
     prices: { post: { 48: 109, 72: 139 }, gatePost: { 48: 109, 72: 139 }, walk36: { 48: 588, 72: 695 }, walk48: { 48: 675, 72: 795 }, walk60: { 48: 794, 72: 895 }, walk72: { 48: 925, 72: 1025 } }
   },
-  semi: { name: "Solid semi-privacy", prices: {} },
-  woodgrain: { name: "Woodgrain", prices: {} }
+  semi: {
+    name: "Solid semi-privacy",
+    prices: { post: { 48: 109, 72: 139 }, gatePost: { 48: 109, 72: 139 }, walk36: { 48: 455, 72: 575 }, walk48: { 48: 545, 72: 675 }, walk60: { 48: 645, 72: 825 }, walk72: { 48: 745, 72: 975 } }
+  },
+  // They don't list a gate post for these.
+  woodgrain: {
+    name: "Woodgrain",
+    prices: { post: { 48: 95, 72: 129 }, walk36: { 48: 435, 72: 545 }, walk48: { 48: 485, 72: 655 }, walk60: { 48: 545, 72: 745 }, walk72: { 48: 635, 72: 795 } }
+  },
+  woodgrainSemi: {
+    name: "Woodgrain semi-privacy",
+    postsFrom: "woodgrain",
+    prices: { walk36: { 48: 395, 72: 495 }, walk48: { 48: 455, 72: 595 }, walk60: { 48: 485, 72: 685 }, walk72: { 48: 595, 72: 745 } }
+  }
 };
 
 // ours: the style of ours it matches. isSimilar: the picture is of one like it, so it doesn't
@@ -117,7 +135,7 @@ export const AFD_STYLES: AfdStyle[] = [
   { id: "solid_privacy", name: "Solid Privacy", section: "Privacy", group: "privacy", panels: { 48: 372, 72: 565 }, panels8: { 48: 468, 72: 697 } },
   { id: "solid_semi_privacy", name: "Solid Semi-Privacy", section: "Privacy", group: "semi", panels: { 48: 309, 72: 435 }, panels8: { 48: 435, 72: 597 } },
   { id: "woodgrain_privacy", name: "Woodgrain Privacy", section: "Privacy", group: "woodgrain", panels: { 48: 287, 72: 397 } },
-  { id: "woodgrain_semi_privacy", name: "Woodgrain Semi-Privacy", section: "Privacy", group: "woodgrain", panels: { 48: 247, 72: 357 } }
+  { id: "woodgrain_semi_privacy", name: "Woodgrain Semi-Privacy", section: "Privacy", group: "woodgrainSemi", panels: { 48: 247, 72: 357 } }
 ];
 export const afdImage = (s: AfdStyle) => `/style-thumbs/aluminum/afd/${s.image ?? s.id}.jpg`;
 // By its own name, or by the one of ours it matches.
@@ -135,7 +153,8 @@ export const panelFeet = (name: string, details: { aluminumPanelWidth?: number }
 const PICKET_COLORS = ["Black", "Bronze", "White"];
 const SOLID_COLORS = ["Textured Black", "Monument Gray", "Woodland Gray", "White"];
 const WOOD_COLORS = ["Dark Walnut", "Walnut", "Grey Walnut", "Grey Brown"];
-export const afdColors = (s: AfdStyle) => (s.group === "woodgrain" ? WOOD_COLORS : s.group === "privacy" || s.group === "semi" ? SOLID_COLORS : PICKET_COLORS);
+export const isWoodgrain = (s: AfdStyle) => s.group === "woodgrain" || s.group === "woodgrainSemi";
+export const afdColors = (s: AfdStyle) => (isWoodgrain(s) ? WOOD_COLORS : s.group === "privacy" || s.group === "semi" ? SOLID_COLORS : PICKET_COLORS);
 export const afdColor = (s: AfdStyle, color: string | undefined) => (afdColors(s).includes(color ?? "") ? color! : afdColors(s)[0]);
 // There are only photos of the privacy ones.
 export const colorPhoto = (s: AfdStyle, color: string) => (s.section === "Privacy" ? `/style-thumbs/aluminum/afd/colors/${color.toLowerCase().replaceAll(" ", "_")}.jpg` : null);
@@ -152,7 +171,7 @@ export function afdPriceIn(prices: Record<string, number>, key: string) {
 // Arched is a flat one with an arch added. The rest are for double gates.
 export const SHAPES = { flat: "Flat", arch: "Arched", rainbow: "Rainbow", convex: "Convex", concave: "Concave" } as const;
 export type GateShape = keyof typeof SHAPES;
-export const shapesFor = (s: AfdStyle, kind: GateKind): GateShape[] => (kind === "walk" ? (s.group === "residential" || s.group === "close" ? ["flat", "arch"] : ["flat"]) : s.group === "residential" ? ["flat", "rainbow", "convex", "concave"] : ["flat"]);
+export const shapesFor = (s: AfdStyle, kind: GateKind): GateShape[] => (kind === "walk" ? (s.group === "residential" || s.group === "close" || s.group === "commercial" ? ["flat", "arch"] : ["flat"]) : s.group === "residential" ? ["flat", "rainbow", "convex", "concave"] : ["flat"]);
 
 // What can be added to a gate.
 export const EXTRAS = { heavy: "Heavy frame", rings: "Rings", finials: "Finials" } as const;
@@ -163,19 +182,23 @@ const EXTRA_PRICES: Record<GateKind, Partial<Record<Extra, number[]>>> = {
   double: { heavy: [0, 75, 75, 75], rings: [0, 225, 250, 275], finials: [0, 210, 240, 265] }
 };
 const CLOSE_FINIALS = [130, 130, 150, 170];
-const COMMERCIAL_DOUBLE: Record<Extra, number[]> = { heavy: [0, 95, 95, 95], rings: [0, 240, 275, 300], finials: [0, 225, 260, 285] };
+const COMMERCIAL_EXTRAS: Record<GateKind, Record<Extra, number[]>> = {
+  walk: { heavy: [58, 58, 58, 58], rings: [95, 95, 105, 110], finials: [75, 85, 95, 105] },
+  double: { heavy: [0, 95, 95, 95], rings: [0, 240, 275, 300], finials: [0, 225, 260, 285] }
+};
 export function extrasFor(s: AfdStyle, kind: GateKind): Extra[] {
   // They only list what they do for each kind.
-  if (s.group !== "residential" && !(s.group === "commercial" && kind === "double") && !((s.group === "close" || s.group === "castle") && kind === "walk")) return [];
+  if (s.group !== "residential" && s.group !== "commercial" && !((s.group === "close" || s.group === "castle") && kind === "walk")) return [];
   return (Object.keys(EXTRA_PRICES[kind]) as Extra[]).filter((e) => (e === "rings" ? !/Floridian/.test(s.name) : e === "finials" ? /^(Commercial )?(Outback|Appalachian|Manhattan|Castle)/.test(s.name) : true));
 }
 
 // What can go on the fence itself, by the panel. In a group, only one fits.
-// each: how many a panel takes. Scrolls are counted by the panel until there's a price.
+// each: how many a panel takes. They don't say for scrolls: a small one on each picket, and
+// one large one, is a guess.
 export const ADD_ONS = {
   rings: { label: "Rings", group: "between the top rails", each: 1, price: 75 },
-  smallScrolls: { label: "Small scrolls", group: "between the top rails", each: 1, price: null },
-  largeScrolls: { label: "Large scrolls", group: "middle", each: 1, price: null },
+  smallScrolls: { label: "Small scrolls", group: "between the top rails", each: 15, price: 6.45 },
+  largeScrolls: { label: "Large scrolls", group: "middle", each: 1, price: 45 },
   monarch: { label: "Monarch finials", group: "tips", each: 15, price: 3.75 },
   imperial: { label: "Imperial finials", group: "tips", each: 15, price: 3.75 },
   fleur: { label: "Fleur-de-lis finials", group: "tips", each: 15, price: 3.75 }
@@ -186,24 +209,23 @@ export function addOnsFor(s: AfdStyle): AddOn[] {
   if (s.group !== "residential" && s.group !== "castle") return [];
   return (Object.keys(ADD_ONS) as AddOn[]).filter((a) => (a === "rings" ? /^(Sierra|Appalachian|Manhattan|Castle)/ : ADD_ONS[a].group === "tips" ? /^(Appalachian|Manhattan|Castle)/ : /^Sierra/).test(s.name));
 }
-export const addOnPart = (a: AddOn): AfdPart => ({ key: `AFD_ADD_${a.toUpperCase()}`, name: ADD_ONS[a].group === "tips" ? ADD_ONS[a].label.replace(/s$/, "") : `${ADD_ONS[a].label}, per panel`, price: ADD_ONS[a].price });
+export const addOnPart = (a: AddOn): AfdPart => ({ key: `AFD_ADD_${a.toUpperCase()}`, name: ADD_ONS[a].each > 1 ? ADD_ONS[a].label.replace(/s$/, "") : `${ADD_ONS[a].label}, per panel`, price: ADD_ONS[a].price });
 export const addOnPanels = (v: number | "all" | undefined, panels: number) => (v === "all" ? panels : Math.min(panels, Math.max(0, Math.floor(Number(v) || 0))));
 
 // Flat ones come on the posts. Privacy posts only come with theirs.
 export const CAPS = { flat: "Flat", ball: "Ball", solar: "Solar light" } as const;
 export type Cap = keyof typeof CAPS;
 export const capsFor = (s: AfdStyle): Cap[] => (s.section === "Privacy" ? [] : ["flat", "ball", "solar"]);
-// Commercial posts are bigger.
-export const capPart = (s: AfdStyle, cap: Exclude<Cap, "flat">): AfdPart => ({ key: `AFD_CAP_${cap.toUpperCase()}${s.group === "commercial" ? "_COMMERCIAL" : ""}`, name: `${s.group === "commercial" ? "Commercial " : ""}${cap} post cap`.replace(/^./, (c) => c.toUpperCase()), price: null });
+export const capPart = (s: AfdStyle, cap: Exclude<Cap, "flat">): AfdPart => ({ key: `AFD_CAP_${cap.toUpperCase()}${s.group === "commercial" ? "_COMMERCIAL" : ""}`, name: `${s.group === "commercial" ? "Commercial " : ""}${cap} post cap`.replace(/^./, (c) => c.toUpperCase()), price: cap === "ball" ? 9.45 : 39.95 });
 
 // Sold on their own, whatever color the gate is.
 export type LatchPart = AfdPart & { id: string; note: string };
 const AFD_LATCHES: LatchPart[] = [
-  { id: "magna", key: "AFD_LATCH_MAGNA", name: "Magna Latch", price: null, note: "Magnetic, for pools" },
-  { id: "lokk1", key: "AFD_LATCH_LOKK_1", name: "LokkLatch, one side", price: null, note: "Locks from one side" },
+  { id: "magna", key: "AFD_LATCH_MAGNA", name: "Magna Latch", price: 79, note: "Magnetic, for pools" },
+  { id: "lokk1", key: "AFD_LATCH_LOKK_1", name: "LokkLatch, one side", price: 65, note: "Locks from one side" },
   { id: "lokk2", key: "AFD_LATCH_LOKK_2", name: "LokkLatch, both sides", price: 88, note: "Locks from both sides" },
-  { id: "ornamag", key: "AFD_LATCH_ORNAMAG", name: "Ornamag latch, both sides", price: null, note: "Locks, with handles" },
-  { id: "lokkmag", key: "AFD_LATCH_LOKK_MAGNETIC", name: "Magnetic LokkLatch", price: null, note: "Magnetic, and locks" }
+  { id: "ornamag", key: "AFD_LATCH_ORNAMAG", name: "Ornamag latch, both sides", price: 88, note: "Locks, with handles" },
+  { id: "lokkmag", key: "AFD_LATCH_LOKK_MAGNETIC", name: "Magnetic LokkLatch", price: 118, note: "Magnetic, and locks" }
 ];
 const WX_LATCHES: LatchPart[] = [
   { id: "trident20", key: "WX_LATCH_TRIDENT_20", name: 'Trident pool latch 20"', price: 78.74, note: "Magnetic, for pools" },
@@ -235,13 +257,15 @@ export type AfdPart = { key: string; name: string; price: number | null };
 export function extraPart(s: AfdStyle, kind: GateKind, width: number, extra: Extra): AfdPart {
   const isClose = extra === "finials" && s.group === "close";
   const isCommercial = s.group === "commercial";
-  const list = isCommercial ? COMMERCIAL_DOUBLE[extra] : isClose ? CLOSE_FINIALS : EXTRA_PRICES[kind][extra]!;
+  const list = isCommercial ? COMMERCIAL_EXTRAS[kind][extra] : isClose ? CLOSE_FINIALS : EXTRA_PRICES[kind][extra]!;
   const isFlat = extra === "heavy";
   const name = `${isCommercial ? "Commercial " : isClose ? "Puppy and XP " : ""}${kind} gate ${EXTRAS[extra].toLowerCase()}${isFlat ? "" : ` ${width}"`}`;
   return { key: `AFD_${isCommercial ? "COMMERCIAL_" : isClose ? "CLOSE_" : ""}${kind.toUpperCase()}_${extra.toUpperCase()}${isFlat ? "" : `_${width}`}`, name: name[0].toUpperCase() + name.slice(1), price: list[GATE_WIDTHS.indexOf(width as 48)] };
 }
 
-export const ARCH: AfdPart = { key: "AFD_WALK_ARCH", name: "Walk gate arch", price: 55 };
+const ARCH: AfdPart = { key: "AFD_WALK_ARCH", name: "Walk gate arch", price: 55 };
+const COMMERCIAL_ARCHES = GATE_WIDTHS.map((w, i): AfdPart => ({ key: `AFD_COMMERCIAL_WALK_ARCH_${w}`, name: `Commercial walk gate arch ${w}"`, price: [75, 75, 85, 95][i] }));
+export const archPart = (s: AfdStyle, width: number) => (s.group === "commercial" ? COMMERCIAL_ARCHES[GATE_WIDTHS.indexOf(width as 48)] : ARCH);
 // What a gate that shape and size goes by. An arch is on top of that.
 export const gatePart = (s: AfdStyle, height: number, kind: GateKind, width: number, shape: GateShape) => afdPart(s, height as Height, (kind === "double" && shape !== "flat" ? `estate${width}` : `${kind}${width}`) as AluminumKind | Estate);
 export function afdPart(s: AfdStyle, h: Height, kind: AluminumKind | Estate, ft = 6): AfdPart {
@@ -262,6 +286,7 @@ export const AFD_PARTS: AfdPart[] = [
       ...(["walk", "double"] as const).flatMap((kind) => extrasFor(s, kind).flatMap((e) => GATE_WIDTHS.filter((w) => kind === "walk" || w > 36).map((w) => extraPart(s, kind, w, e))))
     ]).concat(
       ARCH,
+      COMMERCIAL_ARCHES,
       (Object.keys(ADD_ONS) as AddOn[]).map(addOnPart),
       ["Sierra", "Commercial Sierra"].flatMap((name) => (["ball", "solar"] as const).map((cap) => capPart(afdStyle(name)!, cap))),
       AFD_LATCHES.map(({ key, name, price }) => ({ key, name, price }))
@@ -319,7 +344,7 @@ export function afdLines(s: AfdStyle, details: Details, height: number, count: {
     const shape = gateShape(s, details, g);
     if (g.kind === "double" && shape !== "flat") add({ name: `${label} ${shape} double gate ${width}" x ${feet(h)}`, qty: 1, unit: "ea", priceKey: keyed(gatePart(s, h, g.kind, width, shape).key) });
     else add(line(`${g.kind}${width}` as AluminumKind, 1));
-    if (shape === "arch") add({ name: `${label} walk gate ${width}" arch`, qty: 1, unit: "ea", priceKey: keyed(ARCH.key) });
+    if (shape === "arch") add({ name: `${label} walk gate ${width}" arch`, qty: 1, unit: "ea", priceKey: keyed(archPart(s, width).key) });
     for (const e of gateExtras(s, details, g)) add({ name: `${label} ${g.kind} gate ${width}" ${EXTRAS[e].toLowerCase()}`, qty: 1, unit: "ea", priceKey: keyed(extraPart(s, g.kind, width, e).key) });
   }
   return [

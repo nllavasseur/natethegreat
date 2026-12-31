@@ -1,4 +1,4 @@
-import { afdStyle, aluminumHeights, isAfdStyle, type AddOn, type AfdStyle, type Cap, type Extra, type GateKind, type GateShape } from "@/lib/aluminumDistributors";
+import { afdStyle, aluminumHeights, isAfdStyle, isWoodgrain, type AddOn, type AfdStyle, type Cap, type Extra, type GateKind, type GateShape } from "@/lib/aluminumDistributors";
 
 // What each company publishes, read on 2026-12-30. Anything they don't say is left out.
 export type Spec = { title: string; rows: Array<[string, string]>; note?: string; link?: { href: string; label: string } };
@@ -71,8 +71,8 @@ export function styleSpec(style: string): Spec {
   }
   const s = afdStyle(style)!;
   const made: [string, string] = ["Made by", "Aluminum Fences Direct"];
-  const path = s.group === "woodgrain" ? "aluminum-privacy-fence-woodgrain-primealux-fencing/" : s.section === "Privacy" ? "aluminum-privacy-fence/" : s.group === "commercial" ? "commercial/" : /Puppy/.test(style) ? "puppy/" : /XP/.test(style) ? "xp/" : `${style.split(" ")[0].toLowerCase()}/`;
-  if (s.group === "woodgrain")
+  const path = isWoodgrain(s) ? "aluminum-privacy-fence-woodgrain-primealux-fencing/" : s.section === "Privacy" ? "aluminum-privacy-fence/" : s.group === "commercial" ? "commercial/" : /Puppy/.test(style) ? "puppy/" : /XP/.test(style) ? "xp/" : `${style.split(" ")[0].toLowerCase()}/`;
+  if (isWoodgrain(s))
     return { title: style, rows: [made, ["Look", look], ["Heights", heights], ["Panel", "6' wide"], ["Slats", '4", aluminum with a foam core'], ["Posts", 'About 3" square, cap included'], ["Post and rail color", "Grey Brown, whichever wood color you pick"], ["Upkeep", "No painting or sealing"]], link: page(path) };
   if (s.section === "Privacy")
     return {
@@ -119,7 +119,7 @@ export function gateSpec(style: string, kind: GateKind, shape: GateShape, width:
       ["Gate posts", '2" square, .125" wall, one on each side'],
       ["Hinges", "Self-closing, included"],
       ...(isDouble ? ([["Drop rod", isTheirs ? "Included" : "Included, locks with a key"]] as Array<[string, string]>) : []),
-      ["Comes", isTheirs && afdStyle(style)!.section === "Privacy" ? "In pieces" : "Put together"],
+      ["Comes", isTheirs && afdStyle(style)!.section === "Privacy" && !isWoodgrain(afdStyle(style)!) ? "In pieces" : "Put together"],
       ...(isTheirs && afdStyle(style)!.section !== "Privacy" ? ([["On a slope", "It's welded, so it can't be angled on site. Order it that way"]] as Array<[string, string]>) : [])
     ],
     link: isTheirs ? page("gates/") : styleSpec(style).link
@@ -136,8 +136,8 @@ export function extraSpec(s: AfdStyle, kind: GateKind, extra: Extra): Spec {
 export function addOnSpec(s: AfdStyle, a: AddOn): Spec {
   const link = page(`${s.name.split(" ")[0].toLowerCase()}/`);
   if (a === "rings") return { title: "Panel rings", rows: [["What it is", "Circles filling the spaces between the pickets and the top two rails"], ["Sold", "By the panel, not the space"], ["Strength", "Just for looks"]], link };
-  if (a === "smallScrolls") return { title: "Small scrolls", rows: [["What it is", "A pair of curls on every picket, between the top two rails"]], note: "I couldn't find how they price these. The app counts them by the panel.", link };
-  if (a === "largeScrolls") return { title: "Large scrolls", rows: [["What it is", "Big curls in the middle of the fence or gate"]], note: "I couldn't find how they price these. The app counts them by the panel.", link };
+  if (a === "smallScrolls") return { title: "Small scrolls", rows: [["What it is", "A pair of curls on every picket, between the top two rails"]], note: "They sell these one at a time. The app counts 15 for a panel, one on each picket. Ask how many you need.", link };
+  if (a === "largeScrolls") return { title: "Large scrolls", rows: [["What it is", "Big curls in the middle of the fence or gate"]], note: "They sell these one at a time. The app counts one for a panel. Ask how many you need.", link };
   return { title: { monarch: "Monarch finials", imperial: "Imperial finials", fleur: "Fleur-de-lis finials" }[a], rows: FINIAL, link };
 }
 
@@ -162,7 +162,7 @@ const LATCHES: Record<string, Spec["rows"]> = {
 export const latchSpec = (id: string, title: string): Spec => ({ title, rows: LATCHES[id] ?? [] });
 
 export function colorSpec(s: AfdStyle, color: string): Spec {
-  const isWood = s.group === "woodgrain";
+  const isWood = isWoodgrain(s);
   return {
     title: color,
     rows: [

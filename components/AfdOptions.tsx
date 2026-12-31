@@ -5,7 +5,7 @@ import OptionDrawing from "@/components/OptionDrawing";
 import { LatchPicker, Section, Tile } from "@/components/OptionTile";
 import { Schematic, SpecsButton } from "@/components/Specs";
 import { Select } from "@/components/ui";
-import { ADD_ONS, addOnPart, addOnsFor, afdColor, afdColors, afdPart, afdPriceIn, ARCH, capPart, CAPS, capsFor, colorPhoto, EXTRAS, extraPart, extrasFor, GATE_WIDTHS, gateExtras, gatePart, gateShape, gateWidth, has8ftPanels, panelFeet, SHAPES, shapesFor, type AddOn, type AfdStyle, type Gate } from "@/lib/aluminumDistributors";
+import { ADD_ONS, addOnPart, addOnsFor, afdColor, afdColors, afdPart, afdPriceIn, archPart, capPart, CAPS, capsFor, colorPhoto, EXTRAS, extraPart, extrasFor, GATE_WIDTHS, gateExtras, gatePart, gateShape, gateWidth, has8ftPanels, panelFeet, SHAPES, shapesFor, type AddOn, type AfdStyle, type Gate } from "@/lib/aluminumDistributors";
 import { addOnSpec, capSpec, colorSpec, extraSpec, gateSpec, styleSpec } from "@/lib/aluminumSpecs";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { money } from "@/lib/money";
@@ -111,7 +111,7 @@ export default function AfdOptions({ style, height, panels, details, gates, pric
             {shapes.length ? (
               <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-label="Gate shape">
                 {shapes.map((x) => (
-                  <Tile key={x} isOn={x === shape} onPick={() => onChange({ aluminumGateShapes: { ...details.aluminumGateShapes, [g.id]: x } })} name={SHAPES[x]} note={x === "arch" ? `${cost(ARCH.key)} more` : cost(gatePart(style, height, g.kind, width, x).key)} specs={() => gateSpec(style.name, g.kind, x, width, height)} big={<Schematic style={style} name={style.name} color={color} height={height} kind={g.kind} width={width} shape={x} />}>
+                  <Tile key={x} isOn={x === shape} onPick={() => onChange({ aluminumGateShapes: { ...details.aluminumGateShapes, [g.id]: x } })} name={SHAPES[x]} note={x === "arch" ? `${cost(archPart(style, width).key)} more` : cost(gatePart(style, height, g.kind, width, x).key)} specs={() => gateSpec(style.name, g.kind, x, width, height)} big={<Schematic style={style} name={style.name} color={color} height={height} kind={g.kind} width={width} shape={x} />}>
                     <GateDrawing style={style} color={color} kind={g.kind} shape={x} />
                   </Tile>
                 ))}
