@@ -1,21 +1,24 @@
 // What to order for a job: the contract's materials without prices or fees. Same rule
 // as the contract for which list counts. A wood fence's gate hardware is left out;
-// vinyl and aluminum come with theirs from the supplier.
+// vinyl and aluminum order theirs, but not concrete, which their supplier doesn't sell.
 export type MaterialLine = { name: string; qty: number; unit: string };
 
-const FEES = new Set(["disposal", "delivery", "equipment fees", "equipment fee"]);
+const FEES = new Set(["disposal", "delivery", "equipment fees", "equipment fee", "shipping"]);
 // The gates themselves are still ordered. "Hinged" is a vinyl screw cap.
 const isGateHardware = (name: string) => /\b(hinges?|latch(es)?|drop ?rods?|cane bolts?|slide bolts?|gate hardware|gate handles?|gate kits?)\b/i.test(name);
 
 // The takeoff only adds these for wood gates.
 const isWoodKit = (name: string) => /^(gate hinge kit|double gate kit)$/i.test(name.trim());
 
+// The bags. A concrete mount is a post part, and still ordered.
+const isConcrete = (name: string) => /^(concrete \d+ ?lb|fast ?set \d+ ?lb)/i.test(name.trim());
+
 function fenceTypes(draft: any) {
   const cards = (Array.isArray(draft?.comboCards) ? draft.comboCards : []).filter((c: any) => c?.selectedStyle?.name);
   return new Set((cards.length ? cards.map((c: any) => c.fenceType) : [draft?.selectedFenceType]).map((t: any) => String(t || "wood").toLowerCase()));
 }
 
-export function materialList(draft: any): { lines: MaterialLine[]; hardware: MaterialLine[] } {
+export function materialList(draft: any): { lines: MaterialLine[]; leftOut: MaterialLine[] } {
   const list = (v: any): any[] => (Array.isArray(v) ? v.filter((i) => i?.section === "materials" && Number(i.qty) > 0) : []);
   const takeoff = list(draft?.takeoffMaterials);
   const merged = new Map<string, MaterialLine>();
@@ -29,8 +32,9 @@ export function materialList(draft: any): { lines: MaterialLine[]; hardware: Mat
   }
   const all = [...merged.values()];
   const types = fenceTypes(draft);
-  const isLeftOut = (l: MaterialLine) => types.has("wood") && (types.size === 1 ? isGateHardware(l.name) : isWoodKit(l.name));
-  return { lines: all.filter((l) => !isLeftOut(l)), hardware: all.filter(isLeftOut) };
+  // With wood on the job too, there's no telling whose concrete it is, so it stays.
+  const isLeftOut = (l: MaterialLine) => (!types.has("wood") ? isConcrete(l.name) : types.size === 1 ? isGateHardware(l.name) : isWoodKit(l.name));
+  return { lines: all.filter((l) => !isLeftOut(l)), leftOut: all.filter(isLeftOut) };
 }
 
 // The supplier's own number, so they pull the right one.

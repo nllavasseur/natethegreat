@@ -29,7 +29,7 @@ export default function MaterialOrder({ job, isOrdered, onOrdered, onContract, o
     return () => window.clearTimeout(t);
   }, [load]);
 
-  const { lines, hardware } = React.useMemo(() => materialList(draft), [draft]);
+  const { lines, leftOut } = React.useMemo(() => materialList(draft), [draft]);
   const keyOf = (l: MaterialLine) => `${l.name}|${l.unit}`;
   const picked = lines.filter((l) => !skipped.has(keyOf(l)));
   const address = String(draft?.projectAddress || job.address).trim();
@@ -61,7 +61,7 @@ export default function MaterialOrder({ job, isOrdered, onOrdered, onContract, o
                 </button>
               );
             })}
-            {hardware.length ? <div className="border-t border-[rgba(255,255,255,.16)] py-2 text-[12px] text-[rgba(255,255,255,.85)]">Wood gate hardware left out: {hardware.map((l) => `${l.name} (${amount(l)})`).join(", ")}</div> : null}
+            {leftOut.length ? <div className="border-t border-[rgba(255,255,255,.16)] py-2 text-[12px] text-[rgba(255,255,255,.85)]">Left out: {leftOut.map((l) => `${l.name} (${amount(l)})`).join(", ")}</div> : null}
           </div>
           <div className="mt-3 grid grid-cols-3 gap-2">
             {picked.length ? (
