@@ -5,7 +5,9 @@ import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import PullToRefresh from "@/components/PullToRefresh";
 import FollowUps from "@/components/FollowUps";
+import TrashList from "@/components/TrashList";
 import SwipeBar from "@/components/SwipeBar";
+import { useClearedQuotes } from "@/lib/clearedQuotes";
 import { useFollowUps } from "@/lib/followUps";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle, Input } from "@/components/ui";
 import { money } from "@/lib/money";
@@ -1549,7 +1551,7 @@ export default function QuotesPage() {
     suppressNavUntilRef.current = Date.now() + ms;
   }
 
-  const cards = useMemo(() => {
+  const everyCard = useMemo(() => {
     const cutoffMs = rangeCutoffMs(activeRange);
     return drafts.filter((d) => !isAppRecord(String(d.id)) && isInQuotesRange(d, cutoffMs)).map((d) => {
       const items = Array.isArray(d.items) ? d.items : [];
@@ -1728,6 +1730,10 @@ export default function QuotesPage() {
       };
     });
   }, [drafts, activeRange]);
+  const quoteTrash = useClearedQuotes();
+  const { cleared } = quoteTrash;
+  const cards = useMemo(() => (cleared.size ? everyCard.filter((c) => c.status !== "void" || !cleared.has(String(c.id))) : everyCard), [everyCard, cleared]);
+  const [trashOpen, setTrashOpen] = useState(false);
 
   const statusCounts = useMemo(() => {
     const counts: Record<string, number> = { all: 0, estimate: 0, pending: 0, sold: 0, complete: 0, void: 0 };
@@ -2764,6 +2770,7 @@ export default function QuotesPage() {
               Search all dates
             </SecondaryButton>
           ) : null}
+          {statusFilter === "void" && statusCounts.void && quoteTrash.clear ? <SecondaryButton data-no-swipe="true" className="min-h-11" onClick={() => setTrashOpen(true)}>Clean up trash</SecondaryButton> : null}
         </div>
         <div
           className={"-mx-4 px-4 mt-1 min-h-[45dvh] " + (!tapReady ? "pointer-events-none" : "")}
@@ -2806,6 +2813,15 @@ export default function QuotesPage() {
         </div>
       </GlassCard>
 
+      {trashOpen ? (
+        <TrashList
+          noun="quote"
+          about={`Everything in Trash${activeRange === "all" ? "" : ` from the last ${QUOTES_RANGES.find((r) => r.key === activeRange)?.label.toLowerCase()}`}. Clearing takes it off this list for everyone in the office. Any payments, contracts and photos are still saved.`}
+          items={cards.filter((c) => c.status === "void").sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0)).map((c) => ({ id: String(c.id), title: c.customerName || c.title, sub: [c.customerName ? c.estimateTitle : "", c.style, c.projectAddress].filter(Boolean).join(" · ") }))}
+          onClear={quoteTrash.clear}
+          onClose={() => setTrashOpen(false)}
+        />
+      ) : null}
       {followUpOpen ? <FollowUps list={followUps} onClose={() => setFollowUpOpen(false)} /> : null}
       {portalReady
         ? createPortal(

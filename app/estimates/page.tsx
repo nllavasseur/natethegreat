@@ -8009,11 +8009,15 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
           <div className="text-xl font-black tracking-tight">Estimate</div>
           <div className="text-[12px] text-[var(--muted)] capitalize">{selectedStyle?.name ? `${selectedStyle.name} · ` : ""}{totalLf.toFixed(0)} LF</div>
         </div>
-        <div className="text-right">
-          <div className="text-xl font-black tracking-tight">{money(grandTotal)}</div>
-          <div className="text-[12px] text-[var(--muted)]">Total</div>
+        <div className="flex items-center gap-3">
+          <SecondaryButton type="button" className="min-h-11 !px-3" onClick={generateContract}>Contract</SecondaryButton>
+          <div className="text-right">
+            <div className="text-xl font-black tracking-tight">{money(grandTotal)}</div>
+            <div className="text-[12px] text-[var(--muted)]">Total</div>
+          </div>
         </div>
       </div>
+      {saveError ? <div role="alert" className="rounded-xl bg-[rgb(110,34,30)] px-3 py-2 text-sm font-extrabold">{saveError}</div> : null}
 
       <CustomerQuotes
         id={draftId ?? draftParam}

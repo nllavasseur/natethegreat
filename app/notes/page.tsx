@@ -348,6 +348,7 @@ export default function NotesPage() {
       {trashOpen ? (
         <TrashPanel
           notes={inTrash}
+          onClear={trash.clear}
           onClose={() => setTrashOpen(false)}
           onPutBack={(id) => void trash.putBack(id).then((ok) => !ok && setMessage("That didn't save. Check your signal and try again."))}
         />

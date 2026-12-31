@@ -151,7 +151,8 @@ export function OfficeNote({ note, reads, people, onError, children }: React.Pro
   );
 }
 
-export type NoteTarget = { key: string; audience: Audience; toUser?: string; label: string; help: string };
+// canCheck: they have somewhere to check a task off.
+export type NoteTarget = { canCheck?: boolean; key: string; audience: Audience; toUser?: string; label: string; help: string };
 export const OFFICE_TARGET: NoteTarget = { key: "office", audience: "office", label: "Office", help: "The office gets a notification." };
 
 // Who someone in the office can write to: each person, the crew, or everyone.
@@ -164,9 +165,9 @@ export function officeTargets(day: string | null, meId: string, people: Person[]
     return day ? `For ${who} on ${dayText(day)}.${today}` : `Notifies ${who} as soon as you send it.`;
   };
   return [
-    ...others.map((p): NoteTarget => ({ key: p.id, audience: "one", toUser: p.id, label: p.name, help: help([p.name]) })),
-    { key: "crew", audience: "crew", label: "Crew", help: help(crew) },
-    { key: "all", audience: "all", label: "All", help: help(others.map((p) => p.name)) }
+    ...others.map((p): NoteTarget => ({ key: p.id, audience: "one", toUser: p.id, label: p.name, help: help([p.name]), canCheck: p.role === "crew" })),
+    { key: "crew", audience: "crew", label: "Crew", help: help(crew), canCheck: true },
+    { key: "all", audience: "all", label: "All", help: help(others.map((p) => p.name)), canCheck: true }
   ];
 }
 
@@ -176,12 +177,15 @@ export const crewTargets = (day: string | null, meId: string, people: Person[]) 
   return officeTargets(day, meId, people).filter((t) => t.key === "crew" || crew.has(t.key)).reverse();
 };
 
-export function NoteForm({ title, targets, isTask = false, day = null, dayField, dayInfo, job, onClose, onPosted }: { title: string; targets: NoteTarget[]; isTask?: boolean; day?: string | null; dayField?: React.ReactNode; dayInfo?: React.ReactNode; job?: { id: string; name: string }; onClose: () => void; onPosted: (message: string) => void }) {
+export function NoteForm({ title, targets, isTask: isAlwaysTask = false, day = null, dayField, dayInfo, job, onClose, onPosted }: { title: string; targets: NoteTarget[]; isTask?: boolean; day?: string | null; dayField?: React.ReactNode; dayInfo?: React.ReactNode; job?: { id: string; name: string }; onClose: () => void; onPosted: (message: string) => void }) {
   const [body, setBody] = React.useState("");
   const [picked, setPicked] = React.useState(targets.length === 1 ? targets[0].key : "");
   const to = targets.find((t) => t.key === picked);
   const [photos, setPhotos] = React.useState<Array<{ file: File; src: string }>>([]);
   const [high, setHigh] = React.useState(false);
+  const [asTask, setAsTask] = React.useState(false);
+  const canBeTask = !isAlwaysTask && Boolean(to?.canCheck);
+  const isTask = isAlwaysTask || (canBeTask && asTask);
   const [busy, setBusy] = React.useState(false);
   const isEmpty = !body.trim() && (isTask || !photos.length);
 
@@ -242,6 +246,12 @@ export function NoteForm({ title, targets, isTask = false, day = null, dayField,
       ) : null}
       {dayInfo}
       <div className="mt-2 text-[13px] text-[var(--muted)]">{to?.help ?? "Pick who it's for."}</div>
+      {canBeTask ? (
+        <button type="button" role="switch" aria-checked={asTask} disabled={busy} onClick={() => setAsTask((v) => !v)} className={"mt-2 flex min-h-11 items-center gap-3 rounded-xl border px-3 text-left text-[15px] font-extrabold " + (asTask ? "border-[rgb(31,200,120)] bg-[rgb(31,77,58)]" : "border-[rgba(255,255,255,.25)] bg-[rgba(255,255,255,.06)]")}>
+          <span aria-hidden="true" className={"grid h-6 w-6 shrink-0 place-items-center rounded border-2 text-base font-black leading-none " + (asTask ? "border-[rgb(31,200,120)] bg-[rgb(31,200,120)] text-black" : "border-[rgba(255,255,255,.75)]")}>{asTask ? "✓" : ""}</span>
+          Make it a task they check off
+        </button>
+      ) : null}
       {isTask ? <div className="mt-2 text-[13px] font-extrabold">Put each task on its own line. Each one gets a box to check off.</div> : null}
       <textarea autoFocus rows={5} maxLength={NOTE_MAX} value={body} onChange={(e) => setBody(e.target.value)} aria-label={isTask ? "Tasks" : "Note"} placeholder={isTask ? "Load the trailer\nPick up concrete\nFill the gas cans" : "Write your note…"} className="mt-3 w-full resize-none rounded-xl border px-3 py-2.5 text-[16px] outline-none" />
       <button type="button" aria-pressed={high} disabled={busy} onClick={() => setHigh((v) => !v)} className={"mt-2 flex min-h-11 items-center justify-center gap-2 rounded-xl border text-[15px] font-extrabold " + (high ? "border-[rgb(255,120,120)] bg-[rgb(150,32,30)]" : "border-[rgba(255,255,255,.25)] bg-[rgba(255,255,255,.06)]")}>

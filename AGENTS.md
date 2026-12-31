@@ -32,6 +32,11 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
   `supabase_crew.sql`, then `supabase_crew_check.sql`; only then does an employee get a login.
 - Still to do: make the `draft-photos` bucket private (signed links when showing photos, both phones updated, then switch).
 
+## Trash
+- Clearing a note or a quote out of the trash only hides it (`vf_note_hides.cleared`, `vf_cleared_quotes`). Nothing is erased: payments,
+  contracts, photos and hours hang off quotes, and another phone's saved copy could bring a deleted one back.
+- The crew's notes leave their screens after 14 days (`app/crew/notes`), except ones not done yet. The office keeps them all.
+
 ## Website leads
 - A script in Nate's Gmail sends Hibu's form emails to `/api/hibu-lead`. `/leads` shows if it's still connected and makes
   a new script. Nothing links to it, at Nate's request.

@@ -1,9 +1,8 @@
 "use client";
 
 import React from "react";
-import { Panel } from "@/components/CrewNotes";
 import { IconTrash } from "@/components/icons";
-import { GlassCard, SecondaryButton } from "@/components/ui";
+import TrashList from "@/components/TrashList";
 import { noteTime, noteTo, type CrewNote } from "@/lib/crewNotes";
 import { createVelocity, isSideways, keepSideways } from "@/lib/useSwipe";
 
@@ -99,24 +98,7 @@ export function TrashButton({ count, onOpen }: { count: number; onOpen: () => vo
   );
 }
 
-export function TrashPanel({ notes, onPutBack, onClose }: { notes: CrewNote[]; onPutBack: (id: string) => void; onClose: () => void }) {
-  return (
-    <Panel label="Note trash" onClose={onClose}>
-      <div className="text-lg font-black">Trash</div>
-      <div className="text-[13px]">Notes you swiped away. They clear from here after 30 days. No one else&apos;s list changes.</div>
-      <div className="mt-3 grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain">
-        {notes.map((n) => (
-          <GlassCard key={n.id} className="flex items-start justify-between gap-3 p-3">
-            <div className="min-w-0">
-              <div className="line-clamp-4 whitespace-pre-wrap break-words text-[15px]">{n.body || "Picture"}</div>
-              <div className="mt-1 text-[12px] text-[var(--muted)]">{n.posted_by_name} to {noteTo(n)}, {noteTime(n.created_at)}</div>
-            </div>
-            <SecondaryButton className="min-h-11 shrink-0" onClick={() => onPutBack(n.id)}>Put back</SecondaryButton>
-          </GlassCard>
-        ))}
-        {notes.length ? null : <div className="text-sm">Nothing here.</div>}
-      </div>
-      <SecondaryButton className="mt-3 min-h-11" onClick={onClose}>Close</SecondaryButton>
-    </Panel>
-  );
+export function TrashPanel({ notes, onPutBack, onClear, onClose }: { notes: CrewNote[]; onPutBack: (id: string) => void; onClear?: (ids: string[]) => Promise<boolean>; onClose: () => void }) {
+  const items = notes.map((n) => ({ id: n.id, title: n.body || "Picture", sub: `${n.posted_by_name} to ${noteTo(n)}, ${noteTime(n.created_at)}` }));
+  return <TrashList noun="note" about="Notes you put away. They clear from here after 30 days. No one else's list changes." items={items} onPutBack={onPutBack} onClear={onClear} onClose={onClose} />;
 }
