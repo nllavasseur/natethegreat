@@ -1,10 +1,13 @@
 import { swipeSide } from "@/lib/useSwipe";
 
-// The fastest it spins, in pages per ms.
+// How fast it spins, in pages per ms: just broken loose, and thrown as hard as counts.
+const SLOWEST = 0.0055;
 const FASTEST = 0.016;
 // Finger speed, in px per ms, that gets it spinning: a real flick across a page, less on the
 // dots. Any gentler goes one page, or settles where it is.
-const FLICK = { page: 1.3, dots: 0.25 };
+const FLICK = { page: 2.6, dots: 0.25 };
+// How much harder than that for the fastest.
+const HARDER = 2.4;
 // How long the fastest spin takes to run down.
 const SPIN_MS = 3000;
 // How it slows down. At 2 it loses speed steadily, like something heavy rolling; higher drops off sooner and creeps.
@@ -79,7 +82,7 @@ export function letGo({ pos, from, velocity, moved, ms, unit, isPage, most = Inf
   const hard = speed - (isPage ? FLICK.page : FLICK.dots);
   if (hard < 0) return glide(pos, atLeast(Math.round(pos)), EASE_MS, -velocity / unit);
   // It's heavy to get going, and the harder it's thrown the faster it goes.
-  let fast = Math.min(FASTEST, (speed / unit) * (isPage ? 1 + Math.min(1.5, hard / 1.5) : 0.6));
+  let fast = Math.min(FASTEST, isPage ? SLOWEST + (FASTEST - SLOWEST) * Math.min(1, hard / HARDER) ** 1.3 : (speed / unit) * 0.6);
   const goes = () => (fast * SPIN_MS * (0.35 + 0.65 * (fast / FASTEST))) / DRAG;
   // No faster than suits how far it can go, so it still runs down instead of stopping short.
   while (goes() > most) fast *= 0.95;
