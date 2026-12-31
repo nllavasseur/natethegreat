@@ -253,7 +253,8 @@ export function latchLines(style: string, details: Partial<Details>, gates: Gate
   }
   return [...lines.values()];
 }
-export type AfdPart = { key: string; name: string; price: number | null };
+// isEstimate: worked out from their other prices, not one they list.
+export type AfdPart = { key: string; name: string; price: number | null; isEstimate?: boolean };
 export function extraPart(s: AfdStyle, kind: GateKind, width: number, extra: Extra): AfdPart {
   const isClose = extra === "finials" && s.group === "close";
   const isCommercial = s.group === "commercial";
@@ -268,6 +269,13 @@ const COMMERCIAL_ARCHES = GATE_WIDTHS.map((w, i): AfdPart => ({ key: `AFD_COMMER
 export const archPart = (s: AfdStyle, width: number) => (s.group === "commercial" ? COMMERCIAL_ARCHES[GATE_WIDTHS.indexOf(width as 48)] : ARCH);
 // What a gate that shape and size goes by. An arch is on top of that.
 export const gatePart = (s: AfdStyle, height: number, kind: GateKind, width: number, shape: GateShape) => afdPart(s, height as Height, (kind === "double" && shape !== "flat" ? `estate${width}` : `${kind}${width}`) as AluminumKind | Estate);
+// They say a double gate is two single ones and a $15 drop rod, and nearly all the residential
+// ones they list are exactly that. The commercial ones aren't, so privacy gates are left blank.
+function estimatedDouble(from: Group, part: Shared, h: Height) {
+  const width = /^double(\d+)$/.exec(part)?.[1];
+  const single = width && (from === "residential" || from === "close" || from === "castle") ? GROUPS[from].prices[`walk${width}` as Shared]?.[h] : undefined;
+  return single ? single * 2 + 15 : null;
+}
 export function afdPart(s: AfdStyle, h: Height, kind: AluminumKind | Estate, ft = 6): AfdPart {
   if (kind === "panel") return { key: `AFD_PANEL${ft === 8 ? "8" : ""}_${s.id.toUpperCase()}_${h}`, name: partName(s.name, h, kind, ft), price: (ft === 8 ? s.panels8 : s.panels)?.[h] ?? null };
   const shared = sharedOf(kind);
@@ -275,7 +283,9 @@ export function afdPart(s: AfdStyle, h: Height, kind: AluminumKind | Estate, ft 
   const gate = gateParts(shared);
   const curved = /^estate(\d+)$/.exec(shared);
   const name = curved ? `${GROUPS[from].name} curved double gate ${curved[1]}" x ${feet(h)}` : gate ? partName(GROUPS[from].name, h, shared as AluminumKind) : `${GROUPS[from].name} ${shared === "gatePost" ? "gate post" : "post"} (${feet(h)})`;
-  return { key: `AFD_${from.toUpperCase()}_${shared.toUpperCase()}_${h}`, name, price: GROUPS[from].prices[shared]?.[h] ?? null };
+  const price = GROUPS[from].prices[shared]?.[h] ?? null;
+  const estimate = price === null ? estimatedDouble(from, shared, h) : null;
+  return { key: `AFD_${from.toUpperCase()}_${shared.toUpperCase()}_${h}`, name, price: price ?? estimate, ...(estimate === null ? {} : { isEstimate: true }) };
 }
 const heightsOf = (s: AfdStyle) => Object.keys(s.panels).map(Number) as Height[];
 // Everything of theirs on the Price Sheet.
@@ -456,6 +466,13 @@ export const panelName = (style: string, h: number) => partName(style, h, "panel
 
 // By key and by name, so either finds it. One with no price is left out.
 export const AFD_PRICES: Record<string, number> = Object.fromEntries([...AFD_PARTS, ...WX_PARTS].flatMap((p) => (p.price === null ? [] : [[p.key, p.price], [p.name, p.price]])));
+
+// Until a real price is typed over it.
+export const ESTIMATED = "Estimated, confirm with them";
+export function isEstimated(key: unknown, price: unknown) {
+  const p = typeof key === "string" ? partByKey.get(listed(key)) : undefined;
+  return Boolean(p?.isEstimate) && Math.abs(Number(price) - afdPriceIn(AFD_PRICES, key as string)) < 0.005;
+}
 
 // Everything a price is saved under on the Price Sheet.
 export function sheetKeysOf(key: string) {

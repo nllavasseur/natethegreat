@@ -20,7 +20,7 @@ import { Schematic, SpecsButton, SpecsHost } from "@/components/Specs";
 import WxOptions from "@/components/WxOptions";
 import { styleSpec } from "@/lib/aluminumSpecs";
 import AluminumDistributorPicker, { listWords } from "@/components/AluminumDistributorPicker";
-import { afdAddOnLines, archedPart, afdImage, afdJobPicture, afdLines, afdPriceIn, afdStyle, AFD_STYLES, aluminumHeights, DISTRIBUTORS, estimateKeysOf, isAfdKey, isAfdStyle, isArched, isListedKey, isWhiteKey, latchLines, matchOf, panelFeet, panelName, sheetKeysOf, SHIPPING, switchAluminum, withCatalogKeys, withTheirNames, type AfdStyle, type AluminumDistributor, type Gate } from "@/lib/aluminumDistributors";
+import { afdAddOnLines, archedPart, afdImage, afdJobPicture, afdLines, afdPriceIn, afdStyle, AFD_STYLES, aluminumHeights, DISTRIBUTORS, ESTIMATED, estimateKeysOf, isAfdKey, isAfdStyle, isArched, isEstimated, isListedKey, isWhiteKey, latchLines, matchOf, panelFeet, panelName, sheetKeysOf, SHIPPING, switchAluminum, withCatalogKeys, withTheirNames, type AfdStyle, type AluminumDistributor, type Gate } from "@/lib/aluminumDistributors";
 import { sheetName, usePriceChecks } from "@/lib/priceChecks";
 import { priceOf, readAddon, saveAddon } from "@/lib/contracts";
 import { openInMaps } from "@/lib/maps";
@@ -4192,6 +4192,7 @@ function EstimatesPageInner() {
     const isShipped = generatedMaterials.some((m) => isAfdKey(m.priceKey) && others.some((c) => ((m as any).__cardIds as string[]).includes(c.id)));
     const costAt = (d: AluminumDistributor) => {
       let missing = 0;
+      let isEstimate = false;
       let cost = 0;
       const { lines, lost } = at(d);
       for (const [key, r] of lines) {
@@ -4199,10 +4200,11 @@ function EstimatesPageInner() {
         // A typed amount is for the whole line, which can cover more than one fence.
         const qty = (others.length ? null : typed(takeoffQtyOverrides, now.get(key))) ?? r.qty;
         if (qty > 0 && !(price > 0)) missing++;
+        if (qty > 0 && isEstimated(r.priceKey, price)) isEstimate = true;
         cost += qty * price * 1.08;
       }
       const shipping = d === "afd" && !isShipped ? typed(takeoffUnitPriceOverrides, { name: SHIPPING, unit: "ea" }) ?? getUnitPriceFromMap({ materialUnitPrices, name: SHIPPING }) : 0;
-      return { cost: Math.round((cost + shipping) * 100) / 100, shipping, missing, lost };
+      return { cost: Math.round((cost + shipping) * 100) / 100, shipping, missing, isEstimate, lost };
     };
     return { weatherables: costAt("weatherables"), afd: costAt("afd") };
   })();
@@ -9394,6 +9396,8 @@ function EstimatesPageInner() {
                                   {otherAluminum(m) ? <div className="text-[12px] text-[rgba(255,255,255,.8)]">{otherAluminum(m)}</div> : null}
                                   {((m as any).__vinyl || isListedKey(m.priceKey)) && !(Number(m.unitPrice) > 0) ? (
                                     <div role="alert" className="text-[12px] font-extrabold text-[rgb(255,214,10)]">No price. Type one in below.</div>
+                                  ) : isEstimated(m.priceKey, m.unitPrice) ? (
+                                    <div className="text-[12px] font-extrabold text-[rgb(255,214,10)]">{ESTIMATED}</div>
                                   ) : null}
                                   <div className="mt-1 grid grid-cols-12 gap-2 items-end">
                                     <div className="col-span-6">

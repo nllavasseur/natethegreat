@@ -4,7 +4,7 @@ import { afdPart, afdStyle, DISTRIBUTORS, isAfdStyle, matchOf, panelName, SHIPPI
 import { money } from "@/lib/money";
 
 // lost: what this fence has that the other one doesn't sell, so there's nothing to compare.
-export type AluminumCost = { cost: number; shipping: number; missing: number; lost: string[] };
+export type AluminumCost = { cost: number; shipping: number; missing: number; isEstimate: boolean; lost: string[] };
 
 export const listWords = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} or ${words.at(-1)}` : words[0] ?? "");
 
@@ -30,7 +30,7 @@ export default function AluminumDistributorPicker({ value, style, height, prices
     if (blank) return <><b>Can&apos;t compare yet.</b> {costs[blank].missing} {costs[blank].missing === 1 ? "item has" : "items have"} no price at {DISTRIBUTORS[blank]}.</>;
     const less = costs.weatherables.cost - costs.afd.cost;
     const ship = costs.afd.shipping ? `With tax and ${money(costs.afd.shipping)} shipping` : "With tax, and no extra shipping";
-    return <><b>{Math.abs(less) < 0.01 ? "They cost the same for this fence." : `${DISTRIBUTORS[less > 0 ? "afd" : "weatherables"]} costs you ${money(Math.abs(less))} less for this fence.`}</b> {ship}, before your markup.</>;
+    return <><b>{Math.abs(less) < 0.01 ? "They cost the same for this fence." : `${DISTRIBUTORS[less > 0 ? "afd" : "weatherables"]} costs you ${money(Math.abs(less))} less for this fence.`}</b> {ship}, before your markup.{costs.afd.isEstimate ? " Their double gate price is estimated, so confirm it with them." : ""}</>;
   })();
   const isCompared = costs && !costs.weatherables.lost.length && !costs.afd.lost.length && !costs.afd.missing && !costs.weatherables.missing;
   return (

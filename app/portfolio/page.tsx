@@ -19,7 +19,7 @@ import { DAY_RATE, isRate, MARKUP, REMOVAL } from "@/lib/rates";
 import { pageScroller } from "@/lib/quotesPlace";
 import { OldMark } from "@/components/OldPrice";
 import { categorize, checkedText, usePriceChecks, type SheetCat } from "@/lib/priceChecks";
-import { AFD_PARTS, ALUMINUM_MATCHES, DISTRIBUTORS, isAfdKey, isListedKey, matchOf, SHIPPING, WX_PARTS } from "@/lib/aluminumDistributors";
+import { AFD_PARTS, ALUMINUM_MATCHES, DISTRIBUTORS, ESTIMATED, isAfdKey, isEstimated, isListedKey, matchOf, SHIPPING, WX_PARTS } from "@/lib/aluminumDistributors";
 import { searchMaterials } from "@/lib/search";
 import { reloadSafely } from "@/lib/supabaseClient";
 import { VINYL_PRICES_DATE, vinylPriceList } from "@/lib/weatherables";
@@ -427,7 +427,7 @@ export default function PriceSheetPage() {
     return (
       <div className="break-words text-[11px]">
         <span className="font-extrabold">{DISTRIBUTORS[isTheirs ? "afd" : "weatherables"]}</span>
-        {isListedKey(r.key) && !isValidPrice(r.price) ? <span className="font-extrabold text-[rgb(255,214,10)]"> · Needs a price</span> : null}
+        {isListedKey(r.key) && !isValidPrice(r.price) ? <span className="font-extrabold text-[rgb(255,214,10)]"> · Needs a price</span> : isEstimated(r.key, r.price) ? <span className="font-extrabold text-[rgb(255,214,10)]"> · {ESTIMATED}</span> : null}
         {other ? <span className="block text-[rgba(255,255,255,.8)]">{DISTRIBUTORS[isTheirs ? "weatherables" : "afd"]}: {other}</span> : null}
       </div>
     );

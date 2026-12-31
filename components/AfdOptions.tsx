@@ -5,7 +5,7 @@ import OptionDrawing from "@/components/OptionDrawing";
 import { LatchPicker, Section, Tile } from "@/components/OptionTile";
 import { Schematic, SpecsButton } from "@/components/Specs";
 import { Select } from "@/components/ui";
-import { ADD_ONS, addOnPart, addOnsFor, afdColor, afdColors, afdPart, afdPriceIn, archPart, capPart, CAPS, capsFor, colorPhoto, EXTRAS, extraPart, extrasFor, GATE_WIDTHS, gateExtras, gatePart, gateShape, gateWidth, has8ftPanels, panelFeet, SHAPES, shapesFor, type AddOn, type AfdStyle, type Gate } from "@/lib/aluminumDistributors";
+import { ADD_ONS, addOnPart, addOnsFor, afdColor, afdColors, afdPart, afdPriceIn, archPart, capPart, CAPS, capsFor, colorPhoto, EXTRAS, extraPart, extrasFor, GATE_WIDTHS, gateExtras, gatePart, gateShape, gateWidth, has8ftPanels, isEstimated, panelFeet, SHAPES, shapesFor, type AddOn, type AfdStyle, type Gate } from "@/lib/aluminumDistributors";
 import { addOnSpec, capSpec, colorSpec, extraSpec, gateSpec, styleSpec } from "@/lib/aluminumSpecs";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { money } from "@/lib/money";
@@ -14,7 +14,7 @@ import { money } from "@/lib/money";
 export default function AfdOptions({ style, height, panels, details, gates, prices, onChange }: { style: AfdStyle; panels: number; height: number; details: MaterialsDetails; gates: Gate[]; prices: Record<string, number>; onChange: (patch: Partial<MaterialsDetails>) => void }) {
   const cost = (key: string) => {
     const price = afdPriceIn(prices, key);
-    return price ? money(price) : "no price";
+    return price ? `${money(price)}${isEstimated(key, price) ? " (estimated)" : ""}` : "no price";
   };
   const colors = afdColors(style);
   const color = afdColor(style, details.aluminumColor);
