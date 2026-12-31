@@ -56,6 +56,10 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
   13 boards on 6' horizontal, 14 on basket weave.
 - Four rail poplar gets a box of 3" nails (`fourRailPoplarNails`, new estimates only). He's checking A & M, and lattice panel.
 
+## County
+- `components/County.tsx` shows the county for an address, from `/api/county` (Census Bureau, then OpenStreetMap). It's kept on the phone, not saved with the
+  quote, and isn't on the contract.
+
 ## Vinyl spec sheets
 - `lib/vinylSpecs.ts`: sizes from Weatherables' "Master CAD" pages (weatherables.com/pages/<style>-<h>ft-cad). Their site blocks automated requests,
   but those pages' text comes back from a web search. Panels go 2" off the ground (Nate). It doesn't price anything.

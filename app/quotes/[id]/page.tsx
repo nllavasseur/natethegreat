@@ -6,6 +6,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import { JobSpecsCard } from "@/components/JobSpecs";
+import County from "@/components/County";
 import JobHours from "@/components/JobHours";
 import { LeadInfo } from "@/components/Leads";
 import SwipeBar from "@/components/SwipeBar";
@@ -561,6 +562,7 @@ export default function QuoteDetailPage() {
               <div key={f.label} className={"min-w-0 " + (f.wide ? "col-span-2" : "")}>
                 <div className="text-[11px] text-[var(--muted)]">{f.label}</div>
                 <div className="text-sm font-extrabold break-words">{f.value}</div>
+                {f.label === "Address" ? <County address={String(f.value || "")} className="mt-0.5 text-[13px]" /> : null}
               </div>
             ))}
             {draft.notes ? (

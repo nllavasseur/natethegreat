@@ -49,6 +49,7 @@ import CrewTasksPanel from "@/components/CrewTasksPanel";
 import TaskLines from "@/components/TaskLines";
 import NotePhotos from "@/components/NotePhotos";
 import CopyAddress from "@/components/CopyAddress";
+import County from "@/components/County";
 import AddJobFile from "@/components/AddJobFile";
 import { DayField, DayJobNames, useDayJobs } from "@/components/DayPicker";
 import { LostDayForm, type Move } from "@/components/LostDays";
@@ -3765,6 +3766,7 @@ export default function CalendarPage() {
                             <div className="text-[12px] font-extrabold text-[rgb(255,180,110)]">Site revisit</div>
                             <div className="truncate text-sm font-black">{name}</div>
                             {address ? <CopyAddress address={address} /> : null}
+                            <County address={address} className="text-[12px]" />
                           </div>
                           <DotsButton label={`Options for ${name}`} title={name} actions={actions} onOpen={setMenu} />
                         </div>
@@ -3912,6 +3914,7 @@ export default function CalendarPage() {
                                 {j.projectAddress || ""}
                               </div>
                             )}
+                            <County address={address} className={"text-[12px]" + (isEstimate ? "" : " mt-0.5")} />
                           </div>
                           <div className="flex shrink-0 items-center justify-end gap-2.5">
                             {pos >= 0 ? <div className="text-[14px] font-black text-white">#{pos + 1}</div> : null}

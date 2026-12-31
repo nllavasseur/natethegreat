@@ -19,6 +19,7 @@ import { NewPrice, OldMark, OldPrice } from "@/components/OldPrice";
 import AfdOptions from "@/components/AfdOptions";
 import { openSpecs, Schematic, SpecsButton } from "@/components/Specs";
 import VinylDrawing from "@/components/VinylDrawing";
+import County from "@/components/County";
 import VinylOptions from "@/components/VinylOptions";
 import { withoutDoubledStiffeners } from "@/lib/vinylStiffeners";
 import VinylSheet from "@/components/VinylSheet";
@@ -8047,6 +8048,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
             <div className="col-span-2 md:col-span-1">
               <div className="text-[11px] text-[var(--muted)] mb-1">Address</div>
               <Input value={projectAddress} onChange={(e) => setProjectAddress(e.target.value)} placeholder="Project address" />
+              <County address={projectAddress} isTyped className="mt-1 text-[13px] font-extrabold" />
             </div>
             <div className="col-span-2 md:col-span-1">
               <div className="text-[11px] text-[var(--muted)] mb-1">Phone</div>
