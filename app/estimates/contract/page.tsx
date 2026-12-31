@@ -1353,14 +1353,16 @@ body{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .workBlock, .materialsBlock, .notesBlock{ break-inside: avoid; page-break-inside: avoid; }
 
 @media screen{
-  html, body{ height: auto; }
+  /* The body scrolls inside the screen, like every other page. When the whole document
+     scrolls, iPhones can leave the fixed buttons stuck partway up it. */
+  html{ height: 100%; overflow: hidden; }
   body{
     background:#fff;
-    min-height: 100vh;
+    height: 100%;
     display: block;
     padding: 24px 0 140px;
-    /* One scroller, the page itself: with two, iPhones drag the fixed buttons along. */
-    overflow: visible;
+    overflow-x: hidden;
+    overflow-y: auto;
   }
   .page{
     box-shadow: 0 10px 30px rgba(0,0,0,.12);

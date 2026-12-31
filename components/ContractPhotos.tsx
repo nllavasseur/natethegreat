@@ -1,14 +1,14 @@
 "use client";
 
 import React from "react";
-import { createPortal, flushSync } from "react-dom";
+import { createPortal } from "react-dom";
 import DigReplies from "@/components/DigReplies";
 import DotWheel, { type DotWheelHandle } from "@/components/DotWheel";
 import FitSlide from "@/components/FitSlide";
 import { VinylSlide } from "@/components/VinylSheet";
 import { WoodSlide } from "@/components/WoodSheet";
 import type { JobPart, JobPhoto } from "@/lib/jobPhotos";
-import { isSideways, keepSideways, SWIPE_START_PX } from "@/lib/useSwipe";
+import { isPicture, usePhotoPreviews } from "@/lib/usePhotoPreviews";
 
 function contractEl() {
   return document.querySelector<HTMLElement>(".printOuter");
@@ -16,6 +16,10 @@ function contractEl() {
 
 const YELLOW = "rgb(255,232,150)";
 const DOTS: Record<JobPart, string> = { signed: YELLOW, print: "rgb(160,230,175)", style: "", spec: "rgb(160,205,255)", oups: "rgb(255,165,165)" };
+// How far a finger goes before it counts as sideways or up and down, and how much more
+// sideways than not it has to be: a lot where the page scrolls, not much on a photo.
+const PICK_PX = 7;
+const SLANT = { scrolls: 1.3, photo: 0.6 };
 const MAX_ZOOM = 6;
 const DOUBLE_TAP_MS = 300;
 
@@ -102,6 +106,37 @@ export const CloseX = () => (
   <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" /></svg>
 );
 
+// What's on one screen. Only drawn again when it changes, so a stop doesn't redo them all.
+// full: the sharp photo goes over its small copy.
+const Slide = React.memo(function Slide({ p, i, full, isFailed, canvasFor, onFail }: { p: JobPhoto; i: number; full: "" | "current" | "near"; isFailed: boolean; canvasFor: (src: string, el: HTMLCanvasElement | null) => void; onFail: (src: string) => void }) {
+  const canvas = React.useCallback((el: HTMLCanvasElement | null) => canvasFor(p.src, el), [canvasFor, p.src]);
+  const fill = { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" } as const;
+  return (
+    <>
+      {p.dig ? (
+        <FitSlide><DigReplies dig={p.dig} isSlide /></FitSlide>
+      ) : p.wood ? (
+        <FitSlide><WoodSlide job={p.wood} /></FitSlide>
+      ) : p.vinyl ? (
+        <FitSlide><VinylSlide job={p.vinyl} /></FitSlide>
+      ) : p.isPdf ? (
+        <a href={p.src} target="_blank" rel="noreferrer" style={{ padding: "14px 22px", borderRadius: 8, border: "1px solid rgba(255,255,255,.4)", background: "rgb(31,77,58)", color: "#fff", fontSize: 16, fontWeight: 700 }}>Open the PDF</a>
+      ) : isFailed ? (
+        <div style={{ fontSize: 14 }}>This photo couldn&apos;t be loaded.</div>
+      ) : (
+        <div style={{ position: "relative", flex: "1 1 0", minHeight: 0, width: "100%" }}>
+          <canvas ref={canvas} width={1} height={1} aria-hidden="true" style={fill} />
+          {full ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={p.src} data-photo={full} alt={p.note || (i === 0 ? "Job photo" : `Job photo ${i + 1}`)} draggable={false} onError={() => onFail(p.src)} style={fill} />
+          ) : null}
+        </div>
+      )}
+      {p.note ? <div style={{ position: "relative", padding: "2px 10px", borderRadius: 4, background: "rgba(12,15,9,.72)", maxWidth: 640, textAlign: "center", fontSize: 14, fontWeight: 600 }}>{p.note}</div> : null}
+    </>
+  );
+});
+
 // Full-screen photo pages to the right of the contract. Page 0 is the contract
 // itself, which is only moved while a swipe is under way, so nothing here
 // affects how it prints.
@@ -112,13 +147,14 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
   const firstPage = onClose ? 1 : 0;
   const [page, setPage] = React.useState(startAt);
   const [failed, setFailed] = React.useState<Record<string, boolean>>({});
-  const trackRef = React.useRef<HTMLDivElement | null>(null);
+  const layerRef = React.useRef<HTMLDivElement | null>(null);
+  const removeRef = React.useRef<HTMLDivElement | null>(null);
   const current = Math.min(page, photos.length);
   const shown = photos[current - 1];
   const [removing, setRemoving] = React.useState(false);
   const [error, setError] = React.useState("");
   const remove = async () => {
-    if (!onRemove || !shown || !window.confirm("Remove this photo from the job? It can't be brought back.")) return;
+    if (!onRemove || !shown || currentRef.current !== current || !window.confirm("Remove this photo from the job? It can't be brought back.")) return;
     setRemoving(true);
     setError("");
     try {
@@ -129,41 +165,66 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
     setRemoving(false);
   };
 
-  // Which way it was last pulled, so the contract comes back to the side it was on.
-  const pulledRef = React.useRef(0);
-  const place = (x: number) => {
-    if (x) pulledRef.current = Math.sign(x);
-    // After the last photo, the contract is the next screen over.
-    const contractAt = current && current === photos.length && pulledRef.current < 0 ? 1 : -current;
-    for (const [el, at] of [[trackRef.current, -current], [contractEl(), contractAt]] as const) {
-      if (!el) continue;
-      el.style.transform = `translate3d(${x + at * window.innerWidth}px,0,0)`;
-    }
-    const contract = contractEl();
-    if (!x && contract) contract.style.transform = "";
-  };
-  // It goes all the way around.
-  const pageAt = (side: 1 | -1) => (current + side > photos.length ? firstPage : current + side < firstPage ? photos.length : current + side);
   const wheelRef = React.useRef<DotWheelHandle | null>(null);
+  // Which page is on screen right now. The page itself only hears about it once it stops.
   const currentRef = React.useRef(current);
-  // Where the wheel has the photo, while it turns.
-  const offsetRef = React.useRef(0);
+  const posRef = React.useRef(current - firstPage);
   const [zoom] = React.useState(createPhotoZoom);
+  const canvasFor = usePhotoPreviews(photos, current - 1);
+  const onFail = React.useCallback((src: string) => setFailed((prev) => ({ ...prev, [src]: true })), []);
+  const count = photos.length + 1 - firstPage;
+  // Moves every screen directly, all the way around, so nothing has to be drawn again on the way.
+  const place = (pos: number) => {
+    posRef.current = pos;
+    const at = ((Math.round(pos) % count) + count) % count;
+    const isStill = Number.isInteger(pos);
+    const width = window.innerWidth;
+    const away = (i: number) => ((((i - pos + count / 2) % count) + count) % count) - count / 2;
+    currentRef.current = at + firstPage;
+    const layer = layerRef.current;
+    if (!layer) return;
+    layer.style.pointerEvents = currentRef.current ? "auto" : "none";
+    if (removeRef.current) removeRef.current.style.visibility = isStill ? "" : "hidden";
+    [...layer.children].forEach((el, i) => {
+      const d = away(i + 1 - firstPage);
+      const isNear = Math.abs(d) <= 2;
+      const { style } = el as HTMLElement;
+      // Ones farther off don't take up any of the phone's memory for the screen.
+      style.visibility = isNear ? "visible" : "hidden";
+      style.willChange = isNear ? "transform" : "";
+      style.transform = `translate3d(${d * width}px,0,0)`;
+    });
+    const contract = firstPage ? null : contractEl();
+    if (!contract) return;
+    const d = away(0);
+    // At rest it's either on screen or behind a photo, right where it prints from.
+    contract.style.transform = isStill ? "" : `translate3d(${(Math.abs(d) > 1 ? 2 : d) * width}px,0,0)`;
+  };
   const placeRef = React.useRef(place);
   React.useLayoutEffect(() => {
     placeRef.current = place;
   });
+  React.useLayoutEffect(() => placeRef.current(posRef.current), [photos, count]);
   React.useLayoutEffect(() => {
-    currentRef.current = current;
     zoom.reset();
     document.querySelectorAll<HTMLElement>("[data-photo]").forEach((el) => {
       el.style.transform = "";
     });
-    placeRef.current(offsetRef.current);
   }, [current, zoom]);
 
   React.useEffect(() => {
-    let drag: { x: number; y: number; t: number; isHeld: boolean } | null = null;
+    let drag: { x: number; y: number; t: number; slant: number; way: "" | "side" | "up" } | null = null;
+    // Picked once for each touch, so a scroll never turns into a swipe or the other way around.
+    const wayOf = (x: number, y: number) => {
+      if (!drag || drag.way) return drag?.way;
+      const [dx, dy] = [x - drag.x, y - drag.y];
+      if (Math.hypot(dx, dy) < PICK_PX) return "";
+      drag.way = Math.abs(dx) > Math.abs(dy) * drag.slant ? "side" : "up";
+      if (drag.way === "side") {
+        if (!wheelRef.current?.isHeld()) wheelRef.current?.grab(drag.x, drag.t, window.innerWidth);
+      } else wheelRef.current?.cancel();
+      return drag.way;
+    };
     const onDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest?.("button,select,input,textarea,a,[data-photo-dots]")) return;
@@ -176,28 +237,21 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
       }
       if (e.pointerType === "mouse" || zoom.isZoomed()) return;
       // A finger anywhere stops a spin, and can turn it from there.
-      const isHeld = Boolean(wheelRef.current?.isSpinning());
-      drag = { x: e.clientX, y: e.clientY, t: e.timeStamp, isHeld };
-      if (isHeld) wheelRef.current?.grab(e.clientX, e.timeStamp, window.innerWidth);
+      const canScroll = !onPhoto || Boolean(target?.closest?.(".vf-sharp"));
+      drag = { x: e.clientX, y: e.clientY, t: e.timeStamp, slant: canScroll ? SLANT.scrolls : SLANT.photo, way: "" };
+      if (wheelRef.current?.isSpinning()) wheelRef.current.grab(e.clientX, e.timeStamp, window.innerWidth);
     };
     const onMove = (e: PointerEvent) => {
       zoom.move(e);
       if (!drag || !e.isPrimary) return;
-      const dx = e.clientX - drag.x;
-      if (!drag.isHeld) {
-        // Only a sideways drag; up and down scrolls as usual.
-        if (Math.abs(dx) <= SWIPE_START_PX || !isSideways(dx, e.clientY - drag.y)) return;
-        drag.isHeld = true;
-        wheelRef.current?.grab(drag.x, drag.t, window.innerWidth);
-      }
-      wheelRef.current?.drag(e.clientX, e.timeStamp);
+      if (wayOf(e.clientX, e.clientY) === "side") wheelRef.current?.drag(e.clientX, e.timeStamp);
     };
     const onUp = (e: PointerEvent) => {
       zoom.up(e);
       if (!drag || !e.isPrimary) return;
       // A quick flick can lift before a move is reported.
       onMove(e);
-      if (drag.isHeld) wheelRef.current?.release(e.clientX, e.timeStamp);
+      if (drag.way !== "up") wheelRef.current?.release(e.clientX, e.timeStamp);
       drag = null;
     };
     const onCancel = (e: PointerEvent) => {
@@ -208,10 +262,14 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
     const onBeforePrint = () => wheelRef.current?.snap();
     const onResize = () => {
       zoom.reset();
-      placeRef.current(0);
+      placeRef.current(posRef.current);
     };
 
-    const stopKeeping = keepSideways(document.body, () => Boolean(drag));
+    // Phones start scrolling with a slanted touch unless they're told it's a swipe.
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 1 && e.cancelable && wayOf(e.touches[0].clientX, e.touches[0].clientY) === "side") e.preventDefault();
+    };
+    document.body.addEventListener("touchmove", onTouchMove, { passive: false });
     window.addEventListener("pointerdown", onDown);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -219,7 +277,7 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
     window.addEventListener("beforeprint", onBeforePrint);
     window.addEventListener("resize", onResize);
     return () => {
-      stopKeeping();
+      document.body.removeEventListener("touchmove", onTouchMove);
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
@@ -232,17 +290,6 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
   }, [zoom]);
 
   const pages = [...Array(photos.length + 1).keys()].slice(firstPage);
-  // The wheel moves the photos with it. offset: how much of a screen from the middle.
-  const roll = (next: number, offset: number) => {
-    offsetRef.current = offset * window.innerWidth;
-    if (zoom.isZoomed()) zoom.reset();
-    if (next !== currentRef.current) {
-      flushSync(() => setPage(next));
-    }
-    placeRef.current(offsetRef.current);
-    if (!offset) offsetRef.current = 0;
-  };
-
   // The contract scrolls up and down and swipes sideways, but doesn't zoom.
   React.useEffect(() => {
     document.body.style.touchAction = "pan-y";
@@ -251,16 +298,16 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
     };
   }, []);
 
-  // at: which screen it's on. The one around the end gets a copy on the next screen over.
-  const slides = [
-    ...photos.map((_, i) => ({ i, at: i + 1 })),
-    ...(firstPage && photos.length > 1 && current === photos.length ? [{ i: 0, at: current + 1 }] : []),
-    ...(photos.length > firstPage && current === firstPage ? [{ i: photos.length - 1, at: current - 1 }] : [])
-  ];
+  // The ones on either side, for when it's still.
+  const fullFor = (i: number) => {
+    const d = Math.abs(i + 1 - current);
+    return d === 0 ? "current" : Math.min(d, photos.length + 1 - firstPage - d) === 1 ? "near" : "";
+  };
 
   return createPortal(
     <>
       <div
+        ref={layerRef}
         className="noPrint"
         data-photo-layer=""
         style={{
@@ -268,57 +315,30 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
           inset: 0,
           zIndex: onTop ? 100 : onClose ? 58 : 40,
           overflow: "hidden",
-          pointerEvents: current ? "auto" : "none",
           touchAction: "none"
         }}
       >
-        <div ref={trackRef} style={{ position: "absolute", inset: 0 }}>
-          {slides.map(({ i, at }) => ({ p: photos[i], i, at, isHere: at === current })).map(({ p, i, at, isHere }) => (
-            <div
-              key={at === i + 1 ? p.src : `around ${at}`}
-              aria-hidden={!isHere}
-              style={{
-                position: "absolute",
-                top: 0,
-                bottom: 0,
-                left: `${at * 100}vw`,
-                width: "100vw",
-                overflow: "hidden",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 10,
-                background: "#0c0f09",
-                color: "#fff",
-                padding: `calc(env(safe-area-inset-top) + 12px) 8px calc(env(safe-area-inset-bottom) + ${onClose ? 144 : 124}px)`
-              }}
-            >
-              {p.dig ? (
-                <FitSlide><DigReplies dig={p.dig} isSlide /></FitSlide>
-              ) : p.wood ? (
-                <FitSlide><WoodSlide job={p.wood} /></FitSlide>
-              ) : p.vinyl ? (
-                <FitSlide><VinylSlide job={p.vinyl} /></FitSlide>
-              ) : p.isPdf ? (
-                <a href={p.src} target="_blank" rel="noreferrer" style={{ padding: "14px 22px", borderRadius: 8, border: "1px solid rgba(255,255,255,.4)", background: "rgb(31,77,58)", color: "#fff", fontSize: 16, fontWeight: 700 }}>Open the PDF</a>
-              ) : failed[p.src] ? (
-                <div style={{ fontSize: 14 }}>This photo couldn&apos;t be loaded.</div>
-              ) : Math.abs(at - current) <= 2 || i === 0 || i === photos.length - 1 ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={p.src}
-                  data-photo={isHere ? "current" : "near"}
-                  alt={p.note || (i === 0 ? "Job photo" : `Job photo ${i + 1}`)}
-                  draggable={false}
-                  onError={() => setFailed((prev) => ({ ...prev, [p.src]: true }))}
-                  style={{ flex: "1 1 0", minHeight: 0, width: "100%", objectFit: "contain" }}
-                />
-              ) : null}
-              {p.note ? <div style={{ position: "relative", padding: "2px 10px", borderRadius: 4, background: "rgba(12,15,9,.72)", maxWidth: 640, textAlign: "center", fontSize: 14, fontWeight: 600 }}>{p.note}</div> : null}
-            </div>
-          ))}
-        </div>
+        {photos.map((p, i) => (
+          <div
+            key={p.src}
+            aria-hidden={current !== i + 1}
+            style={{
+              position: "absolute",
+              inset: 0,
+              overflow: "hidden",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 10,
+              background: "#0c0f09",
+              color: "#fff",
+              padding: `calc(env(safe-area-inset-top) + 12px) 8px calc(env(safe-area-inset-bottom) + ${onClose ? 144 : 124}px)`
+            }}
+          >
+            <Slide p={p} i={i} full={isPicture(p) ? fullFor(i) : ""} isFailed={Boolean(failed[p.src])} canvasFor={canvasFor} onFail={onFail} />
+          </div>
+        ))}
       </div>
       {pages.length > 1 ? (
         <div
@@ -330,12 +350,16 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
             names={pages.map((n) => (n ? `${n} of ${photos.length}` : "Contract"))}
             colors={pages.map((n) => { const part = photos[n - 1]?.part; return n ? (part ? DOTS[part] : "") : YELLOW; })}
             index={current - firstPage}
-            onMove={(n, offset) => roll(pages[n], offset)}
+            onMove={(pos) => {
+              if (zoom.isZoomed()) zoom.reset();
+              placeRef.current(pos);
+            }}
+            onRest={(n) => setPage(pages[n])}
           />
         </div>
       ) : null}
       {onRemove && shown?.install ? (
-        <div className="noPrint" style={{ position: "fixed", right: 16, top: "calc(env(safe-area-inset-top) + 12px)", zIndex: 46, display: "grid", justifyItems: "end", gap: 6 }}>
+        <div ref={removeRef} className="noPrint" style={{ position: "fixed", right: 16, top: "calc(env(safe-area-inset-top) + 12px)", zIndex: 46, display: "grid", justifyItems: "end", gap: 6 }}>
           <button type="button" disabled={removing} onClick={() => void remove()} style={{ minHeight: 44, padding: "0 16px", borderRadius: 8, border: "1px solid rgb(255,140,140)", background: "rgb(120,32,28)", color: "#fff", fontSize: 14, fontWeight: 700 }}>
             {removing ? "Removing…" : "Remove photo"}
           </button>
