@@ -1,17 +1,13 @@
 "use client";
 
 import React from "react";
-import { createVelocity, swipeSide } from "@/lib/useSwipe";
+import { CATCH_MS, EASE_MS, glide, letGo, type Trip } from "@/lib/spin";
+import { createVelocity } from "@/lib/useSwipe";
 
 // How far a finger goes for each photo.
 const GAP_PX = 34;
 // Enough dots each way for the widest screen.
 const REACH = 16;
-// Photos per ms. The fastest it spins, and the slowest that counts as a spin.
-const FASTEST = 0.014;
-const SLOWEST = 0.001;
-// How long the fastest spin takes to run down.
-const SPIN_MS = 4000;
 const FADE = "linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent)";
 const PLAIN = "rgba(255,255,255,.5)";
 
@@ -38,6 +34,8 @@ function createWheel(startAt: number, first: Latest) {
   // Turning by itself, and a drag waiting to be drawn.
   let frame = 0;
   let paint = 0;
+  // How fast it's turning, in photos per ms.
+  let going = 0;
   let row: HTMLElement | null = null;
   let middleDot: HTMLElement | null = null;
   let label: HTMLElement | null = null;
@@ -74,21 +72,21 @@ function createWheel(startAt: number, first: Latest) {
     setBusy(false);
     latest.onRest(wrap(pos));
   };
-  // Slows down evenly the whole way there.
-  const roll = (to: number, ms: number) => {
+  const run = (trip: Trip) => {
     stop();
-    const from = pos;
     const start = performance.now();
     const step = (now: number) => {
-      const left = 1 - Math.min(1, Math.max(0, now - start) / ms);
-      pos = left ? to - (to - from) * left ** 3 : to;
-      frame = left ? window.requestAnimationFrame(step) : 0;
+      const t = Math.max(0, now - start);
+      going = trip.at(t + 1) - trip.at(t);
+      pos = trip.at(t);
+      frame = t < trip.ms ? window.requestAnimationFrame(step) : 0;
       show();
-      if (!left) rest();
+      if (!frame) rest();
     };
     frame = window.requestAnimationFrame(step);
   };
-  const settle = () => roll(Math.round(pos), 260);
+  const roll = (to: number, ms = EASE_MS) => run(glide(pos, to, ms, frame ? going : 0));
+  const settle = () => roll(Math.round(pos));
   return {
     use(next: Latest) {
       latest = next;
@@ -125,25 +123,31 @@ function createWheel(startAt: number, first: Latest) {
     cancel() {
       if (!hold) return;
       hold = null;
-      settle();
+      if (!frame) settle();
     },
     by(n: number) {
       setBusy(true);
-      roll(Math.round(pos) + n, 300);
+      roll(Math.round(pos) + n);
     },
     // unit: only when it's the page being dragged, not the wheel.
     down(x: number, t: number, unit?: number) {
       const wasSpinning = frame > 0;
-      stop();
       setBusy(true);
       hold = { x, t, pos, unit: unit ?? GAP_PX, isPage: Boolean(unit), moved: false, wasSpinning, speed: createVelocity() };
       hold.speed.add(x, t);
+      // The one under the finger eases into place.
+      if (wasSpinning) roll(unit ? Math.floor(pos + x / unit) : Math.round(pos), CATCH_MS);
     },
     move(x: number, t: number) {
       if (!hold) return;
       hold.speed.add(x, t);
-      if (Math.abs(x - hold.x) > 5) hold.moved = true;
-      if (!hold.moved) return;
+      if (!hold.moved) {
+        if (!hold.isPage && Math.abs(x - hold.x) <= 5) return;
+        hold.moved = true;
+        // From here, so it doesn't jump to catch up with the finger, even if it was still easing in.
+        Object.assign(hold, { x, pos });
+        stop();
+      }
       pos = hold.pos - (x - hold.x) / hold.unit;
       paint ||= window.requestAnimationFrame(() => {
         paint = 0;
@@ -156,24 +160,12 @@ function createWheel(startAt: number, first: Latest) {
       const { moved, wasSpinning, speed, unit, isPage, x: x0, t: t0, pos: from } = hold;
       hold = null;
       if (!moved) {
-        // A touch while it's spinning only stops it.
+        // A touch while it's spinning only stops it, and that's already under way.
+        if (frame) return;
         const steps = wasSpinning || tapAt === undefined ? 0 : Math.round((x - tapAt) / GAP_PX);
-        return roll(Math.round(pos) + steps, 300 + Math.abs(steps) * 120);
+        return roll(Math.round(pos) + steps, EASE_MS + Math.abs(steps) * 120);
       }
-      const velocity = speed.at(t);
-      // The harder the flick across a photo, the more it's helped along.
-      const v = (-velocity / unit) * (isPage ? 1 + Math.min(1.5, Math.abs(velocity) / unit / 0.0026) : 1);
-      const fast = Math.min(FASTEST, Math.abs(v));
-      // Even a light swipe across a photo goes to the next one.
-      const side = isPage ? swipeSide({ x: x - x0, velocity, width: unit, moved: x - x0, ms: t - t0 }) : 0;
-      const next = side ? Math.round(from) + side : null;
-      const atLeast = (to: number) => (next === null ? to : side > 0 ? Math.max(next, to) : Math.min(next, to));
-      if (fast < SLOWEST) return roll(atLeast(Math.round(pos)), 300);
-      // Lands on a photo, starting at the speed the finger left it.
-      const ms = SPIN_MS * (0.35 + 0.65 * (fast / FASTEST));
-      const to = atLeast(Math.round(pos + (Math.sign(v) * fast * ms) / 3));
-      const far = Math.abs(to - pos);
-      return roll(to, far < 0.5 ? 300 : Math.min(SPIN_MS * 1.2, (far * 3) / fast));
+      return run(letGo({ pos, from, velocity: speed.at(t), moved: x - x0, ms: t - t0, unit, isPage }));
     }
   };
 }

@@ -19,7 +19,8 @@ import { assignJobColors, readLocalJobColors, syncJobColors } from "@/lib/jobCol
 import { decideTimeOff, fetchTimeOff, isOffOn, timeOffChanged, timeOffDates, type TimeOff } from "@/lib/timeOff";
 import { clearCalendarPlace, readCalendarAsk, readCalendarReturn, saveCalendarPlace } from "@/lib/calendarPlace";
 import { openAuditorMap, openInGoogleMaps, openInMaps } from "@/lib/maps";
-import { DAY_GAP_PX, useDaySwipe } from "@/lib/useDaySwipe";
+import { CornerX } from "@/components/CloseX";
+import { dayCardStyle, useDaySwipe } from "@/lib/useDaySwipe";
 import { useSwipe } from "@/lib/useSwipe";
 import { keepAligned, pageScroller } from "@/lib/quotesPlace";
 import {
@@ -3282,10 +3283,10 @@ export default function CalendarPage() {
   });
   const moveMonthArea = React.useCallback((el: HTMLDivElement | null) => moveMonthSwipe.area(el), [moveMonthSwipe]);
 
-  const { swipe: daySwipe, trackRef: dayTrackRef, cardRef: dayCardRef, area: dayArea } = useDaySwipe((side) =>
+  const { swipe: daySwipe, trackRef: dayTrackRef, cardRef: dayCardRef, area: dayArea, sides: daySides } = useDaySwipe(dayPreviewOpen, (days) =>
     setSelected((prev) => {
       const d = new Date(prev);
-      d.setDate(d.getDate() + side);
+      d.setDate(d.getDate() + days);
       return d;
     })
   );
@@ -4098,16 +4099,6 @@ export default function CalendarPage() {
               ))}
 
               {/* Stays in the corner of the card while a long day scrolls behind it. */}
-              <div className="sticky bottom-0 -mx-4 mt-16 flex items-center justify-start bg-[rgb(24,33,27)] px-4 pb-4 pt-3">
-                <button
-                  type="button"
-                  data-no-swipe="true"
-                  onClick={() => requestCloseDayPreview()}
-                  className="rounded-2xl border px-4 py-2 text-[12px] font-black border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.06)] hover:bg-[rgba(255,255,255,.10)]"
-                >
-                  Close
-                </button>
-              </div>
       </>
     );
   };
@@ -4167,7 +4158,7 @@ export default function CalendarPage() {
               willChange: "transform"
             }}
           >
-            {[-1, 0, 1].map((side) => {
+            {daySides.map((side) => {
               const day = new Date(selected.getFullYear(), selected.getMonth(), selected.getDate() + side, 12);
               return (
                 <div
@@ -4175,14 +4166,15 @@ export default function CalendarPage() {
                   ref={side ? undefined : dayCardRef}
                   data-side={side}
                   inert={side !== 0}
-                  className={"max-h-[85dvh] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4 pb-0" + (side ? " absolute top-1/2 w-full -translate-y-1/2" : "")}
-                  style={side ? { [side === 1 ? "left" : "right"]: `calc(100% + ${DAY_GAP_PX}px)` } : undefined}
+                  className={"max-h-[calc(100dvh-2*env(safe-area-inset-bottom)-160px)] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4" + (side ? " absolute top-1/2 w-full -translate-y-1/2" : "")}
+                  style={dayCardStyle(side)}
                 >
                   {renderDayEditor(side ? day : selected)}
                 </div>
               );
             })}
           </div>
+          <CornerX onClose={requestCloseDayPreview} />
         </div>
       , document.body) : null}
 

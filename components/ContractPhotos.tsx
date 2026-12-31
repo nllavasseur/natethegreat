@@ -3,10 +3,12 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import DigReplies from "@/components/DigReplies";
+import { CloseX } from "@/components/CloseX";
 import DotWheel, { type DotWheelHandle } from "@/components/DotWheel";
 import FitSlide from "@/components/FitSlide";
 import { VinylSlide } from "@/components/VinylSheet";
 import { WoodSlide } from "@/components/WoodSheet";
+import { wayFor } from "@/lib/spin";
 import type { JobPart, JobPhoto } from "@/lib/jobPhotos";
 import { isPicture, usePhotoPreviews } from "@/lib/usePhotoPreviews";
 
@@ -16,10 +18,6 @@ function contractEl() {
 
 const YELLOW = "rgb(255,232,150)";
 const DOTS: Record<JobPart, string> = { signed: YELLOW, print: "rgb(160,230,175)", style: "", spec: "rgb(160,205,255)", oups: "rgb(255,165,165)" };
-// How far a finger goes before it counts as sideways or up and down, and how much more
-// sideways than not it has to be: a lot where the page scrolls, not much on a photo.
-const PICK_PX = 7;
-const SLANT = { scrolls: 1.3, photo: 0.6 };
 const MAX_ZOOM = 6;
 const DOUBLE_TAP_MS = 300;
 
@@ -101,10 +99,6 @@ function createPhotoZoom() {
     }
   };
 }
-
-export const CloseX = () => (
-  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" /></svg>
-);
 
 // What's on one screen. Only drawn again when it changes, so a stop doesn't redo them all.
 // full: the sharp photo goes over its small copy.
@@ -213,16 +207,14 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
   }, [current, zoom]);
 
   React.useEffect(() => {
-    let drag: { x: number; y: number; t: number; slant: number; way: "" | "side" | "up" } | null = null;
+    let drag: { x: number; y: number; t: number; canScroll: boolean; way: "" | "side" | "up" } | null = null;
     // Picked once for each touch, so a scroll never turns into a swipe or the other way around.
     const wayOf = (x: number, y: number) => {
       if (!drag || drag.way) return drag?.way;
-      const [dx, dy] = [x - drag.x, y - drag.y];
-      if (Math.hypot(dx, dy) < PICK_PX) return "";
-      drag.way = Math.abs(dx) > Math.abs(dy) * drag.slant ? "side" : "up";
+      drag.way = wayFor(x - drag.x, y - drag.y, drag.canScroll);
       if (drag.way === "side") {
-        if (!wheelRef.current?.isHeld()) wheelRef.current?.grab(drag.x, drag.t, window.innerWidth);
-      } else wheelRef.current?.cancel();
+        if (!wheelRef.current?.isHeld()) wheelRef.current?.grab(x, drag.t, window.innerWidth);
+      } else if (drag.way) wheelRef.current?.cancel();
       return drag.way;
     };
     const onDown = (e: PointerEvent) => {
@@ -238,7 +230,7 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
       if (e.pointerType === "mouse" || zoom.isZoomed()) return;
       // A finger anywhere stops a spin, and can turn it from there.
       const canScroll = !onPhoto || Boolean(target?.closest?.(".vf-sharp"));
-      drag = { x: e.clientX, y: e.clientY, t: e.timeStamp, slant: canScroll ? SLANT.scrolls : SLANT.photo, way: "" };
+      drag = { x: e.clientX, y: e.clientY, t: e.timeStamp, canScroll, way: "" };
       if (wheelRef.current?.isSpinning()) wheelRef.current.grab(e.clientX, e.timeStamp, window.innerWidth);
     };
     const onMove = (e: PointerEvent) => {

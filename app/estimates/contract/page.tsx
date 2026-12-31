@@ -2,7 +2,8 @@
 
 import React from "react";
 import { createPortal } from "react-dom";
-import ContractPhotos, { CloseX } from "@/components/ContractPhotos";
+import { CloseX } from "@/components/CloseX";
+import ContractPhotos from "@/components/ContractPhotos";
 import { markCalendarReturn } from "@/lib/calendarPlace";
 import { asJobPhotos, fetchInstallPhotos, removeInstallPhoto } from "@/lib/installPhotos";
 import { inOrder, jobDrawings, jobPhotos, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";

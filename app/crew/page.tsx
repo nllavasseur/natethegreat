@@ -11,12 +11,13 @@ import PushCard from "@/components/PushCard";
 import TimeClock from "@/components/crew/TimeClock";
 import ContactButtons from "@/components/crew/ContactButtons";
 import { installDates, useCrew, type Install } from "@/components/crew/CrewShell";
-import { GlassCard, SecondaryButton } from "@/components/ui";
+import { GlassCard } from "@/components/ui";
 import { fetchCrewPhone, readSavedCrewJob } from "@/lib/crewStore";
 import { isFor } from "@/lib/crewNotes";
 import { addDays, toKey } from "@/lib/schedule";
 import { isOffOn } from "@/lib/timeOff";
-import { DAY_GAP_PX, useDaySwipe } from "@/lib/useDaySwipe";
+import { CornerX } from "@/components/CloseX";
+import { dayCardStyle, useDaySwipe } from "@/lib/useDaySwipe";
 import { useSwipe } from "@/lib/useSwipe";
 
 const GAP_PX = 8;
@@ -75,8 +76,8 @@ export default function CrewSchedulePage() {
     }
   });
   const area = React.useCallback((el: HTMLDivElement | null) => swipe.area(el), [swipe]);
-  const { swipe: daySwipe, trackRef: dayTrackRef, cardRef: dayCardRef, area: dayArea } = useDaySwipe((side) => {
-    const next = addDays(day, side);
+  const { swipe: daySwipe, trackRef: dayTrackRef, cardRef: dayCardRef, area: dayArea, sides: daySides } = useDaySwipe(dayOpen, (days) => {
+    const next = addDays(day, days);
     setDay(next);
     setMonth(new Date(next.getFullYear(), next.getMonth(), 1));
   });
@@ -236,7 +237,7 @@ export default function CrewSchedulePage() {
             }}
             style={{ willChange: "transform", WebkitTouchCallout: "none" }}
           >
-            {[-1, 0, 1].map((side) => {
+            {daySides.map((side) => {
               const d = addDays(day, side);
               return (
                 <div
@@ -244,17 +245,15 @@ export default function CrewSchedulePage() {
                   ref={side ? undefined : dayCardRef}
                   data-side={side}
                   inert={side !== 0}
-                  className={"flex max-h-[80dvh] min-h-[45dvh] flex-col overflow-y-auto overflow-x-hidden overscroll-contain rounded-xl border border-[rgba(255,255,255,.2)] p-4 pb-0 shadow-glass" + (side ? " absolute top-1/2 w-full -translate-y-1/2" : "")}
-                  style={side ? { [side === 1 ? "left" : "right"]: `calc(100% + ${DAY_GAP_PX}px)` } : undefined}
+                  className={"flex max-h-[calc(100dvh-2*env(safe-area-inset-bottom)-160px)] min-h-[45dvh] flex-col overflow-y-auto overflow-x-hidden overscroll-contain rounded-xl border border-[rgba(255,255,255,.2)] p-4 shadow-glass" + (side ? " absolute top-1/2 w-full -translate-y-1/2" : "")}
+                  style={dayCardStyle(side)}
                 >
                   {renderDay(d)}
-                  <div className="sticky bottom-0 mt-auto bg-[rgb(24,33,27)] py-3">
-                    <SecondaryButton onClick={() => setDayOpen(false)}>Close</SecondaryButton>
-                  </div>
                 </div>
               );
             })}
           </div>
+          <CornerX onClose={() => setDayOpen(false)} />
         </div>,
         document.body
       ) : null}
