@@ -180,7 +180,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
       {b.hasPostCaps ? [left, right].map((x) => <path key={`cap${x}`} d={`M${x - p / 2 - 1} ${bodyTop - over}h${p + 2}v-1.2l-${p / 2 + 1} -2.4l-${p / 2 + 1} 2.4Z`} {...wood} />) : null}
       {b.postTopIn && isBehind ? [left, right].map((x) => <rect key={`h${x}`} x={x - p / 2} y={postTop} width={p} height={ground - postTop} stroke={edge} strokeWidth="0.6" strokeDasharray="2 1.6" fill="none" />) : null}
       <path {...line} d={`M${left} ${ground + 12}H${right}M${left} ${ground + 9}v6M${right} ${ground + 9}v6`} />
-      <text {...text} x={(left + right) / 2} y={ground + 20.5} textAnchor="middle">{`${b.spacing}, center to center`}</text>
+      <text {...text} x={(left + right) / 2} y={ground + 20.5} textAnchor="middle">{across > 70 ? `${b.spacing}, center to center` : b.spacing}</text>
       {b.postTopIn || b.hasHeight ? (
         <>
           <path {...line} d={`M${right + 10} ${b.postTopIn ? postTop : b.isFromRail ? bodyTop : top}V${ground}M${right + 7} ${b.postTopIn ? postTop : b.isFromRail ? bodyTop : top}h6M${right + 7} ${ground}h6`} />
