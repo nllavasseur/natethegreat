@@ -86,8 +86,7 @@ import {
   resetLaborDays as resetLaborDaysPipeline,
   placeInQueue,
   setHoldDate as setHoldDatePipeline,
-  setQueueLocked as setQueueLockedPipeline,
-  toggleWeekendAllowed as toggleWeekendAllowedPipeline
+  setQueueLocked as setQueueLockedPipeline
 } from "@/lib/queuePipeline";
 
 const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -811,7 +810,6 @@ export default function CalendarPage() {
   const [highlightQueueId, setHighlightQueueId] = React.useState<string | null>(null);
   const highlightTimeoutRef = React.useRef<number | null>(null);
   const queueListRef = React.useRef<HTMLDivElement | null>(null);
-  const [changedWeekends, setChangedWeekends] = React.useState<string[]>([]);
   const queueAnchorRef = React.useRef<{ id: string; anchorTop: number; before: Element | null } | null>(null);
   const completesBackfillAtRef = React.useRef(0);
   const debouncedRefreshFnRef = React.useRef<(() => void) | null>(null);
@@ -1822,62 +1820,6 @@ export default function CalendarPage() {
     return res as any;
   }, [draftsPatched]);
 
-  const toggleWeekendAllowed = React.useCallback((id: string, which: "sat" | "sun", fallback?: DraftEntry) => {
-    const sid = String(id);
-    localMutationEpochRef.current = Date.now();
-    const save = (latestSaveRef.current[sid] = (latestSaveRef.current[sid] ?? 0) + 1);
-    setPendingSaveById((prev) => ({ ...(prev as any), [sid]: { startedAt: Date.now(), op: "weekend" } }));
-    setSaveErrorById((prev) => {
-      const next: any = { ...(prev as any) };
-      delete next[sid];
-      return next;
-    });
-
-    // Optimistic UI: immediately toggle weekend flag in local state.
-    setDrafts((prev) =>
-      prev.map((d) => {
-        if (String((d as any).id) !== sid) return d;
-        const curSat = asBool((d as any).allowSaturday);
-        const curSun = asBool((d as any).allowSunday);
-        const nextFlags =
-          which === "sat"
-            ? { allowSaturday: !curSat, allowSunday: curSun }
-            : { allowSaturday: curSat, allowSunday: !curSun };
-        return { ...(d as any), ...nextFlags } as any;
-      })
-    );
-
-    void (async () => {
-      const res = await toggleWeekendAllowedPipeline({ id: sid, which, fallback: fallback as any });
-      // Tapped again since: that save has the newest version.
-      if (latestSaveRef.current[sid] !== save) return;
-      setPendingSaveById((prev) => {
-        const next: any = { ...(prev as any) };
-        delete next[sid];
-        return next;
-      });
-      if (!res.ok) return;
-      if ((res as any).remoteOk === false) {
-        const r = (res as any).remote;
-        const reason = String(r?.draftReason || r?.canonicalReason || "REMOTE_SAVE_FAILED");
-        setSaveErrorById((prev) => ({ ...(prev as any), [sid]: reason }));
-      } else {
-        setSaveErrorById((prev) => {
-          const next: any = { ...(prev as any) };
-          delete next[sid];
-          return next;
-        });
-      }
-      setDrafts((prev) => {
-        const nextOne = { ...(res.draft as any) };
-        const idx = prev.findIndex((d) => String(d.id) === sid);
-        if (idx >= 0) return prev.map((d) => (String(d.id) === sid ? { ...(d as any), ...(nextOne as any) } : d));
-        return [...prev, nextOne as any];
-      });
-    })();
-
-  }, [drafts]);
-
   const resetLaborDays = React.useCallback((id: string, fallback?: DraftEntry) => {
     const sid = String(id);
     localMutationEpochRef.current = Date.now();
@@ -2486,22 +2428,15 @@ export default function CalendarPage() {
       const dotColor = installColorMap.get(j.id) ?? colorForInstallId(j.id);
 
       const seqInfo = (() => {
-        if (!startIso) return { endIso: "", touches: { sat: false, sun: false } };
+        if (!startIso) return { endIso: "" };
         try {
           const start = new Date(startIso + "T12:00:00");
           const seq = workdaySequenceForJob(start, Math.max(1, labor || 0), allowSat, allowSun);
           const last = seq[seq.length - 1];
           const endIso = last instanceof Date && Number.isFinite(last.getTime()) ? toKey(last) : "";
-          // Weekend days between the first and last day, worked or skipped.
-          let sat = false;
-          let sun = false;
-          for (let d = seq[0]; d <= last; d = addDays(d, 1)) {
-            if (d.getDay() === 6) sat = true;
-            if (d.getDay() === 0) sun = true;
-          }
-          return { endIso, touches: { sat, sun } };
+          return { endIso };
         } catch {
-          return { endIso: "", touches: { sat: false, sun: false } };
+          return { endIso: "" };
         }
       })();
 
@@ -2530,7 +2465,6 @@ export default function CalendarPage() {
         locked,
         dotColor,
         endIso: seqInfo.endIso,
-        touches: seqInfo.touches,
         isLastDay,
         canComplete
       };
@@ -3393,9 +3327,10 @@ export default function CalendarPage() {
       const change = {
         queueRank: (before + after) / 2,
         holdDate: hold ? dayKey : undefined,
-        // A weekend day picked for everyone doesn't need the job's own button.
-        ...(hold && weekday === 6 && !weekends.days.has(dayKey) ? { allowSaturday: true } : {}),
-        ...(hold && weekday === 0 && !weekends.days.has(dayKey) ? { allowSunday: true } : {})
+        // Weekends are picked for everyone, so a job only has its own when it's held on one that
+        // isn't. Moving it clears one left from when each job had its own buttons.
+        allowSaturday: hold && weekday === 6 && !weekends.days.has(dayKey),
+        allowSunday: hold && weekday === 0 && !weekends.days.has(dayKey)
       };
       const job = {
         ...placing, ...change, status: "sold", calendarHidden: false, canonicalJob: undefined, queueLocked: false, queueLockedAt: undefined,
@@ -4407,13 +4342,7 @@ export default function CalendarPage() {
                   <div className="px-1 text-sm text-[var(--muted)]">No sold jobs in queue.</div>
                 ) : null}
                 {soldQueueComputed.map((row) => {
-                  const { j, idx, allowSat, allowSun, style, lf, labor, hold, startIso, locked, dotColor, endIso, touches } = row;
-                  const weekendDays = (
-                    [
-                      ["sat", "Sat", allowSat],
-                      ["sun", "Sun", allowSun]
-                    ] as const
-                  ).filter(([which]) => touches[which] || changedWeekends.includes(`${j.id}:${which}`));
+                  const { j, idx, style, lf, labor, hold, startIso, locked, dotColor, endIso } = row;
                   const canMove = !hold && !locked;
                   const originalDays = Math.round(Number((j as any).originalLaborDays) || 0);
                   const details = [style, lf ? `${Math.round(lf)} LF` : "", j.projectAddress].filter(Boolean).join(" · ");
@@ -4498,29 +4427,6 @@ export default function CalendarPage() {
                                 +
                               </button>
                             </div>
-                            {weekendDays.length ? (
-                              <div className="flex h-11 shrink-0 divide-x divide-[rgba(255,255,255,.14)] overflow-hidden rounded-xl border border-[rgba(255,255,255,.14)]">
-                                {weekendDays.map(([which, label, on]) => (
-                                  <button
-                                    key={which}
-                                    type="button"
-                                    data-no-swipe="true"
-                                    aria-pressed={on}
-                                    onClick={() => {
-                                      // Stays up after its day drops off the job, so it can be changed back.
-                                      setChangedWeekends((prev) => [...prev, `${j.id}:${which}`]);
-                                      toggleWeekendAllowed(j.id, which, j);
-                                    }}
-                                    className={
-                                      "w-11 text-[13px] font-black " +
-                                      (on ? "bg-[rgba(255,80,80,.34)]" : "bg-[rgba(255,255,255,.06)] text-[var(--muted)] hover:bg-[rgba(255,255,255,.10)]")
-                                    }
-                                  >
-                                    {label}
-                                  </button>
-                                ))}
-                              </div>
-                            ) : null}
                           </div>
                           <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2">
                             <button type="button" data-no-swipe="true" onClick={() => handleComplete(j.id)} className={"h-11 " + QUEUE_BTN_GREEN}>
@@ -4778,7 +4684,6 @@ export default function CalendarPage() {
                       data-no-swipe="true"
                       onClick={() => {
                         setQueueOpen(true);
-                        setChangedWeekends([]);
                       }}
                       className="rounded-2xl border min-h-12 px-3 text-[15px] font-black border-[rgba(31,200,120,.45)] bg-[rgba(31,200,120,.14)] hover:bg-[rgba(31,200,120,.20)]"
                       aria-label="Job Queue"

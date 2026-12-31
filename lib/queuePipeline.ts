@@ -415,8 +415,8 @@ export async function placeInQueue(params: {
     calendarHidden: false,
     queueRank: params.queueRank,
     holdDate: params.holdDate,
-    ...(params.allowSaturday ? { allowSaturday: true } : {}),
-    ...(params.allowSunday ? { allowSunday: true } : {}),
+    allowSaturday: Boolean(params.allowSaturday),
+    allowSunday: Boolean(params.allowSunday),
     queueLocked: false,
     queueLockedAt: undefined,
     startDate: undefined,
@@ -480,14 +480,6 @@ export async function setQueueLocked(params: {
   }));
   if (!res) return { ok: false as const };
   return { ok: true as const, draft: res.draft, remoteOk: res.remote.ok, remote: res.remote };
-}
-
-export async function toggleWeekendAllowed(params: { id: string; which: "sat" | "sun"; fallback?: QueueDraft }) {
-  const res = await editPlace(params.id, params.fallback, (prev) => {
-    const [sat, sun] = [Boolean(prev.allowSaturday), Boolean(prev.allowSunday)];
-    return { ...prev, id: String(params.id), allowSaturday: params.which === "sat" ? !sat : sat, allowSunday: params.which === "sun" ? !sun : sun, updatedAt: now() };
-  });
-  return { ok: true as const, draft: res!.draft, remoteOk: res!.remote.ok, remote: res!.remote };
 }
 
 function isHold(d: QueueDraft) {
