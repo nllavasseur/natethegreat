@@ -10,6 +10,7 @@ import PhotoDraw from "@/components/PhotoDraw";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
 import SwipeGallery from "@/components/SwipeGallery";
+import CustomerQuotes from "@/components/CustomerQuotes";
 import { LeadInfo } from "@/components/Leads";
 import { GlassCard, Input, PrimaryButton, SecondaryButton, SectionTitle, Select } from "@/components/ui";
 import { IconCamera, IconChevronRight, IconPhoto, IconRefresh, IconTrash } from "@/components/icons";
@@ -4444,6 +4445,30 @@ function EstimatesPageInner() {
 
   const [resumeOnOpen] = useState<any>(readEstimateResume);
 
+  // How it was at the first touch since it was opened or saved. Opening one fills in a few
+  // things by itself, so comparing from then only finds what was changed by hand.
+  const untouchedRef = useRef<string | null>(null);
+  // Opened from a copy kept on this phone, which can have changes that were never saved.
+  const isFromCopyRef = useRef(false);
+  const onScreen = () => ({ ...buildUnsavedSnapshot(), activeComboCardId: null, extraPostSize, takeoffManualItems, takeoffPerPanelAddons });
+  const noteUntouched = () => {
+    if (untouchedRef.current === null && !restoringRef.current) untouchedRef.current = JSON.stringify(onScreen());
+  };
+  function hasUnsavedChanges() {
+    if (!draftId) return true;
+    const now = onScreen();
+    if (untouchedRef.current !== null && untouchedRef.current !== JSON.stringify(now)) return true;
+    if (!isFromCopyRef.current) return false;
+    const main = (d: any) => JSON.stringify([d?.title, d?.customerName, d?.projectAddress, d?.phoneNumber, d?.email, d?.notes, d?.selectedFenceType, d?.selectedStyle?.name, d?.segments, d?.items, { ...DEFAULT_MATERIALS_DETAILS, ...d?.materialsDetails }, d?.takeoffUnitPriceOverrides, d?.takeoffQtyOverrides, d?.laborManualDays, d?.laborManualCost, d?.comboCards?.length].map((v) => v || null));
+    return main(now) !== main(readDraftStore()[draftId]);
+  }
+  // Saved on this phone counts, since it's sent once there's a signal.
+  async function saveBeforeLeaving() {
+    const savedAt = () => Number(draftId && readDraftStore()[draftId]?.updatedAt) || 0;
+    const was = savedAt();
+    return (await save()) || savedAt() > was;
+  }
+
   // Everything on screen, for picking up where the user left off. Throws while
   // a save or upload is running, or if a photo could not be kept.
   function captureEstimate() {
@@ -4871,6 +4896,8 @@ function EstimatesPageInner() {
         }
         if (localWriteOk || res.ok) {
           clearUnsavedSnapshot();
+          untouchedRef.current = null;
+          isFromCopyRef.current = false;
         }
       } catch {
         // ignore
@@ -5001,6 +5028,8 @@ function EstimatesPageInner() {
         }
         if (localWriteOk || res.ok) {
           clearUnsavedSnapshot();
+          untouchedRef.current = null;
+          isFromCopyRef.current = false;
         }
       } catch {
         // ignore
@@ -7028,6 +7057,8 @@ function EstimatesPageInner() {
     restoringRef.current = true;
     let d: any = null;
     const source = opts?.source ?? "draft";
+    untouchedRef.current = null;
+    isFromCopyRef.current = source !== "draft";
     const store = readDraftStore();
     const isLite = (x: any) => {
       if (!x || typeof x !== "object") return true;
@@ -7811,7 +7842,7 @@ function EstimatesPageInner() {
   const canNavigate = String(projectAddress || "").trim().length > 0;
 
   return (
-    <div className="vf-sharp min-h-[100dvh] space-y-4 pb-[calc(env(safe-area-inset-bottom)+120px)]">
+    <div className="vf-sharp min-h-[100dvh] space-y-4 pb-[calc(env(safe-area-inset-bottom)+120px)]" onPointerDownCapture={noteUntouched} onKeyDownCapture={noteUntouched}>
       <SpecsHost />
       <PullToRefresh onUpdate={loadNewVersion} onCurrent={showUpToDate} />
       {portalReady && photoViewerSrc ? createPortal(
@@ -7948,6 +7979,17 @@ function EstimatesPageInner() {
         </div>
       </div>
 
+      <CustomerQuotes
+        id={draftId}
+        name={estimateName}
+        total={Number(grandTotal) || 0}
+        customer={{ name: customerName, phone: phoneNumber, address: projectAddress }}
+        isSold={loadedStatus === "sold" || loadedStatus === "complete"}
+        isBusy={saving || savingAsNew || photoScanBusy || preInstallPendingCount > 0}
+        isUnsaved={hasUnsavedChanges}
+        save={saveBeforeLeaving}
+        onLeave={clearUnsavedSnapshot}
+      />
       <LeadInfo draftId={draftId} />
       <GlassCard className="p-0 overflow-hidden">
         <div className="p-4">
