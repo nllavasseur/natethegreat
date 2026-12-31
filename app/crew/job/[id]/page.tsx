@@ -12,9 +12,10 @@ import ContactButtons from "@/components/crew/ContactButtons";
 import { installDates, useCrew } from "@/components/crew/CrewShell";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
 import { buildRows } from "@/lib/buildDetails";
+import { woodBuild, woodTitle } from "@/lib/woodSpecs";
 import { fetchCrewJob, fetchCrewJobStamp, readSavedCrewJob, type CrewJob } from "@/lib/crewStore";
 import { addInstallPhoto, fetchInstallPhotos, installPhotoCaption, removeInstallPhoto, type InstallPhoto } from "@/lib/installPhotos";
-import { withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
+import { withoutMissingStyles, woodSlides, type JobPhoto } from "@/lib/jobPhotos";
 
 const CHECK_MS = 5_000;
 const SLOW_CHECK_MS = 60_000;
@@ -155,7 +156,8 @@ export default function CrewJobPage() {
   const feet = (n: number) => Math.round(n * 100) / 100;
   const lf = feet(fence.reduce((sum, s) => sum + s.length, 0));
   const tearOut = feet(job.segments.filter((s) => s.tearOut).reduce((sum, s) => sum + s.length, 0));
-  const allPhotos = [...photos, ...(installPhotos ?? []).map((p) => ({ src: p.src, note: installPhotoCaption(p) }))];
+  const drawings = woodSlides(job.builds ?? []);
+  const allPhotos = [...drawings, ...photos, ...(installPhotos ?? []).map((p) => ({ src: p.src, note: installPhotoCaption(p) }))];
   const canAdd = me.role === "crew";
   // A section with no style of its own belongs to the first.
   const all = job.builds ?? [];
@@ -231,7 +233,7 @@ export default function CrewJobPage() {
           <div className="border-t border-[rgba(255,255,255,.14)] pt-3">
             <div className="mb-2 text-[12px] text-[var(--muted)]">Job photos</div>
             <div className="grid grid-cols-3 items-start gap-2 sm:grid-cols-5">
-              {photos.map((p, i) => <PhotoTile key={p.src} src={p.src} caption={p.note} onOpen={() => setOpenAt(i + 1)} />)}
+              {photos.map((p, i) => <PhotoTile key={p.src} src={p.src} caption={p.note} onOpen={() => setOpenAt(drawings.length + i + 1)} />)}
             </div>
           </div>
         ) : null}
@@ -240,6 +242,8 @@ export default function CrewJobPage() {
       {job.notes?.trim() ? (
         <Section title="Notes"><div className="whitespace-pre-wrap break-words text-sm">{job.notes}</div></Section>
       ) : null}
+
+      {drawings.map((p, i) => <PrimaryButton key={p.src} className="min-h-12 w-full" onClick={() => setOpenAt(i + 1)}>Build drawing{drawings.length > 1 ? ` ${i + 1}: ${woodTitle(p.wood!.name)}, ${Math.floor(woodBuild(p.wood!.name, p.wood!.details).build.heightIn / 12)}'` : ""}</PrimaryButton>)}
 
       {builds.map(({ build, rows, sections }, i) => (
         <Section key={i} title={builds.length > 1 ? `Build details: ${build.style.charAt(0).toUpperCase()}${build.style.slice(1)}` : "Build details"}>
@@ -314,7 +318,7 @@ export default function CrewJobPage() {
           <div className="mb-3 grid grid-cols-3 items-start gap-2 sm:grid-cols-5">
             {installPhotos.map((p, i) => (
               <div key={p.id} className="min-w-0">
-                <PhotoTile src={p.src} caption={installPhotoCaption(p)} onOpen={() => setOpenAt(photos.length + i + 1)} />
+                <PhotoTile src={p.src} caption={installPhotoCaption(p)} onOpen={() => setOpenAt(drawings.length + photos.length + i + 1)} />
                 {canAdd && p.addedBy === me.id ? (
                   <button type="button" disabled={Boolean(removing)} onClick={() => window.confirm("Delete this photo?") && void remove(p)} className="py-1 text-[12px] font-extrabold underline underline-offset-2">
                     {removing === p.id ? "Deleting…" : "Delete"}

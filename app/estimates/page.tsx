@@ -18,8 +18,8 @@ import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEst
 import { NewPrice, OldMark, OldPrice } from "@/components/OldPrice";
 import AfdOptions from "@/components/AfdOptions";
 import { openSpecs, Schematic, SpecsButton, SpecsHost } from "@/components/Specs";
-import WoodSpecPicture from "@/components/WoodSpecPicture";
-import { hasWoodSpec, woodPhoto, woodSpec } from "@/lib/woodSpecs";
+import WoodSheet from "@/components/WoodSheet";
+import { hasWoodSpec, isHeightLookOnly, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import SavePrompt from "@/components/SavePrompt";
 import WxOptions from "@/components/WxOptions";
 import { styleSpec } from "@/lib/aluminumSpecs";
@@ -10788,7 +10788,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                       {st.afd?.ours ? <div className="text-[12px]">Matches our {st.afd.ours}</div> : null}
                       {st.afd?.isSimilar ? <div className="text-[12px] text-[var(--muted)]">Picture is a similar style</div> : null}
                     </button>
-                    {selectedFenceType === "wood" && hasWoodSpec(st.name) ? <SpecsButton spec={() => woodSpec(st.name)} picture={<WoodSpecPicture name={st.name} />} /> : null}
+                    {selectedFenceType === "wood" && hasWoodSpec(st.name) ? <SpecsButton spec={() => ({ title: woodTitle(st.name), rows: [] })} picture={<WoodSheet name={st.name} hasPhoto />} /> : null}
                     {st.distributor ? <SpecsButton spec={() => styleSpec(st.name)} picture={<Schematic style={afdStyle(st.name)!} name={st.name} height={aluminumHeights(st.name).includes(48) ? 48 : aluminumHeights(st.name)[0]} />} /> : null}
                     </div>
                   );
@@ -10902,7 +10902,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                         Save
                       </PrimaryButton>
                     ) : null}
-                    {selectedFenceType === "wood" && selectedStyle && hasWoodSpec(selectedStyle.name) ? <SecondaryButton onClick={() => openSpecs(woodSpec(selectedStyle.name, materialsDetails), <WoodSpecPicture name={selectedStyle.name} details={materialsDetails} />)}>Specs</SecondaryButton> : null}
+                    {selectedFenceType === "wood" && selectedStyle && hasWoodSpec(selectedStyle.name) ? <SecondaryButton onClick={() => openSpecs({ title: woodTitle(selectedStyle.name), rows: [] }, <WoodSheet name={selectedStyle.name} details={materialsDetails} hasPhoto />)}>Specs</SecondaryButton> : null}
                     <SecondaryButton onClick={closeDetails}>Close</SecondaryButton>
                   </div>
                 </div>
@@ -12587,6 +12587,14 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                         ) : null}
                       </div>
 
+                      {selectedFenceType === "wood" && selectedStyle && isHeightLookOnly(selectedStyle.name) ? (
+                        <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
+                          <div className="text-[11px] text-[var(--muted)] mb-2">Height, for the build drawing. It doesn&apos;t change the price.</div>
+                          <Select aria-label="Height" value={String(Math.max(4, Math.min(6, Math.floor(Number(materialsDetails.vinylPanelHeightFt) || 6))))} onChange={(e) => setMaterialsDetails((p) => ({ ...p, vinylPanelHeightFt: Number(e.target.value) }))}>
+                            {[4, 5, 6].map((h) => <option key={h} value={String(h)}>{h}&apos;</option>)}
+                          </Select>
+                        </div>
+                      ) : null}
                       {useHorizontalCedarTakeoff || selectedStyleKind === "wood_scalloped" || selectedStyleKind === "wood_standard" ? (
                         <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                           <div className="text-[11px] text-[var(--muted)] mb-2">Height</div>

@@ -4,6 +4,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import DigReplies from "@/components/DigReplies";
 import FitSlide from "@/components/FitSlide";
+import { WoodSlide } from "@/components/WoodSheet";
 import type { JobPhoto } from "@/lib/jobPhotos";
 import { useSwipe } from "@/lib/useSwipe";
 
@@ -254,6 +255,8 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
             >
               {p.dig ? (
                 <FitSlide><DigReplies dig={p.dig} isSlide /></FitSlide>
+              ) : p.wood ? (
+                <FitSlide><WoodSlide job={p.wood} /></FitSlide>
               ) : p.isPdf ? (
                 <a href={p.src} target="_blank" rel="noreferrer" style={{ padding: "14px 22px", borderRadius: 8, border: "1px solid rgba(255,255,255,.4)", background: "rgb(31,77,58)", color: "#fff", fontSize: 16, fontWeight: 700 }}>Open the PDF</a>
               ) : failed[p.src] ? (

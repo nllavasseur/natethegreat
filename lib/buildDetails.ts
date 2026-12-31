@@ -27,7 +27,7 @@ const TRIMMED = ["wood_picture_framed", "wood_niko", "wood_casto", "wood_am", "w
 // Always topped with 2x4s, one way or the other.
 const CAPPED = [...TRIMMED, "wood_hog_wire", "wood_shadowbox_top_cap"];
 const PICKETED = [...TRIMMED, "wood_standard", "wood_board_on_board", "wood_scalloped", "wood_shadowbox_pickets", "wood_shadowbox_top_cap"];
-const WITH_HEIGHT = ["wood_standard", "wood_scalloped", "wood_horizontal"];
+const WITH_HEIGHT = ["wood_standard", "wood_scalloped", "wood_horizontal", ...TRIMMED.filter((k) => k !== "wood_picture_framed_4ft"), "wood_board_on_board", "wood_shadowbox", "wood_shadowbox_pickets"];
 
 // Styles the estimate page doesn't set up the way their name says.
 const USUAL_BY_NAME: Record<string, Partial<MaterialsDetails>> = {

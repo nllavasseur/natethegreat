@@ -6,6 +6,8 @@ import { styleDefaults, woodStyleKind, type MaterialsDetails } from "@/lib/mater
 // Real sizes, in inches.
 export const PICKET_IN = 5.5;
 const FOUR_INCH = 3.5;
+// Nate's rule for picture framed with 3 pieces of trim, at any height. The top cap goes above it.
+const MIDDLE_IN = 22;
 
 export type WoodBuild = {
   kind: string;
@@ -19,6 +21,11 @@ export type WoodBuild = {
   pickets: { spacing: number; width: number; layout: "side" | "shadow" | "lapped" } | null;
   boards: number;
   isFramed: boolean;
+  // Top of the post down to the top of the middle trim. 0: not one of the sizes Nate gave.
+  middleIn: number;
+  hasMiddle: boolean;
+  // With 2 pieces of trim: a 2x4 behind the pickets, halfway between the top and bottom rails.
+  isMiddleBehind: boolean;
   hasCap: boolean;
   hasPostCaps: boolean;
   top: "" | "grid" | "spindles" | "lattice";
@@ -40,6 +47,41 @@ export const hasWoodSpec = (name: string) => keyOf(name) in NAMES;
 export const woodTitle = (name: string) => NAMES[keyOf(name)] ?? name;
 export const woodPhoto = (name: string) => `/style-thumbs/wood/${woodTitle(name).toLowerCase().replace(/[^a-z0-9]+/g, "-")}.jpg`;
 
+// The crew aren't sent which length was picked, so theirs doesn't say.
+const railSize = (isLong: boolean | undefined) => (isLong === undefined ? "2x4" : isLong ? "2x4x16" : "2x4x8");
+
+const HEIGHTS: Record<string, number[]> = { wood_standard: [4, 5, 6, 8], wood_picture_framed_4ft: [], wood_basket_weave: [] };
+const OPEN = ["wood_4_rail_wire_mesh", "wood_four_rail_poplar", "wood_hog_wire", "wood_split_rail", "wood_wire_mesh"];
+export const woodHeights = (name: string) => {
+  const kind = woodStyleKind(name);
+  return !hasWoodSpec(name) || OPEN.includes(kind) ? [] : HEIGHTS[kind] ?? [4, 5, 6];
+};
+// Styles where the height changes nothing the estimate orders or charges.
+const LOOK_ONLY = [...FRAMED.filter((k) => k !== "wood_picture_framed_4ft"), "wood_board_on_board", "wood_shadowbox", "wood_shadowbox_pickets"];
+export const isHeightLookOnly = (name: string) => hasWoodSpec(name) && LOOK_ONLY.includes(woodStyleKind(name));
+
+// How the style usually comes at another height, with the posts the estimate would pick.
+export function atHeight(name: string, height: number): MaterialsDetails {
+  const d = styleDefaults(name);
+  if (!height) return d;
+  const kind = woodStyleKind(name);
+  const postSize = kind === "wood_standard" && height >= 8 ? 12 : kind === "wood_horizontal" ? (height >= 6 ? 10 : 8) : d.postSize;
+  return { ...d, vinylPanelHeightFt: height, postSize };
+}
+
+export type WoodJob = { name: string; details: MaterialsDetails };
+// Each wood fence on a job, once. Two sections built the same way share a drawing.
+export function woodJobs(builds: Array<{ fenceType?: unknown; style?: unknown; details?: unknown }>): WoodJob[] {
+  const seen = new Set<string>();
+  return builds.flatMap(({ fenceType, style, details }) => {
+    const name = String(style || "");
+    if ((fenceType && fenceType !== "wood") || !hasWoodSpec(name)) return [];
+    const job = { name, details: { ...styleDefaults(name), scallopedUse16FtRails: undefined, shadowboxUse16FtRails: undefined, ...(details as object) } as unknown as MaterialsDetails };
+    const key = JSON.stringify(woodSpec(name, job.details));
+    return seen.has(key) ? [] : (seen.add(key), [job]);
+  });
+}
+
 export function woodBuild(name: string, details?: MaterialsDetails): { build: WoodBuild; parts: Part[]; d: MaterialsDetails } {
   const d = details ?? styleDefaults(name);
   const kind = woodStyleKind(name);
@@ -50,7 +92,7 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
   const isShort = kind === "wood_picture_framed_4ft";
   const most = kind === "wood_standard" && !isHorizontal ? 8 : 6;
   const tall = Math.max(4, Math.min(most, Math.floor(Number(d.vinylPanelHeightFt) || (kind === "wood_scalloped" ? 5 : 6))));
-  const isOpen = ["wood_4_rail_wire_mesh", "wood_four_rail_poplar", "wood_hog_wire", "wood_split_rail", "wood_wire_mesh"].includes(kind);
+  const isOpen = OPEN.includes(kind);
   const spacing = d.picketSpacingIn === 8 ? 8 : d.picketSpacingIn === 7 ? 7 : 5.5;
   const cap = Boolean(d.topCaps);
   const caps = Boolean(d.postCaps || (kind === "wood_four_rail_poplar" && d.fourRailPoplarPostCaps) || (kind === "wood_4_rail_wire_mesh" && d.fourRailWireMeshPostCaps));
@@ -68,7 +110,7 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     heightIn: (isOpen || isShort ? 4 : tall) * 12,
     hasHeight: !isOpen,
     postIn: d.postDim === "6x6" ? 5.5 : 3.5,
-    rails: 3, pickets: null, boards: 0, isFramed, hasCap: cap, hasPostCaps: caps, top: "", mesh: "", isScalloped: false,
+    rails: 3, pickets: null, boards: 0, isFramed, middleIn: 0, hasMiddle: false, isMiddleBehind: false, hasCap: cap, hasPostCaps: caps, top: "", mesh: "", isScalloped: false,
     wood: isHorizontal ? d.woodType : kind === "wood_four_rail_poplar" ? "Poplar" : kind === "wood_split_rail" ? d.splitRailMaterial : isOpen || kind === "wood_basket_weave" ? rail : kind === "wood_shadowbox" ? d.shadowboxBoardMaterial : d.picketMaterial
   };
   const side = { spacing, width: PICKET_IN, layout: "side" as const };
@@ -85,6 +127,10 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     build.rails = isShort ? 2 + extra : kind === "wood_niko" || kind === "wood_picture_framed_lattice" ? 4 + extra : 3 + extra;
     build.pickets = kind === "wood_board_on_board_fence" ? { spacing: 8, width: PICKET_IN, layout: "lapped" } : side;
     build.top = kind === "wood_niko" ? "grid" : kind === "wood_casto" || key === "mary-jane" ? "spindles" : kind === "wood_am" || kind === "wood_picture_framed_lattice" ? "lattice" : "";
+    // Nate's photos of these two have trim at the top and bottom only.
+    build.hasMiddle = !isShort && key !== "2 trim picture framed" && (kind === "wood_am" || d.pictureFrameTrimPieces !== 2);
+    build.isMiddleBehind = !build.hasMiddle && !build.top && build.rails > 2;
+    build.middleIn = build.hasMiddle && !build.top ? MIDDLE_IN : 0;
     panel(build.rails, `2x4x8 rails, ${lower(rail)}`);
     if (cap) panel(0.5, `2x4x16 top cap, ${lower(d.topCapMaterial || rail)}`);
     panel(kind === "wood_board_on_board_fence" ? 22.5 : perPanel, `6' pickets, ${picket}`);
@@ -96,10 +142,11 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     panel(build.rails / 2, `2x4x16 rails, ${lower(rail)}`);
     panel(kind === "wood_standard" ? perPanel : 22.5, `${kind === "wood_standard" && tall >= 8 ? 8 : 6}' pickets, ${picket}`);
   } else if (kind === "wood_scalloped") {
+    const long = d.scallopedUse16FtRails;
     build.rails = tall >= 6 ? 3 : 2;
     build.pickets = side;
     build.isScalloped = true;
-    panel(d.scallopedUse16FtRails ? build.rails / 2 : build.rails, `2x4x${d.scallopedUse16FtRails ? 16 : 8} rails, ${lower(rail)}`);
+    panel(long ? build.rails / 2 : build.rails, `${railSize(long)} rails, ${lower(rail)}`);
     panel(perPanel, `6' pickets, ${picket}`);
   } else if (kind === "wood_shadowbox") {
     build.pickets = { spacing: 7, width: FOUR_INCH, layout: "shadow" };
@@ -109,10 +156,11 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     panel(180 / 7, `1x4 boards, ${lower(d.shadowboxBoardMaterial)}`);
   } else if (kind === "wood_shadowbox_pickets" || kind === "wood_shadowbox_top_cap") {
     const isCapped = kind === "wood_shadowbox_top_cap";
+    const long = isCapped ? false : d.shadowboxUse16FtRails;
     build.rails = isCapped && tall <= 4 ? 2 : 3;
     build.pickets = { spacing: 8, width: PICKET_IN, layout: "shadow" };
     build.hasCap = isCapped;
-    panel(!isCapped && d.shadowboxUse16FtRails ? 1.5 : build.rails, `2x4x${!isCapped && d.shadowboxUse16FtRails ? 16 : 8} rails, ${lower(rail)}`);
+    panel(long ? 1.5 : build.rails, `${railSize(long)} rails, ${lower(rail)}`);
     if (isCapped) panel(0.5, `2x4x16 top cap, ${lower(d.topCapMaterial || rail)}`);
     panel(22.5, `6' pickets, ${picket}`);
   } else if (kind === "wood_basket_weave") {
@@ -178,6 +226,8 @@ export function woodSpec(name: string, details?: MaterialsDetails): Spec {
     const lap = (width - gap) / 2;
     add(b.kind === "wood_shadowbox" ? "Boards" : "Pickets", layout === "side" ? `${width}" wide${gap ? `, ${gap}" apart` : ", touching"}` : layout === "shadow" ? `${width}" wide on both sides, ${gap}" apart${lap > 0 ? `, overlapping ${lap}" at each edge` : ", so each one covers the gap behind it"}` : `Two layers, ${width}" wide. The front ones cover a ${gap}" gap and lap ${lap}" on each side`);
   }
+  if (b.middleIn) add("Middle trim", `Top edge ${b.middleIn}" down from the top of the post${b.hasCap ? ", with the top cap on top of that" : ""}`);
+  if (b.isMiddleBehind) add("Middle 2x4", "Centered between the top and bottom rails, behind the pickets");
   if (b.top) add("Top section", TOPS[b.top][0].toUpperCase() + TOPS[b.top].slice(1));
   add("Post caps", b.hasPostCaps && "Yes");
   parts.forEach((p, i) => add(i ? "" : p.each === "panel" ? `In each ${b.centersFt}' panel` : "On each post", amount(p)));

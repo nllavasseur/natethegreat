@@ -36,6 +36,10 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
   const capIn = b.hasCap ? 1.5 : 0;
   const bodyTop = top + capIn;
 
+  // From the top of the post, not the cap.
+  const postTop = bodyTop - over;
+  const middle = postTop + b.middleIn;
+
   const pickets = (from: number, to: number, y: number, bottom: number) => {
     if (!b.pickets) return null;
     const { spacing, width, layout } = b.pickets;
@@ -119,7 +123,14 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
           ) : null}
           {board("top", inside[0], bodyTop, inside[1] - inside[0], b.top ? 1.8 : 3.5)}
           {b.top ? board("under", inside[0], start - 1.5, inside[1] - inside[0], 3.5) : null}
-          {b.rails > 2 ? board("mid", inside[0], (start + bottomRail) / 2, inside[1] - inside[0], 3.5) : null}
+          {b.hasMiddle ? board("mid", inside[0], b.middleIn ? middle : (start + bottomRail) / 2, inside[1] - inside[0], 3.5) : null}
+          {b.isMiddleBehind ? (
+            <>
+              <path d={`M${inside[0]} ${(bodyTop + bottomRail) / 2}H${inside[1]}m0 3.5H${inside[0]}`} stroke={edge} strokeWidth="0.6" strokeDasharray="2 1.6" fill="none" />
+              <rect x={(left + right) / 2 - 27} y={(bodyTop + bottomRail) / 2 - 10} width="54" height="8" rx="1.5" fill="#eef3ea" />
+              <text {...text} x={(left + right) / 2} y={(bodyTop + bottomRail) / 2 - 4} textAnchor="middle">2x4 centered</text>
+            </>
+          ) : null}
           {board("bottom", inside[0], bottomRail, inside[1] - inside[0], 3.5)}
         </>
       );
@@ -164,6 +175,13 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
         <>
           <path {...line} d={`M${right + 10} ${top}V${ground}M${right + 7} ${top}h6M${right + 7} ${ground}h6`} />
           <text {...text} x={right + 13} y={top + tall / 2 + 2}>{tall % 12 ? `${Math.floor(tall / 12)}'${tall % 12}"` : `${tall / 12}'`}</text>
+        </>
+      ) : null}
+      {b.middleIn ? (
+        <>
+          <path {...line} d={`M${left + 26} ${postTop}V${middle}M${left + 23} ${postTop}h6M${left + 23} ${middle}h6`} />
+          <rect x={left + 29} y={(postTop + middle) / 2 - 4.5} width="17" height="9" rx="1.5" fill="#eef3ea" />
+          <text {...text} x={left + 37.5} y={(postTop + middle) / 2 + 2.2} textAnchor="middle">{`${b.middleIn}"`}</text>
         </>
       ) : null}
       {above}

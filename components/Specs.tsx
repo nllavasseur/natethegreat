@@ -22,6 +22,19 @@ export function SpecsButton({ spec, picture }: { spec: () => Spec; picture?: Rea
   );
 }
 
+export function SpecRows({ rows }: { rows: Spec["rows"] }) {
+  return (
+    <dl className="mt-2">
+      {rows.map(([label, value], i) => (
+        <div key={i} className={"grid grid-cols-[112px_minmax(0,1fr)] gap-3 text-[14px] " + (label ? "border-t border-[rgba(255,255,255,.16)] py-2" : "pb-2")}>
+          <dt className="text-[rgba(255,255,255,.8)]">{label}</dt>
+          <dd className="break-words font-extrabold">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function SpecsHost() {
   const [sheet, setSheet] = React.useState<Sheet | null>(null);
   React.useEffect(() => {
@@ -42,14 +55,7 @@ export function SpecsHost() {
         <div className="text-lg font-black">{spec.title}</div>
         <div className="mt-2 min-h-0 overflow-y-auto overscroll-contain">
           {picture ? <div className="mx-auto max-w-[360px]">{picture}</div> : null}
-          <dl className="mt-2">
-            {spec.rows.map(([label, value], i) => (
-              <div key={i} className={"grid grid-cols-[112px_minmax(0,1fr)] gap-3 text-[14px] " + (label ? "border-t border-[rgba(255,255,255,.16)] py-2" : "pb-2")}>
-                <dt className="text-[rgba(255,255,255,.8)]">{label}</dt>
-                <dd className="break-words font-extrabold">{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <SpecRows rows={spec.rows} />
           {spec.note ? <div className="border-t border-[rgba(255,255,255,.16)] py-2 text-[13px]">{spec.note}</div> : null}
           {spec.link ? <a href={spec.link.href} target="_blank" rel="noreferrer" className="inline-block min-h-11 py-3 text-[13px] font-extrabold underline underline-offset-2">{spec.link.label}</a> : null}
         </div>
