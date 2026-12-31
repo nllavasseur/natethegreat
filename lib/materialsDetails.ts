@@ -426,6 +426,9 @@ export function styleDefaults(name: string): MaterialsDetails {
       fourRailPoplarNails: true,
       topCaps: false
     };
+  } else if (styleName === "hog-wire" || styleName === "hog wire") {
+    // A 2x4x16 laid flat on top, besides the five 2x4x8s a panel.
+    overrides = { topCaps: true };
   } else if (styleName === "4 rail wire mesh") {
     overrides = {
       woodType: "Pressure treated",
