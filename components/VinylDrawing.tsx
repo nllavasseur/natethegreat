@@ -34,7 +34,7 @@ export default function VinylDrawing({ name, pick, isSmall = false }: { name: st
     if (s.sideways) {
       const n = s.counts![0];
       const gap = (tall - 12 - n * 3) / (n + 1);
-      return Array.from({ length: n }, (_, i) => box(i, inside[0], top + 6 + gap + i * (3 + gap), room, 3));
+      return [...Array.from({ length: n }, (_, i) => box(i, inside[0], top + 6 + gap + i * (3 + gap), room, 3)), box("upright", (left + right) / 2 - 1.75, top + 4, 3.5, tall - 8)];
     }
     const isSolid = s.kind === "privacy";
     const n = s.counts?.[pick.width === 8 ? 1 : 0] ?? Math.round((room - 3.7) / 5.2);

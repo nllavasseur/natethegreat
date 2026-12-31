@@ -150,7 +150,7 @@ export function vinylSpec(name: string, p: VinylPick): Spec {
   if (isRanch) {
     add("Rails", `1 1/2" x 5 1/2"${s.rails === 3 ? `, 11" apart` : ""}`);
   } else {
-    const main = s.sideways ? `2" x 6" top and bottom` : s.kind === "pool" ? `2" x 3 1/2"` : s.kind === "picket" ? `2" x 3 1/2" top, ${s.bottom === 6 ? `2" x 6"` : s.bottom ? `1 1/2" x 5 1/2"` : `2" x 3 1/2"`} bottom` : s.top ? `2" x 3 1/2" top, 1 1/2" x 5 1/2" for the rest` : `1 1/2" x 5 1/2"${s.kind === "semi" ? `, 2" x 3 1/2" middle` : ""}`;
+    const main = s.sideways ? `2" x 6" top and bottom, 1 3/4" x 3 1/2" upright in the middle` : s.kind === "pool" ? `2" x 3 1/2"` : s.kind === "picket" ? `2" x 3 1/2" top, ${s.bottom === 6 ? `2" x 6"` : s.bottom ? `1 1/2" x 5 1/2"` : `2" x 3 1/2"`} bottom` : s.top ? `2" x 3 1/2" top, 1 1/2" x 5 1/2" for the rest` : `1 1/2" x 5 1/2"${s.kind === "semi" ? `, 2" x 3 1/2" middle` : ""}`;
     add("Rails", main);
     add("Metal", s.hasMiddle || (name === "Pembroke" && p.height >= 7) ? "In all three rails" : name === "Plymouth" || name === "Hampshire" ? "In the bottom rail of 8' panels" : "In the bottom rail");
     const width = s.pickets.map(inches).join(" and ");
