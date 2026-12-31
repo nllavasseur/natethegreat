@@ -2379,17 +2379,19 @@ export default function CalendarPage() {
     // even if it was moved there. Without that it would start over at midnight.
     const todayIso = toKey(today0);
     (soldQueue || []).forEach((j: any, i) => {
+      const markedKey = Number(j.queueLockedAt) > 0 ? toKey(new Date(Number(j.queueLockedAt))) : "";
+      // That day was lost, so when it does start it needs a new mark.
+      const isLostMark = blockedDays.set.has(markedKey);
       const isOnToday = Boolean(j.installDate) && j.installDate <= todayIso && toKey(j.end) >= todayIso;
       if (isOnToday) {
-        if (!isQueueLocked(j) && Number(j.queueLockedAt) !== UNLOCKED_BY_HAND) autoSetLocked(j, true, j.installDate);
+        if (isLostMark || (!isQueueLocked(j) && Number(j.queueLockedAt) !== UNLOCKED_BY_HAND)) autoSetLocked(j, true, j.installDate);
         return;
       }
       // Older data can have others locked to a day; those go back in line. So does one marked
       // as started today, once the job before it needs today too.
-      const isMarkedToday = Number(j.queueLockedAt) > 0 && toKey(new Date(Number(j.queueLockedAt))) === todayIso;
-      if ((i || isMarkedToday) && j.queueLocked === true) autoSetLocked(j, false);
+      if ((i || markedKey === todayIso || isLostMark) && j.queueLocked === true) autoSetLocked(j, false);
     });
-  }, [soldQueue, setQueueLocked, today0, weekends.isFresh]);
+  }, [blockedDays.set, soldQueue, setQueueLocked, today0, weekends.isFresh]);
 
   React.useLayoutEffect(() => {
     const snap = queueAnchorRef.current;
@@ -2709,6 +2711,8 @@ export default function CalendarPage() {
     if (!dragDraft) return;
 
     if (kind === "move") {
+      // One that's started can't trade places in line, but it can be put on another day.
+      if (isQueueLocked(dragDraft)) return moveJobToDay(dragId, dayKey);
       const targetJobs = (jobsByDay.get(dayKey) ?? []) as any[];
       const targetSold = targetJobs.find((j) => String((j as any).status) === "sold" && !(j as any).canonicalJob);
       const tIdx = soldQueue.findIndex((j) => String((j as any).id) === String((targetSold as any)?.id));
@@ -3446,8 +3450,9 @@ export default function CalendarPage() {
   };
 
   // Only changes the job's place in the queue: the spot that starts closest to
-  // the day tapped. Nothing is held, so the rest stay back to back. On a weekend day
-  // picked for work, it goes on that very day, held there if its place in line can't do it.
+  // the day tapped. Nothing is held, so the rest stay back to back. Moved later, or onto a
+  // weekend day picked for work, it goes on that very day, held there if its place in line
+  // can't do it: the closest opening could be the day it was just moved off of.
   const moveJobToDay = (id: string, dayKey: string) => {
     const job = soldQueue.find((j) => String(j.id) === id);
     const draft = draftsPatched.find((d) => String((d as any).id) === id);
@@ -3458,7 +3463,8 @@ export default function CalendarPage() {
     const isPicked = weekends.days.has(dayKey);
     const name = String(job.customerName || job.title || "The job");
     if (isPicked && job.installDate === dayKey) return setNoteMessage(`${name} already starts ${dayLabel(dayKey)}.`);
-    if (isPicked && !spots.some((p) => p.fits && p.startIso === dayKey) && hold.fits && hold.startIso === dayKey) {
+    const isExact = isPicked || dayKey > job.installDate;
+    if (isExact && !spots.some((p) => p.fits && p.startIso === dayKey) && hold.fits && hold.startIso === dayKey) {
       if (hold.bumped.length && !window.confirm(`Putting ${name} on ${dayLabel(dayKey)} pushes ${hold.bumped.join(", and ")}. Move it anyway?`)) return;
       setHighlightQueueId(id);
       void savePlacement(draft, hold);

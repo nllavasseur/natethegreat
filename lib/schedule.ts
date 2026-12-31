@@ -222,7 +222,8 @@ export function buildSoldQueue({ drafts, workdays, today0 }: { drafts: DraftEntr
   const startOf = (d: DraftEntry): { iso: string; isSure: boolean } | null => {
     const today = toKey(today0);
     const raw = isQueueLocked(d) ? lockAnchorIso(d) || legacyAnchorIso(d) : "";
-    const lock = /^\d{4}-\d{2}-\d{2}$/.test(raw) && raw <= today ? raw : "";
+    // Marked as started on a day that was then lost or blocked: it didn't start after all.
+    const lock = /^\d{4}-\d{2}-\d{2}$/.test(raw) && raw <= today && !blocked.has(raw) ? raw : "";
     const hold = holdOf(d);
     if (!hold) return lock ? { iso: lock, isSure: true } : null;
     // Held for later since it started, or for today: the hold decides.
