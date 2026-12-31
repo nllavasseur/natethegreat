@@ -20,6 +20,7 @@ import AfdOptions from "@/components/AfdOptions";
 import { openSpecs, Schematic, SpecsButton } from "@/components/Specs";
 import VinylDrawing from "@/components/VinylDrawing";
 import VinylOptions from "@/components/VinylOptions";
+import { withoutDoubledStiffeners } from "@/lib/vinylStiffeners";
 import VinylSheet from "@/components/VinylSheet";
 import WoodSheet from "@/components/WoodSheet";
 import { hasVinylSpec, usualPick, vinylPick } from "@/lib/vinylSpecs";
@@ -7309,7 +7310,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         if (ink && projectPhotoUrlRef.current === loadedPhoto) setProjectPhotoInk((prev) => prev ?? ink);
       });
     }
-    d = withTheirNames(d);
+    d = withoutDoubledStiffeners(withTheirNames(d));
     setTenPercentDiscountEnabled(Boolean((d as any).tenPercentDiscountEnabled));
     // Restore combo cards (if present). Falls back to legacy single-card fields.
     const incomingCardsRaw = (d as any).comboCards;
@@ -7601,6 +7602,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         vinylBlankPosts,
         vinylThreeWayPosts,
         vinylPostStiffeners,
+        vinylStiffenersAreExtra: true,
         mansfieldBlankGatePost
       }));
     }

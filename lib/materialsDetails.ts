@@ -83,6 +83,8 @@ export type MaterialsDetails = {
   vinylBlankPosts: number;
   vinylThreeWayPosts: number;
   vinylPostStiffeners: number;
+  // Missing on quotes from when that number included the ones for gates. See lib/vinylStiffeners.ts.
+  vinylStiffenersAreExtra: boolean;
   vinylPostSize: VinylPostSize;
   vinylTop: VinylTop;
   // Chosen gate widths in inches, by segment id.
@@ -169,6 +171,7 @@ export const DEFAULT_MATERIALS_DETAILS: MaterialsDetails = {
   vinylBlankPosts: 0,
   vinylThreeWayPosts: 0,
   vinylPostStiffeners: 0,
+  vinylStiffenersAreExtra: true,
   vinylPostSize: 5,
   vinylTop: "Spade",
   vinylGateWidths: {},
