@@ -36,7 +36,7 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 ## Wood spec sheets
 - Nate's build rules, measured with a tape hooked on top of the post: picture framed with 3 pieces of trim has the middle one's top edge at 22"; with
   2, the middle 2x4 is centered between the top and bottom rails. A 6' one with a top cap or flat top has 74" of post, bottom rail 2" off the ground.
-  Standard and plain shadowbox 6' have 68" of post, top rail 2" down it and 6" below the picket tops, bottom rail's top 11" off the ground, the middle centered, 16' rails
+  Standard 6' has 68" of post, top rail 2" down it and 6" below the picket tops, bottom rail's top 11" off the ground, the middle centered, 16' rails
   staggered. Posts go 27" deep (8') or 36" (10'). Posts go under 8' apart so 8' and 16' boards reach
   (the materials math still figures 7.5'). No post-by-post layout: he took it out, too many unknowns. Niko's top is 12" tall: three 2x2s
   across (really 1 1/2") with two rows of 3 3/4" openings. Post cap styles keep the same rails but
@@ -54,6 +54,8 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - Hog wire (he calls it cattle panel): the panel is 50" tall, drawn from 2" off the ground. It has a top cap, a 2x4x16 besides the five 2x4x8s a panel. On by default for new estimates.
 - Nate checked these and the math is right as is, so don't raise them again: 4 rails a panel on Casto and Mary Jane, no 2x2s on Mary Jane,
   13 boards on 6' horizontal, 14 on basket weave.
+- Every shadowbox: pickets 2" off the ground, posts to the top of them, bottom rail's top 11" up like standard, and as much picket above the
+  top rail as below the bottom one (5 1/2").
 - Four rail poplar gets a box of 3" nails (`fourRailPoplarNails`, new estimates only). He's checking A & M, and lattice panel.
 
 ## County

@@ -14,11 +14,13 @@ const RAIL = 3.5;
 const MIDDLE_IN = 22;
 // With post caps the post is this much taller: 1 1/2" for the 2x4 on top of the rail and trim, 2" for the cap to sit on.
 const CAP_POST = 3.5;
-// Standard and shadowbox: 68" of post for a 6' fence, with pickets 4" past it. Top rail 2" down the post,
+// Standard: 68" of post for a 6' fence, with pickets 4" past it. Top rail 2" down the post,
 // the top of the bottom one 11" off the ground, and the rest evenly between.
 const PAST_POST = 4;
 const TOP_RAIL = 2;
 const BOTTOM_RAIL = 11;
+// Shadowbox: how much picket is past the bottom rail, and so the top one.
+const PICKET_ENDS = BOTTOM_RAIL - RAIL - OFF_GROUND;
 // Rail styles with a roll of wire: it starts at the same 2", with a rail along the top and bottom of it.
 const WIRE = 48;
 const CATTLE_PANEL = 50;
@@ -158,6 +160,16 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     build.marks = Array.from({ length: build.rails }, (_, i) => ({ at: TOP_RAIL + i * step, what: i === 0 ? "top of the top rail" : i === build.rails - 1 ? "top of the bottom rail" : build.rails === 3 ? "top of the middle rail, centered" : `top of rail ${i + 1}` }));
   };
 
+  // Every shadowbox: 6' pickets starting 2" up, with the posts to the top of them. The bottom rail is
+  // where standard has it, and the top one is as far from that end of the picket as it is from this one.
+  const shadowRails = () => {
+    build.isFlush = true;
+    build.postTopIn = build.heightIn + OFF_GROUND;
+    const bottom = build.postTopIn - BOTTOM_RAIL;
+    const step = (bottom - PICKET_ENDS) / (build.rails - 1);
+    build.marks = Array.from({ length: build.rails }, (_, i) => ({ at: PICKET_ENDS + i * step, what: i === 0 ? "top of the top rail" : i === build.rails - 1 ? "top of the bottom rail" : "top of the middle rail, centered" }));
+  };
+
   if (isHorizontal) {
     const profile = d.horizontalCedarBoardProfile === "1x6" ? "1x6" : "5/4x6";
     build.boards = tall >= 6 ? 13 : tall === 5 ? 11 : 9;
@@ -214,8 +226,7 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
   } else if (kind === "wood_shadowbox") {
     build.pickets = { spacing: 7, width: FOUR_INCH, layout: "shadow" };
     build.hasCap = true;
-    build.isFlush = true;
-    build.postTopIn = build.heightIn + OFF_GROUND;
+    shadowRails();
     panel(3, `2x4x8 rails, ${lower(rail)}`);
     panel(0.5, `2x4x16 on top, ${lower(rail)}`);
     panel(180 / 7, `1x4 boards, ${lower(d.shadowboxBoardMaterial)}`);
@@ -225,8 +236,7 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     build.rails = isCapped && tall <= 4 ? 2 : 3;
     build.pickets = { spacing: 8, width: PICKET_IN, layout: "shadow" };
     build.hasCap = isCapped;
-    // With a cap the pickets can't run past the post, so Nate has to give those.
-    if (!isCapped) markRails();
+    shadowRails();
     panel(long ? 1.5 : build.rails, `${railSize(long)} rails, ${lower(rail)}`);
     if (isCapped) panel(0.5, `2x4x16 top cap, ${lower(d.topCapMaterial || rail)}`);
     panel(22.5, `6' pickets, ${picket}`);
@@ -308,7 +318,7 @@ export function woodSpec(name: string, details?: MaterialsDetails): Spec {
   const add = (label: string, value: string | false | undefined) => value && rows.push([label, value]);
   if (b.isFromRail) add("Top rail", `${inches(b.heightIn)} from the ground to the top of it`);
   else add("Height", b.hasHeight ? feet(b.heightIn) + (b.kind === "wood_basket_weave" ? ", 14 boards stacked" : "") : "");
-  add(b.kind === "wood_horizontal" ? "Top of the top board" : "Top of post", b.postTopIn > 0 && `${inches(b.postTopIn)} off the ground${(b.isFramed || b.isFlush) && b.hasCap ? ", with the top cap above that" : ""}`);
+  add(b.kind === "wood_horizontal" ? "Top of the top board" : "Top of post", b.postTopIn > 0 && `${inches(b.postTopIn)} off the ground${(b.isFramed || b.isFlush) && b.hasCap ? ", with the top cap above that" : ""}${b.kind.startsWith("wood_shadowbox") ? `. Even with the top of the ${b.kind === "wood_shadowbox" ? "boards" : "pickets"}` : ""}`);
   add("Post depth", b.depthIn > 0 && `${inches(b.depthIn)} in the ground`);
   const wanted = DEPTHS[d.postSize] ?? 0;
   add("Check the posts", b.postTopIn > 0 && wanted > 0 && !b.depthIn && `An ${d.postSize}' post is too short for ${inches(b.postTopIn)} up and ${inches(wanted)} down. It would only be ${inches(d.postSize * 12 - b.postTopIn)} in the ground. Ask Nate or Cam.`);
@@ -325,7 +335,11 @@ export function woodSpec(name: string, details?: MaterialsDetails): Spec {
     add("Boards", `${b.boards} high, ${inches(BOARD)} wide, ${inches(BOARD_GAP)} apart`);
     add("Bottom board", `${inches(OFF_GROUND)} off the ground`);
   }
-  if (b.kind === "wood_shadowbox") add("Bottom of the boards", `${inches(OFF_GROUND)} off the ground`);
+  if (b.kind.startsWith("wood_shadowbox")) {
+    const one = b.kind === "wood_shadowbox" ? "board" : "picket";
+    add(`Bottom of the ${one}s`, `${inches(OFF_GROUND)} off the ground`);
+    add("Past the rails", `${inches(PICKET_ENDS)} of ${one} above the top rail, and the same below the bottom one`);
+  }
   if (b.kind === "wood_basket_weave") {
     add("Rails", "None");
     add("2x2s", "Standing up, centered on each post, with one more woven into the middle");
