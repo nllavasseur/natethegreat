@@ -14,7 +14,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
   const dark = b.wood === "Poplar" ? "#c7b581" : /cedar/i.test(b.wood) ? "#b0763f" : "#bfab75";
   const across = b.centersFt * 12;
   const p = b.postIn;
-  const tall = b.isFramed && b.postTopIn ? b.postTopIn + (b.hasCap ? 1.5 : 0) : b.heightIn + (b.isFromRail && b.hasCap ? 1.5 : 0);
+  const tall = (b.isFramed || b.isFlush) && b.postTopIn ? b.postTopIn + (b.hasCap ? 1.5 : 0) : b.heightIn + (b.isFromRail && b.hasCap ? 1.5 : 0);
   const [left, top] = [12, 20];
   const ground = top + tall;
   const right = left + across;
@@ -81,11 +81,11 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
 
   const body = (() => {
     if (b.kind === "wood_horizontal") {
-      const gap = b.boards > 1 ? Math.max(0, (tall - capIn - b.boards * 5.5) / (b.boards - 1)) : 0;
+      const gap = (b.postTopIn - 2 - b.boards * 5.5) / (b.boards - 1);
       return Array.from({ length: b.boards }, (_, i) => board(i, left, bodyTop + i * (5.5 + gap), across, 5.5));
     }
     if (b.kind === "wood_basket_weave") {
-      const uprights = [0.25, 0.5, 0.75].map((f) => left + across * f);
+      const uprights = [left + across / 2];
       return (
         <>
           {Array.from({ length: b.boards }, (_, i) => {
@@ -98,6 +98,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
               return <path key={`${i}-${k}`} d={`M${stops[k]} ${y}Q${(stops[k] + x) / 2} ${y - bow} ${x} ${y}V${y + 5.5}Q${(stops[k] + x) / 2} ${y + 5.5 + bow} ${stops[k]} ${y + 5.5}Z`} {...(isFront ? wood : back)} />;
             });
           })}
+          {[inside[0], inside[1] - 1.5].map((x) => board(`e${x}`, x, top, 1.5, tall, back))}
           {uprights.map((x, k) => Array.from({ length: b.boards }, (_, i) => ((i + k) % 2 ? board(`u${k}-${i}`, x - 0.75, top + i * 5.5, 1.5, 5.5, back) : null)))}
         </>
       );
@@ -135,7 +136,8 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
             </g>
           ) : null}
           {board("top", inside[0], bodyTop, inside[1] - inside[0], b.top ? 1.8 : 3.5)}
-          {b.top ? board("under", inside[0], start - 1.5, inside[1] - inside[0], 3.5) : null}
+          {b.top === "lattice" ? board("under", inside[0], start - 1.5, inside[1] - inside[0], 3.5) : null}
+          {b.top === "grid" || b.top === "spindles" ? <>{board("under", inside[0], start, inside[1] - inside[0], 3.5)}{board("shelf", inside[0], start - 1.5, inside[1] - inside[0], 1.5)}</> : null}
           {b.hasMiddle ? board("mid", inside[0], markOf("middle") ? postTop + markOf("middle")!.at : (start + bottomRail) / 2, inside[1] - inside[0], 3.5) : null}
           {b.isMiddleBehind ? (
             <path d={`M${inside[0]} ${(bodyTop + bottomRail) / 2}H${inside[1]}m0 3.5H${inside[0]}`} stroke={edge} strokeWidth="0.6" strokeDasharray="2 1.6" fill="none" />

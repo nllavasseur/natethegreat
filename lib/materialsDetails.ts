@@ -33,6 +33,8 @@ export type MaterialsDetails = {
   fourRailPoplarThreeRail: boolean;
   // Missing on quotes from when this style was ordered as 2x4 rails and pickets by mistake. Those keep their price.
   fourRailPoplarBoards: boolean;
+  // Missing on quotes from before this style ordered nails. Those keep their price.
+  fourRailPoplarNails: boolean;
   fourRailWireMeshWireMesh: boolean;
   fourRailWireMeshPostCaps: boolean;
   fourRailWireMeshThreeRail: boolean;
@@ -122,6 +124,7 @@ export const DEFAULT_MATERIALS_DETAILS: MaterialsDetails = {
   fourRailPoplarPostCaps: false,
   fourRailPoplarThreeRail: false,
   fourRailPoplarBoards: false,
+  fourRailPoplarNails: false,
   fourRailWireMeshWireMesh: false,
   fourRailWireMeshPostCaps: false,
   fourRailWireMeshThreeRail: false,
@@ -420,6 +423,7 @@ export function styleDefaults(name: string): MaterialsDetails {
       fourRailPoplarPostCaps: false,
       fourRailPoplarThreeRail: false,
       fourRailPoplarBoards: true,
+      fourRailPoplarNails: true,
       topCaps: false
     };
   } else if (styleName === "4 rail wire mesh") {
