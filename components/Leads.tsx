@@ -7,10 +7,12 @@ import { GlassCard, Input, PrimaryButton, SecondaryButton } from "@/components/u
 import { upsertCanonicalQuote } from "@/lib/canonicalStore";
 import { customerFirstName } from "@/lib/contractEmail";
 import { fetchDraft, upsertDraft } from "@/lib/draftsStore";
-import { fetchLeadFor, fetchNewLeads, handleLead, LEADS_CHANGED, leadsChanged, leadTime, type Lead } from "@/lib/leads";
+import { fetchLeadFor, fetchLeadOf, fetchNewLeads, handleLead, isLeadOf, LEADS_CHANGED, leadsChanged, leadTime, type Lead } from "@/lib/leads";
 import { readLast, recall } from "@/lib/lastSeen";
 import { askedFor, doneAsking } from "@/lib/openFrom";
 import { keepAligned } from "@/lib/quotesPlace";
+import { useCustomer } from "@/lib/customerQuotes";
+import type { Customer } from "@/lib/sameCustomer";
 import { readSavedMe } from "@/lib/staff";
 
 const CHECK_MS = 30_000;
@@ -218,18 +220,32 @@ export function NewLeads({ onTrash }: { onTrash: (lead: Lead) => void }) {
   );
 }
 
-// What they wrote, kept with their estimate. Never on the contract.
-export function LeadInfo({ draftId }: { draftId: string | null }) {
-  const [lead, setLead] = React.useState<Lead | null>(null);
+// What they wrote, on every quote for them. Never on the contract.
+// The last one is kept so it's there right away on their next quote.
+let lastLead: Lead | null = null;
+export function LeadInfo({ draftId, customer: typed }: { draftId: string | null; customer: Customer }) {
+  const customer = useCustomer(draftId, typed);
+  const [lead, setLead] = React.useState<Lead | null>(lastLead);
+  const isFirst = React.useRef(true);
+  const { name, phone, address } = customer;
   React.useEffect(() => {
-    if (!draftId) return;
+    if (!draftId && !name && !phone) return;
     let stopped = false;
-    void fetchLeadFor(draftId).then((l) => !stopped && setLead(l));
+    // Not on every letter while it's typed.
+    const timer = window.setTimeout(() => {
+      void (async () => (draftId ? await fetchLeadFor(draftId) : null) ?? (await fetchLeadOf({ name, phone, address })))().then((l) => {
+        if (stopped) return;
+        lastLead = l;
+        setLead(l);
+      });
+    }, isFirst.current ? 0 : 300);
+    isFirst.current = false;
     return () => {
       stopped = true;
+      window.clearTimeout(timer);
     };
-  }, [draftId]);
-  if (!lead || lead.draft_id !== draftId) return null;
+  }, [draftId, name, phone, address]);
+  if (!lead || (lead.draft_id !== draftId && !isLeadOf(lead, customer))) return null;
   return (
     <details className="mb-3 rounded-2xl border border-[rgba(255,214,10,.55)] bg-[rgba(60,54,18,.75)] p-3">
       <summary className="cursor-pointer text-sm font-black">From the website, {leadTime(lead.received_at)}</summary>

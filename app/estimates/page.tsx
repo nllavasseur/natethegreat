@@ -18,6 +18,7 @@ import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEst
 import { NewPrice, OldMark, OldPrice } from "@/components/OldPrice";
 import AfdOptions from "@/components/AfdOptions";
 import { Schematic, SpecsButton, SpecsHost } from "@/components/Specs";
+import SavePrompt from "@/components/SavePrompt";
 import WxOptions from "@/components/WxOptions";
 import { styleSpec } from "@/lib/aluminumSpecs";
 import AluminumDistributorPicker, { listWords } from "@/components/AluminumDistributorPicker";
@@ -388,10 +389,18 @@ type FenceBuilderState = {
 };
 
 export default function EstimatesPage() {
-  return <EstimatesPageInner />;
+  // A fresh page for each quote that's switched to, so nothing carries over from the last one.
+  const [opened, setOpened] = useState(0);
+  const openQuote = (id: string) => {
+    clearEstimateResume();
+    window.history.replaceState(null, "", `/estimates?draft=${encodeURIComponent(id)}`);
+    window.scrollTo(0, 0);
+    setOpened((n) => n + 1);
+  };
+  return <EstimatesPageInner key={opened} onOpen={openQuote} />;
 }
 
-function EstimatesPageInner() {
+function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   const router = useRouter();
   const restoringRef = useRef(false);
   const hydratingRemoteRef = useRef(false);
@@ -4445,23 +4454,49 @@ function EstimatesPageInner() {
 
   const [resumeOnOpen] = useState<any>(readEstimateResume);
 
-  // How it was at the first touch since it was opened or saved. Opening one fills in a few
-  // things by itself, so comparing from then only finds what was changed by hand.
-  const untouchedRef = useRef<string | null>(null);
-  // Opened from a copy kept on this phone, which can have changes that were never saved.
-  const isFromCopyRef = useRef(false);
-  const onScreen = () => ({ ...buildUnsavedSnapshot(), activeComboCardId: null, extraPostSize, takeoffManualItems, takeoffPerPanelAddons });
-  const noteUntouched = () => {
-    if (untouchedRef.current === null && !restoringRef.current) untouchedRef.current = JSON.stringify(onScreen());
+  // Only what was changed by hand counts as unsaved. The app fills some things in by itself
+  // after a quote opens, so "before" keeps up until something is tapped or typed.
+  const editsRef = useRef<{ before: string | null; hasActed: boolean; isCopyEdited: boolean }>({ before: null, hasActed: false, isCopyEdited: false });
+  // Photo links change on their own, so photos go by what they are.
+  const onScreen = () =>
+    JSON.stringify({
+      ...buildUnsavedSnapshot(),
+      draftId: null, draftParam: null, activeComboCardId: null, projectPhotoUrl: null, projectPhotoDataUrl: null,
+      preInstallPhotos: preInstallPhotos.map((p) => [p.srcPath ?? p.createdAt, p.note, p.editedAt]),
+      extraPostSize, takeoffManualItems, takeoffPerPanelAddons
+    });
+  const beforeTouch = () => {
+    const e = editsRef.current;
+    if (restoringRef.current || (e.hasActed && e.before !== null && e.before !== onScreen())) return;
+    e.before = onScreen();
+    e.hasActed = false;
   };
-  function hasUnsavedChanges() {
-    if (!draftId) return true;
-    const now = onScreen();
-    if (untouchedRef.current !== null && untouchedRef.current !== JSON.stringify(now)) return true;
-    if (!isFromCopyRef.current) return false;
-    const main = (d: any) => JSON.stringify([d?.title, d?.customerName, d?.projectAddress, d?.phoneNumber, d?.email, d?.notes, d?.selectedFenceType, d?.selectedStyle?.name, d?.segments, d?.items, { ...DEFAULT_MATERIALS_DETAILS, ...d?.materialsDetails }, d?.takeoffUnitPriceOverrides, d?.takeoffQtyOverrides, d?.laborManualDays, d?.laborManualCost, d?.comboCards?.length].map((v) => v || null));
-    return main(now) !== main(readDraftStore()[draftId]);
-  }
+  const afterTouch = () => {
+    if (editsRef.current.before !== null) editsRef.current.hasActed = true;
+  };
+  const nothingEdited = (isCopyEdited = false) => {
+    editsRef.current = { before: null, hasActed: false, isCopyEdited };
+  };
+  const isEdited = () => {
+    const e = editsRef.current;
+    return e.isCopyEdited || (e.hasActed && e.before !== null && e.before !== onScreen());
+  };
+  const hasUnsavedChanges = () => !draftId || isEdited();
+  // How it was before anything was touched in Details.
+  const detailsBeforeRef = useRef<string | null>(null);
+  const [askDetailsSave, setAskDetailsSave] = useState(false);
+  const beforeDetailsTouch = () => {
+    detailsBeforeRef.current ??= onScreen();
+  };
+  const leaveDetails = () => {
+    detailsBeforeRef.current = null;
+    setAskDetailsSave(false);
+    setMaterialsDetailsOpen(false);
+  };
+  const closeDetails = () => {
+    if (detailsBeforeRef.current !== null && detailsBeforeRef.current !== onScreen()) setAskDetailsSave(true);
+    else leaveDetails();
+  };
   // Saved on this phone counts, since it's sent once there's a signal.
   async function saveBeforeLeaving() {
     const savedAt = () => Number(draftId && readDraftStore()[draftId]?.updatedAt) || 0;
@@ -4477,7 +4512,7 @@ function EstimatesPageInner() {
       (!projectPhotoUrl || projectPhotoUrl.startsWith("data:")) &&
       !sanitizePhotosForStorage({ projectPhotoDataUrl, preInstallPhotos }).projectPhotoDataUrl;
     if (photoWouldBeLost || saving || savingAsNew || photoScanBusy || preInstallPendingCount > 0) throw new Error("busy");
-    return { ...buildUnsavedSnapshot(), cloneParam, extraPostSize, takeoffManualItems, takeoffPerPanelAddons, takeoffManualDraft, loadedStatus, quoted, savedAluminum };
+    return { ...buildUnsavedSnapshot(), isEdited: isEdited(), cloneParam, extraPostSize, takeoffManualItems, takeoffPerPanelAddons, takeoffManualDraft, loadedStatus, quoted, savedAluminum };
   }
 
   function loadNewVersion() {
@@ -4564,7 +4599,7 @@ function EstimatesPageInner() {
   function writeUnsavedSnapshot() {
     if (typeof window === "undefined") return;
     try {
-      const snapshot = buildUnsavedSnapshot();
+      const snapshot = { ...buildUnsavedSnapshot(), isEdited: isEdited() };
       try {
         window.localStorage.setItem(unsavedSnapshotKey, JSON.stringify(snapshot));
       } catch {
@@ -4600,6 +4635,7 @@ function EstimatesPageInner() {
   }, [
     draftId,
     draftParam,
+    estimateName,
     customerName,
     projectAddress,
     phoneNumber,
@@ -4896,8 +4932,7 @@ function EstimatesPageInner() {
         }
         if (localWriteOk || res.ok) {
           clearUnsavedSnapshot();
-          untouchedRef.current = null;
-          isFromCopyRef.current = false;
+          nothingEdited();
         }
       } catch {
         // ignore
@@ -5028,8 +5063,7 @@ function EstimatesPageInner() {
         }
         if (localWriteOk || res.ok) {
           clearUnsavedSnapshot();
-          untouchedRef.current = null;
-          isFromCopyRef.current = false;
+          nothingEdited();
         }
       } catch {
         // ignore
@@ -6985,6 +7019,7 @@ function EstimatesPageInner() {
         : `card-${Date.now()}`;
 
     restoringRef.current = true;
+    nothingEdited();
     setTimeout(() => {
       restoringRef.current = false;
     }, 0);
@@ -7057,8 +7092,6 @@ function EstimatesPageInner() {
     restoringRef.current = true;
     let d: any = null;
     const source = opts?.source ?? "draft";
-    untouchedRef.current = null;
-    isFromCopyRef.current = source !== "draft";
     const store = readDraftStore();
     const isLite = (x: any) => {
       if (!x || typeof x !== "object") return true;
@@ -7215,6 +7248,8 @@ function EstimatesPageInner() {
     }
 
     restoringRef.current = true;
+    // With a date, the saved one was put over the copy, so there's nothing of it left to save.
+    nothingEdited(source !== "draft" && Boolean(d.isEdited) && !d.updatedAt);
     setTimeout(() => {
       restoringRef.current = false;
     }, 0);
@@ -7753,6 +7788,7 @@ function EstimatesPageInner() {
         const preInstallForStorage = mergePreInstallForStorage(preInstallPhotos, sanitized.preInstallPhotos);
 
         const snapshotPayload = {
+          isEdited: isEdited(),
           draftId: id,
           draftParam: String(draftParam || "").trim() || id,
           title: estimateName,
@@ -7842,7 +7878,7 @@ function EstimatesPageInner() {
   const canNavigate = String(projectAddress || "").trim().length > 0;
 
   return (
-    <div className="vf-sharp min-h-[100dvh] space-y-4 pb-[calc(env(safe-area-inset-bottom)+120px)]" onPointerDownCapture={noteUntouched} onKeyDownCapture={noteUntouched}>
+    <div className="vf-sharp min-h-[100dvh] space-y-4 pb-[calc(env(safe-area-inset-bottom)+120px)]" onPointerDownCapture={beforeTouch} onKeyDownCapture={beforeTouch} onPointerUpCapture={afterTouch} onClickCapture={afterTouch} onInputCapture={afterTouch} onChangeCapture={afterTouch}>
       <SpecsHost />
       <PullToRefresh onUpdate={loadNewVersion} onCurrent={showUpToDate} />
       {portalReady && photoViewerSrc ? createPortal(
@@ -7980,7 +8016,7 @@ function EstimatesPageInner() {
       </div>
 
       <CustomerQuotes
-        id={draftId}
+        id={draftId ?? draftParam}
         name={estimateName}
         total={Number(grandTotal) || 0}
         customer={{ name: customerName, phone: phoneNumber, address: projectAddress }}
@@ -7988,9 +8024,14 @@ function EstimatesPageInner() {
         isBusy={saving || savingAsNew || photoScanBusy || preInstallPendingCount > 0}
         isUnsaved={hasUnsavedChanges}
         save={saveBeforeLeaving}
-        onLeave={clearUnsavedSnapshot}
+        onOpen={(id) => {
+          // Holds off keeping a copy of this one as it closes.
+          restoringRef.current = true;
+          clearUnsavedSnapshot();
+          onOpen(id);
+        }}
       />
-      <LeadInfo draftId={draftId} />
+      <LeadInfo draftId={draftId ?? draftParam} customer={{ name: customerName, phone: phoneNumber, address: projectAddress }} />
       <GlassCard className="p-0 overflow-hidden">
         <div className="p-4">
           <div className="grid grid-cols-2 gap-3">
@@ -10816,12 +10857,23 @@ function EstimatesPageInner() {
         )
         : null}
 
+      {askDetailsSave ? (
+        <SavePrompt
+          title="Save your changes?"
+          note={`You changed the details on ${estimateName.trim() || "this estimate"}.${loadedStatus === "sold" || loadedStatus === "complete" ? " This job is sold, so saving can change what they owe." : ""} If you close without saving, they're still here, but you could lose them when you leave this estimate.`}
+          saveLabel="Save and close"
+          skipLabel="Close without saving"
+          save={saveBeforeLeaving}
+          then={leaveDetails}
+          onStay={() => setAskDetailsSave(false)}
+        />
+      ) : null}
       {portalReady && materialsDetailsOpen
         ? createPortal(
-          <div className="vf-sharp fixed inset-0 z-[60] grid place-items-center p-4" data-no-swipe="true">
+          <div className="vf-sharp fixed inset-0 z-[60] grid place-items-center p-4" data-no-swipe="true" onPointerDownCapture={beforeDetailsTouch} onKeyDownCapture={beforeDetailsTouch}>
             <div
               className="absolute inset-0 bg-[rgba(0,0,0,.45)]"
-              onClick={() => setMaterialsDetailsOpen(false)}
+              onClick={closeDetails}
             />
             <div className="relative w-full max-w-[980px]">
               <GlassCard className="p-4 backdrop-blur-none [-webkit-backdrop-filter:none]">
@@ -10837,13 +10889,13 @@ function EstimatesPageInner() {
                           const designs = Array.isArray((fenceBuilder as any)?.designs) ? (fenceBuilder as any).designs : [];
                           const next: FenceBuilderState = { ...(fenceBuilder as any), selectedDesignId: id, designs };
                           persistFenceBuilder(next);
-                          setMaterialsDetailsOpen(false);
+                          leaveDetails();
                         }}
                       >
                         Save
                       </PrimaryButton>
                     ) : null}
-                    <SecondaryButton onClick={() => setMaterialsDetailsOpen(false)}>Close</SecondaryButton>
+                    <SecondaryButton onClick={closeDetails}>Close</SecondaryButton>
                   </div>
                 </div>
 

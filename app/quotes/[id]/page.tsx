@@ -572,7 +572,7 @@ export default function QuoteDetailPage() {
         </GlassCard>
       ) : null}
 
-      <LeadInfo draftId={String(draft.id)} />
+      <LeadInfo draftId={String(draft.id)} customer={{ name: String(draft.customerName || ""), phone: String(draft.phoneNumber || ""), address: String(draft.projectAddress || "") }} />
       <SectionTitle title="Contract & photos" />
       <GlassCard className="p-3">
         <div className={sidePhotos.length ? "grid grid-cols-2 gap-3 items-start" : ""}>

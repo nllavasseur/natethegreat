@@ -1,25 +1,31 @@
+import React from "react";
 import { newestQuotes, toQuote, type Quote } from "@/components/QuotePicker";
 import { DEFAULT_WORKSPACE_ID, LEGACY_WORKSPACE_ID, resolveWorkspaceId } from "@/lib/draftsStore";
+import { isSameCustomer, looksFor, type Customer } from "@/lib/sameCustomer";
+import { getQuotesDraftsSession } from "@/lib/sessionDraftsCache";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 import { unsentEstimates } from "@/lib/unsentEstimates";
 
-export type Customer = { name: string; phone: string; address: string };
-
-// Just the letters and numbers, so O'Neil and oneil are the same.
-export const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-// Without a leading 1. Too short to be a number doesn't count.
-const phoneOf = (s: string) => {
-  const digits = s.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
-  return digits.length >= 7 ? digits : "";
-};
-
-// The same phone, or the same name unless the phone and address both say it's someone else.
-export function isSameCustomer(a: Customer, b: Customer) {
-  const [phoneA, phoneB] = [phoneOf(a.phone), phoneOf(b.phone)];
-  if (phoneA && phoneA === phoneB) return true;
-  if (!plain(a.name) || plain(a.name) !== plain(b.name)) return false;
-  const [placeA, placeB] = [plain(a.address), plain(b.address)];
-  return !(phoneA && phoneB && placeA && placeB && placeA !== placeB);
+// What this phone already knows, to show right away while the latest is looked up.
+let last: Quote[] = [];
+export const lastCustomerQuotes = () => last;
+export function knownQuotes(): Quote[] {
+  try {
+    return newestQuotes([(getQuotesDraftsSession() ?? []).map((d: any) => ({ ...d, title: d.title ?? d.estimateName })), last.map((q) => ({ ...q, title: q.estimateTitle, selectedStyle: { name: q.style }, totals: { total: q.total } }))]).map(toQuote);
+  } catch {
+    return last;
+  }
+}
+export const customerOf = (q: Quote): Customer => ({ name: q.customerName, phone: q.phoneNumber, address: q.projectAddress });
+const theirs = (list: Quote[], who: Customer) => list.filter((q) => q.status !== "void" && isSameCustomer(who, customerOf(q))).sort((a, b) => b.updatedAt - a.updatedAt);
+export const knownQuotesFor = (who: Customer) => theirs(knownQuotes(), who);
+// Who a quote is for, before it's finished opening.
+export function useCustomer(id: string | null, typed: Customer): Customer {
+  const isBlank = !typed.name && !typed.phone && !typed.address;
+  return React.useMemo(() => {
+    const known = isBlank && id ? knownQuotes().find((q) => q.id === id) : null;
+    return known ? customerOf(known) : { name: typed.name, phone: typed.phone, address: typed.address };
+  }, [id, isBlank, typed.name, typed.phone, typed.address]);
 }
 
 const TABLES = [
@@ -29,13 +35,8 @@ const TABLES = [
 
 // Their quotes, newest first, leaving out the trash. Null when it couldn't look.
 export async function fetchCustomerQuotes(who: Customer): Promise<Quote[] | null> {
-  const name = who.name.trim();
-  const phone = phoneOf(who.phone);
-  const looks: Array<[string, string]> = [
-    // The same letters in order, whatever's between them.
-    ...(plain(name) ? [["customer_name", `%${[...plain(name)].join("%")}%`] as [string, string]] : []),
-    ...(phone ? [["phone_number", `%${[...phone].join("%")}%`] as [string, string]] : [])
-  ];
+  const like = looksFor(who);
+  const looks = ([["customer_name", like.name], ["phone_number", like.phone]] as const).filter(([, l]) => l);
   if (!looks.length) return [];
   const mine: any[] = (() => {
     try {
@@ -49,9 +50,9 @@ export async function fetchCustomerQuotes(who: Customer): Promise<Quote[] | null
   const found = supabaseConfigured
     ? await Promise.all(
         TABLES.flatMap((t) =>
-          looks.map(async ([column, like]) => {
+          looks.map(async ([column, pattern]) => {
             try {
-              const { data, error } = await supabase.from(t.name).select(t.cols).in("workspace_id", workspaces).ilike(column, like).order("updated_at", { ascending: false }).limit(100);
+              const { data, error } = await supabase.from(t.name).select(t.cols).in("workspace_id", workspaces).ilike(column, pattern).order("updated_at", { ascending: false }).limit(100);
               if (error) return null;
               return ((data ?? []) as any[]).map((r) => ({
                 id: String(r[t.id] || ""),
@@ -72,8 +73,6 @@ export async function fetchCustomerQuotes(who: Customer): Promise<Quote[] | null
       )
     : [null];
   if (found.every((f) => !f) && !mine.length) return null;
-  return newestQuotes([...found.map((f) => f ?? []), mine])
-    .map(toQuote)
-    .filter((q) => q.status !== "void" && isSameCustomer(who, { name: q.customerName, phone: q.phoneNumber, address: q.projectAddress }))
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+  last = theirs(newestQuotes([...found.map((f) => f ?? []), mine]).map(toQuote), who);
+  return last;
 }

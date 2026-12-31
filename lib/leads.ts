@@ -1,4 +1,5 @@
 import { readLast, saveLast } from "@/lib/lastSeen";
+import { isSameCustomer, looksFor, phoneOf, type Customer } from "@/lib/sameCustomer";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
 export type Lead = {
@@ -51,6 +52,26 @@ export async function fetchLeadFor(draftId: string): Promise<Lead | null> {
   try {
     const { data, error } = await supabase.from("vf_leads").select(COLUMNS).eq("draft_id", draftId).limit(1);
     return error ? null : ((data as Lead[])[0] ?? null);
+  } catch {
+    return null;
+  }
+}
+
+// Someone else with the same name would have another phone number.
+export const isLeadOf = (lead: Lead, who: Customer) => isSameCustomer(lead, who) && !(phoneOf(lead.phone) && phoneOf(who.phone) && phoneOf(lead.phone) !== phoneOf(who.phone));
+
+// Their newest lead, for a quote that wasn't made from one.
+export async function fetchLeadOf(who: Customer): Promise<Lead | null> {
+  if (!supabaseConfigured) return null;
+  const like = looksFor(who);
+  try {
+    const found = await Promise.all(
+      (["name", "phone"] as const).filter((c) => like[c]).map(async (c) => {
+        const { data } = await supabase.from("vf_leads").select(COLUMNS).ilike(c, like[c]).order("received_at", { ascending: false }).limit(50);
+        return (data ?? []) as Lead[];
+      })
+    );
+    return found.flat().filter((l) => isLeadOf(l, who)).sort((a, b) => b.received_at.localeCompare(a.received_at))[0] ?? null;
   } catch {
     return null;
   }
