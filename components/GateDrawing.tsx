@@ -1,10 +1,10 @@
 import type { AfdStyle, GateKind, GateShape } from "@/lib/aluminumDistributors";
 
-const PAINT: Record<string, string> = { Black: "#15171a", Bronze: "#5a3d28", White: "#f7f7f4", "Textured Black": "#1d1f21", "Monument Gray": "#3b4348", "Woodland Gray": "#5b6157", "Dark Walnut": "#5b2a16", Walnut: "#8a5a2b", "Grey Walnut": "#9b958a", "Grey Brown": "#35332f" };
+export const PAINT: Record<string, string> = { Black: "#15171a", Bronze: "#5a3d28", White: "#f7f7f4", "Textured Black": "#1d1f21", "Monument Gray": "#3b4348", "Woodland Gray": "#5b6157", "Dark Walnut": "#5b2a16", Walnut: "#8a5a2b", "Grey Walnut": "#9b958a", "Grey Brown": "#35332f" };
 const [LEFT, RIGHT, TOP, BOTTOM] = [12, 148, 30, 98];
 
-// A gate, or a panel when there's no kind, drawn the way this style is built.
-export default function GateDrawing({ style, color, kind, shape = "flat" }: { style: AfdStyle; color: string; kind?: GateKind; shape?: GateShape }) {
+// box: where it goes inside another drawing. A gate, or a panel when there's no kind, drawn the way this style is built.
+export default function GateDrawing({ style, color, kind, shape = "flat", box }: { box?: { x: number; y: number; width: number; height: number }; style: AfdStyle; color: string; kind?: GateKind; shape?: GateShape }) {
   const paint = PAINT[color] ?? PAINT.Black;
   const [left, right] = kind === "walk" ? [46, 114] : [LEFT, RIGHT];
   const mid = (left + right) / 2;
@@ -27,7 +27,7 @@ export default function GateDrawing({ style, color, kind, shape = "flat" }: { st
   const gap = (right - left) / count;
   const rails = isSpear ? [8, 18] : base === "Floridian" ? [0] : [0, 10];
   return (
-    <svg viewBox="0 0 160 108" className="aspect-[4/3] w-full rounded-lg" aria-hidden="true">
+    <svg viewBox="0 0 160 108" className={box ? undefined : "aspect-[4/3] w-full rounded-lg"} aria-hidden="true" {...box}>
       <rect width="160" height="108" fill={color === "White" ? "#7f9a78" : "#cfdccb"} />
       <rect y="96" width="160" height="12" fill="#6f8d57" />
       {isSolid

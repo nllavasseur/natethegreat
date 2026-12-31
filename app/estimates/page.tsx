@@ -16,8 +16,11 @@ import { IconCamera, IconChevronRight, IconPhoto, IconRefresh, IconTrash } from 
 import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
 import { NewPrice, OldMark, OldPrice } from "@/components/OldPrice";
 import AfdOptions from "@/components/AfdOptions";
+import { Schematic, SpecsButton, SpecsHost } from "@/components/Specs";
+import WxOptions from "@/components/WxOptions";
+import { styleSpec } from "@/lib/aluminumSpecs";
 import AluminumDistributorPicker, { listWords } from "@/components/AluminumDistributorPicker";
-import { afdImage, afdJobPicture, afdLines, afdPriceIn, afdStyle, AFD_STYLES, aluminumHeights, DISTRIBUTORS, estimateKeysOf, isAfdKey, isAfdStyle, isWhiteKey, matchOf, panelFeet, panelName, sheetKeysOf, SHIPPING, switchAluminum, withCatalogKeys, withTheirNames, type AfdStyle, type AluminumDistributor, type Gate } from "@/lib/aluminumDistributors";
+import { afdAddOnLines, archedPart, afdImage, afdJobPicture, afdLines, afdPriceIn, afdStyle, AFD_STYLES, aluminumHeights, DISTRIBUTORS, estimateKeysOf, isAfdKey, isAfdStyle, isArched, isListedKey, isWhiteKey, latchLines, matchOf, panelFeet, panelName, sheetKeysOf, SHIPPING, switchAluminum, withCatalogKeys, withTheirNames, type AfdStyle, type AluminumDistributor, type Gate } from "@/lib/aluminumDistributors";
 import { sheetName, usePriceChecks } from "@/lib/priceChecks";
 import { priceOf, readAddon, saveAddon } from "@/lib/contracts";
 import { openInMaps } from "@/lib/maps";
@@ -129,7 +132,7 @@ function canonicalMaterialsMergeKey(name: string) {
 
 function getUnitPriceFromMap(params: { materialUnitPrices: Record<string, number>; name: string; priceKey?: string }) {
   const { materialUnitPrices, name, priceKey } = params;
-  if (isAfdKey(priceKey)) return afdPriceIn(materialUnitPrices, priceKey);
+  if (isListedKey(priceKey)) return afdPriceIn(materialUnitPrices, priceKey);
   if (priceKey) {
     const keyed = Number(materialUnitPrices[priceKey] ?? NaN);
     if (Number.isFinite(keyed) && keyed > 0) return keyed;
@@ -3642,13 +3645,21 @@ function EstimatesPageInner() {
           const defaultOpt = h === 60 ? "walk_48_5" : "walk_48_4";
           const raw = materialsDetails.toledoWalkGateOptions || [];
           const opts = raw.length === walkCount ? raw : Array.from({ length: walkCount }, (_, i) => String(raw[i] || defaultOpt));
-          const qty48 = opts.filter((v) => (h === 60 ? v === "walk_48_5" : v === "walk_48_4")).length;
-          const qty60 = opts.filter((v) => (h === 60 ? v === "walk_60_5" : v === "walk_60_4")).length;
+          // Priced on their own.
+          const arched = gatesIn(segments).filter((g) => g.kind === "walk").map((g) => isArched(style, materialsDetails, g));
+          const archedRows = [48, 60].flatMap((width) => {
+            const qty = opts.filter((v, i) => arched[i] && (/_60_/.test(v) ? 60 : 48) === width).length;
+            const part = archedPart("walk", width, h);
+            return qty ? [{ name: part.name, qty, unit: "ea", priceKey: part.key }] : [];
+          });
+          const qty48 = opts.filter((v, i) => !arched[i] && (h === 60 ? v === "walk_48_5" : v === "walk_48_4")).length;
+          const qty60 = opts.filter((v, i) => !arched[i] && (h === 60 ? v === "walk_60_5" : v === "walk_60_4")).length;
           const name48 = `Toledo walk gate 48\" x ${heightLabel}`;
           const name60 = `Toledo walk gate 60\" x ${heightLabel}`;
           return [
             ...(qty48 > 0 ? [{ name: name48, qty: qty48, unit: "ea", priceKey: aluminumGatePriceKey({ style: "Toledo", kind: "WALK", widthIn: 48, hIn: h }) }] : []),
-            ...(qty60 > 0 ? [{ name: name60, qty: qty60, unit: "ea", priceKey: aluminumGatePriceKey({ style: "Toledo", kind: "WALK", widthIn: 60, hIn: h }) }] : [])
+            ...(qty60 > 0 ? [{ name: name60, qty: qty60, unit: "ea", priceKey: aluminumGatePriceKey({ style: "Toledo", kind: "WALK", widthIn: 60, hIn: h }) }] : []),
+            ...archedRows
           ];
         }
 
@@ -3726,13 +3737,21 @@ function EstimatesPageInner() {
           const defaultOpt = h === 60 ? "double_48_5" : "double_48_4";
           const raw = materialsDetails.toledoDoubleGateOptions || [];
           const opts = raw.length === doubleCount ? raw : Array.from({ length: doubleCount }, (_, i) => String(raw[i] || defaultOpt));
-          const qty48 = opts.filter((v) => (h === 60 ? v === "double_48_5" : v === "double_48_4")).length;
-          const qty60 = opts.filter((v) => (h === 60 ? v === "double_60_5" : v === "double_60_4")).length;
+          // Priced on their own.
+          const arched = gatesIn(segments).filter((g) => g.kind === "double").map((g) => isArched(style, materialsDetails, g));
+          const archedRows = [48, 60].flatMap((width) => {
+            const qty = opts.filter((v, i) => arched[i] && (/_60_/.test(v) ? 60 : 48) === width).length;
+            const part = archedPart("double", width, h);
+            return qty ? [{ name: part.name, qty, unit: "ea", priceKey: part.key }] : [];
+          });
+          const qty48 = opts.filter((v, i) => !arched[i] && (h === 60 ? v === "double_48_5" : v === "double_48_4")).length;
+          const qty60 = opts.filter((v, i) => !arched[i] && (h === 60 ? v === "double_60_5" : v === "double_60_4")).length;
           const name48 = `Toledo double gate 48\" x ${heightLabel}`;
           const name60 = `Toledo double gate 60\" x ${heightLabel}`;
           return [
             ...(qty48 > 0 ? [{ name: name48, qty: qty48, unit: "ea", priceKey: aluminumGatePriceKey({ style: "Toledo", kind: "DOUBLE", widthIn: 48, hIn: h }) }] : []),
-            ...(qty60 > 0 ? [{ name: name60, qty: qty60, unit: "ea", priceKey: aluminumGatePriceKey({ style: "Toledo", kind: "DOUBLE", widthIn: 60, hIn: h }) }] : [])
+            ...(qty60 > 0 ? [{ name: name60, qty: qty60, unit: "ea", priceKey: aluminumGatePriceKey({ style: "Toledo", kind: "DOUBLE", widthIn: 60, hIn: h }) }] : []),
+            ...archedRows
           ];
         }
 
@@ -3776,6 +3795,7 @@ function EstimatesPageInner() {
               : []),
             ...walkGateItems,
             ...doubleGateItems,
+            ...latchLines(style, materialsDetails, gatesIn(segments)),
             ]),
         ...(concreteRow ? [{ name: concreteRow.name, qty: concreteRow.qty, unit: concreteRow.unit }] : []),
         { name: "Disposal", qty: fixedOrZero(1), unit: "ea" },
@@ -3789,7 +3809,7 @@ function EstimatesPageInner() {
           const unitPrice = getUnitPriceFromMap({ materialUnitPrices, name: r.name, priceKey: r.priceKey });
           const lineTotal = Math.round((r.qty * unitPrice) * 100) / 100;
           // Weatherables' lines are saved without a key, and prices typed on them go by that.
-          return { section: "materials" as const, ...(isAfdKey(r.priceKey) ? r : { name: r.name, qty: r.qty, unit: r.unit }), unitPrice, lineTotal };
+          return { section: "materials" as const, ...(isListedKey(r.priceKey) ? r : { name: r.name, qty: r.qty, unit: r.unit }), unitPrice, lineTotal };
         });
     }
 
@@ -3906,6 +3926,15 @@ function EstimatesPageInner() {
       }
     }
     flush();
+    // By the whole fence, however many stretches it's in.
+    const theirs = card.fenceType === "aluminum" && isAfdStyle(card.selectedStyle.name) ? afdStyle(card.selectedStyle.name)! : null;
+    if (theirs) {
+      const count = (is: RegExp) => rows.reduce((n, r) => n + (is.test(r.name) ? Number(r.qty) || 0 : 0), 0);
+      for (const l of afdAddOnLines(theirs, card.materialsDetails, count(/ aluminum panel \d/), count(/ (line|corner|end|blank|gate) post \(/))) {
+        const unitPrice = getUnitPriceFromMap({ materialUnitPrices, name: l.name, priceKey: l.priceKey });
+        rows.push({ section: "materials", ...l, unitPrice, lineTotal: Math.round(l.qty * unitPrice * 100) / 100, __cardId: card.id, __shared: Boolean((card as any).shared) } as QuoteItem);
+      }
+    }
     return rows;
   }
 
@@ -3925,7 +3954,7 @@ function EstimatesPageInner() {
       }
 
       const merged = allRows.reduce((acc, r) => {
-        let key = `${canonicalMaterialsMergeKey(r.name)}__${r.unit}${isAfdKey(r.priceKey) ? `__${r.priceKey}` : ""}`;
+        let key = `${canonicalMaterialsMergeKey(r.name)}__${r.unit}${isListedKey(r.priceKey) ? `__${r.priceKey}` : ""}`;
         // The height isn't in that, so another height of the same style gets a line of its own.
         const match = matchOf(r.name);
         if (match && acc.has(key) && acc.get(key)!.name !== r.name) {
@@ -4149,7 +4178,7 @@ function EstimatesPageInner() {
       const as = switchAluminum(name, card.materialsDetails, gates, d)!;
       const lines = new Map<string, QuoteItem>();
       for (const r of rowsForCard({ ...card, selectedStyle: { ...card.selectedStyle!, name: as.name }, materialsDetails: as.details })) {
-        if (!isAfdKey(r.priceKey) && !matchOf(r.name)) continue;
+        if (!isListedKey(r.priceKey) && !matchOf(r.name)) continue;
         // By the line of ours, to match them up.
         const key = (r as any).__match ?? r.name;
         lines.set(key, { ...r, qty: r.qty + (lines.get(key)?.qty ?? 0) });
@@ -4237,7 +4266,7 @@ function EstimatesPageInner() {
     const name = String((m as any).name || "").trim();
     const priceKey = typeof (m as any).priceKey === "string" ? String((m as any).priceKey).trim() : "";
     // The Price Sheet has Weatherables' aluminum by name.
-    const sheetKey = priceKey && (isAfdKey(priceKey) || !matchOf(name)) ? priceKey : sheetName(name);
+    const sheetKey = priceKey && (isListedKey(priceKey) || !matchOf(name)) ? priceKey : sheetName(name);
     const was = (m as any).__vinyl?.base ?? getUnitPriceFromMap({ materialUnitPrices, name, priceKey: priceKey || undefined });
     return { sheetKey, price, isChanged: Boolean(sheetKey) && Number.isFinite(price) && price >= 0 && Math.abs(price - was) >= 0.005 };
   }
@@ -4278,7 +4307,7 @@ function EstimatesPageInner() {
   };
   const applyNewPrices = (lines: any[]) => {
     setIsUpdated(true);
-    const names = new Set(lines.flatMap((m) => (isAfdKey(m.priceKey) ? sheetKeysOf(m.priceKey) : [...estimateKeysOf(String(m.name || "")), String(m.priceKey || "")])).filter(Boolean).flatMap((n) => [n, sheetName(n), normalizeUnitPriceKey(n), normalizeUnitPriceKey(sheetName(n))]));
+    const names = new Set(lines.flatMap((m) => (isListedKey(m.priceKey) ? sheetKeysOf(m.priceKey) : [...estimateKeysOf(String(m.name || "")), String(m.priceKey || "")])).filter(Boolean).flatMap((n) => [n, sheetName(n), normalizeUnitPriceKey(n), normalizeUnitPriceKey(sheetName(n))]));
     draftPricesRef.current = Object.fromEntries(Object.entries(draftPricesRef.current).filter(([k]) => !names.has(k) && !names.has(sheetName(k)) && !names.has(normalizeUnitPriceKey(k))));
     const keys = new Set(lines.map((m) => takeoffLineKeyForItem(m)));
     setTakeoffUnitPriceOverrides((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !keys.has(k))));
@@ -7781,6 +7810,7 @@ function EstimatesPageInner() {
 
   return (
     <div className="vf-sharp min-h-[100dvh] space-y-4 pb-[calc(env(safe-area-inset-bottom)+120px)]">
+      <SpecsHost />
       <PullToRefresh onUpdate={loadNewVersion} onCurrent={showUpToDate} />
       {portalReady && photoViewerSrc ? createPortal(
         <div className="vf-sharp fixed inset-0 z-[90] grid place-items-center p-3" data-no-swipe="true">
@@ -9362,7 +9392,7 @@ function EstimatesPageInner() {
                                     <div className="text-sm font-black">{money(m.lineTotal)}</div>
                                   </div>
                                   {otherAluminum(m) ? <div className="text-[12px] text-[rgba(255,255,255,.8)]">{otherAluminum(m)}</div> : null}
-                                  {((m as any).__vinyl || isAfdKey(m.priceKey)) && !(Number(m.unitPrice) > 0) ? (
+                                  {((m as any).__vinyl || isListedKey(m.priceKey)) && !(Number(m.unitPrice) > 0) ? (
                                     <div role="alert" className="text-[12px] font-extrabold text-[rgb(255,214,10)]">No price. Type one in below.</div>
                                   ) : null}
                                   <div className="mt-1 grid grid-cols-12 gap-2 items-end">
@@ -9540,8 +9570,10 @@ function EstimatesPageInner() {
                               ))}
 
                               {(() => {
-                                const blank = generatedMaterials.filter((m) => isAfdKey(m.priceKey) && Number(m.qty) > 0 && !(Number(m.unitPrice) > 0)).length;
-                                return blank ? <div role="alert" className="mb-2 rounded-xl border-2 border-[rgb(255,214,10)] p-3 text-[13px] font-extrabold text-[rgb(255,225,90)]">{blank === 1 ? "1 item above has" : `${blank} items above have`} no price, so this total is too low. Get the price from {DISTRIBUTORS.afd} and type it in.</div> : null;
+                                const unpriced = generatedMaterials.filter((m) => isListedKey(m.priceKey) && Number(m.qty) > 0 && !(Number(m.unitPrice) > 0));
+                                const blank = unpriced.length;
+                                const from = [unpriced.some((m) => isAfdKey(m.priceKey)) && DISTRIBUTORS.afd, unpriced.some((m) => !isAfdKey(m.priceKey)) && DISTRIBUTORS.weatherables].filter(Boolean).join(" and ");
+                                return blank ? <div role="alert" className="mb-2 rounded-xl border-2 border-[rgb(255,214,10)] p-3 text-[13px] font-extrabold text-[rgb(255,225,90)]">{blank === 1 ? "1 item above has" : `${blank} items above have`} no price, so this total is too low. Get the price from {from} and type it in.</div> : null;
                               })()}
                               {(() => {
                                 const lines = [...generatedMaterials, ...takeoffManualItems, ...takeoffPerPanelAddonItems].filter((m) => newPriceOf(m) !== null);
@@ -10627,8 +10659,8 @@ function EstimatesPageInner() {
                 {(() => {
                   const isPicked = (st: StyleOption) => selectedStyle?.name === st.name;
                   const card = (st: StyleOption) => (
+                    <div key={st.name} className="relative grid min-w-0">
                     <button
-                      key={st.name}
                       type="button"
                       onClick={() => setStylePreview(st)}
                       className={
@@ -10663,6 +10695,8 @@ function EstimatesPageInner() {
                       {st.afd?.ours ? <div className="text-[12px]">Matches our {st.afd.ours}</div> : null}
                       {st.afd?.isSimilar ? <div className="text-[12px] text-[var(--muted)]">Picture is a similar style</div> : null}
                     </button>
+                    {st.distributor ? <SpecsButton spec={() => styleSpec(st.name)} picture={<Schematic style={afdStyle(st.name)!} name={st.name} height={aluminumHeights(st.name).includes(48) ? 48 : aluminumHeights(st.name)[0]} />} /> : null}
+                    </div>
                   );
                   if (selectedFenceType !== "aluminum") return <div className="mt-3 grid grid-cols-2 gap-2">{visibleStyleOptions.map(card)}</div>;
                   const sections = [...new Set(AFD_STYLES.map((s) => s.section))];
@@ -11380,7 +11414,9 @@ function EstimatesPageInner() {
                       </div>
 
                       {selectedStyle && isAfdStyle(selectedStyle.name) ? (
-                        <AfdOptions style={afdStyle(selectedStyle.name)!} height={aluminumAllowedPanelHeights.includes(Number(materialsDetails.aluminumPanelHeight)) ? Number(materialsDetails.aluminumPanelHeight) : aluminumAllowedPanelHeights[0]} details={materialsDetails} gates={gatesIn(activeCardSegments)} prices={materialUnitPrices} onChange={(patch) => setMaterialsDetails((p) => ({ ...p, ...patch }))} />
+                        <AfdOptions style={afdStyle(selectedStyle.name)!} panels={activeCardSegments.reduce((n, s) => n + Math.ceil((Number(s.length) || 0) / panelFeet(selectedStyle.name, materialsDetails)), 0)} height={aluminumAllowedPanelHeights.includes(Number(materialsDetails.aluminumPanelHeight)) ? Number(materialsDetails.aluminumPanelHeight) : aluminumAllowedPanelHeights[0]} details={materialsDetails} gates={gatesIn(activeCardSegments)} prices={materialUnitPrices} onChange={(patch) => setMaterialsDetails((p) => ({ ...p, ...patch }))} />
+                      ) : selectedStyle && afdStyle(selectedStyle.name) ? (
+                        <WxOptions style={selectedStyle.name} height={aluminumAllowedPanelHeights.includes(Number(materialsDetails.aluminumPanelHeight)) ? Number(materialsDetails.aluminumPanelHeight) : aluminumAllowedPanelHeights[0]} details={materialsDetails} gates={gatesIn(activeCardSegments)} prices={materialUnitPrices} onChange={(patch) => setMaterialsDetails((p) => ({ ...p, ...patch }))} />
                       ) : null}
 
                       <div className="mt-3 grid gap-2">
@@ -11403,336 +11439,6 @@ function EstimatesPageInner() {
                             <div className="text-[11px] text-[var(--muted)]">{materialsDetails.aluminumGateAuto ? "On" : "Off"}</div>
                           </div>
                         </button>
-
-                        {selectedStyle?.name === "Mansfield" && (activeCardWalkGates > 0 || activeCardDoubleGates > 0) ? (
-                          <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] p-2">
-                            <div className="text-[11px] text-[var(--muted)] mb-1">Gate options</div>
-                            <div className="text-[10px] text-[var(--muted)] mb-2">Applies after you mark gates. Select each gate’s size/price.</div>
-
-                            <div className="grid grid-cols-2 gap-2 mb-2">
-                              <div className="col-span-2">
-                                <div className="text-[11px] text-[var(--muted)] mb-1">Blank gate post ($65.99)</div>
-                                <button
-                                  type="button"
-                                  data-no-swipe="true"
-                                  onClick={() =>
-                                    setMaterialsDetails((p) => ({
-                                      ...p,
-                                      mansfieldBlankGatePost: !p.mansfieldBlankGatePost
-                                    }))
-                                  }
-                                  className={
-                                    "w-full rounded-xl px-3 py-2 text-[16px] md:text-sm border transition-none font-extrabold text-left " +
-                                    (materialsDetails.mansfieldBlankGatePost
-                                      ? "bg-[rgba(255,214,10,.20)] border-[rgba(255,214,10,.55)]"
-                                      : "bg-[rgba(255,255,255,.06)] border-[rgba(255,255,255,.12)]")
-                                  }
-                                  aria-pressed={materialsDetails.mansfieldBlankGatePost}
-                                >
-                                  <div className="flex items-center justify-between">
-                                    <div>{materialsDetails.mansfieldBlankGatePost ? "On" : "Off"}</div>
-                                    <div className="text-[11px] text-[var(--muted)]">Tap</div>
-                                  </div>
-                                </button>
-                              </div>
-                            </div>
-
-                            {(materialsDetails.mansfieldWalkGateOptions || []).map((v, i) => (
-                              <div key={`walk-${i}`} className="grid grid-cols-[130px_minmax(0,1fr)] gap-2 items-center mb-2">
-                                <div className="text-[12px] font-extrabold">Walk gate {i + 1}</div>
-                                <div className="min-w-0">
-                                  <Select
-                                    value={v}
-                                    onChange={(e) =>
-                                      setMaterialsDetails((p) => ({
-                                        ...p,
-                                        mansfieldWalkGateOptions: (p.mansfieldWalkGateOptions || []).map((cur, idx) =>
-                                          idx === i ? String(e.target.value) : cur
-                                        )
-                                      }))
-                                    }
-                                    disabled={!([48, 60].includes(Number(materialsDetails.aluminumPanelHeight) || 0))}
-                                  >
-                                    {Number(materialsDetails.aluminumPanelHeight) === 60 ? (
-                                      <>
-                                        <option value="walk_48_5">
-                                          48" wide x 5' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Mansfield", kind: "WALK", widthIn: 48, hIn: 60 }) }))}
-                                        </option>
-                                        <option value="walk_60_5">
-                                          60" wide x 5' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Mansfield", kind: "WALK", widthIn: 60, hIn: 60 }) }))}
-                                        </option>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <option value="walk_48_4">
-                                          48" wide x 4' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Mansfield", kind: "WALK", widthIn: 48, hIn: 48 }) }))}
-                                        </option>
-                                        <option value="walk_60_4">
-                                          60" wide x 4' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Mansfield", kind: "WALK", widthIn: 60, hIn: 48 }) }))}
-                                        </option>
-                                      </>
-                                    )}
-                                  </Select>
-                                </div>
-                              </div>
-                            ))}
-
-                            {(materialsDetails.mansfieldDoubleGateOptions || []).map((v, i) => (
-                              <div key={`double-${i}`} className="grid grid-cols-[130px_minmax(0,1fr)] gap-2 items-center">
-                                <div className="text-[12px] font-extrabold">Double gate {i + 1}</div>
-                                <div className="min-w-0">
-                                  <Select
-                                    value={v}
-                                    onChange={(e) =>
-                                      setMaterialsDetails((p) => ({
-                                        ...p,
-                                        mansfieldDoubleGateOptions: (p.mansfieldDoubleGateOptions || []).map((cur, idx) =>
-                                          idx === i ? String(e.target.value) : cur
-                                        )
-                                      }))
-                                    }
-                                    disabled={!([48, 60].includes(Number(materialsDetails.aluminumPanelHeight) || 0))}
-                                  >
-                                    {Number(materialsDetails.aluminumPanelHeight) === 60 ? (
-                                      <>
-                                        <option value="double_48_5">
-                                          48" wide x 5' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Mansfield", kind: "DOUBLE", widthIn: 48, hIn: 60 }) }))}
-                                        </option>
-                                        <option value="double_60_5">
-                                          60" wide x 5' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Mansfield", kind: "DOUBLE", widthIn: 60, hIn: 60 }) }))}
-                                        </option>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <option value="double_48_4">
-                                          48" wide x 4' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Mansfield", kind: "DOUBLE", widthIn: 48, hIn: 48 }) }))}
-                                        </option>
-                                        <option value="double_60_4">
-                                          60" wide x 4' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Mansfield", kind: "DOUBLE", widthIn: 60, hIn: 48 }) }))}
-                                        </option>
-                                      </>
-                                    )}
-                                  </Select>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        ) : null}
-
-                        {selectedStyle?.name === "Pacific" && (activeCardWalkGates > 0 || activeCardDoubleGates > 0) ? (
-                          <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] p-2">
-                            <div className="text-[11px] text-[var(--muted)] mb-1">Gate options</div>
-                            <div className="text-[10px] text-[var(--muted)] mb-2">Select each gate’s size/price.</div>
-
-                            {(materialsDetails.pacificWalkGateOptions || []).map((v, i) => (
-                              <div key={`pac-walk-${i}`} className="grid grid-cols-[130px_minmax(0,1fr)] gap-2 items-center mb-2">
-                                <div className="text-[12px] font-extrabold">Walk gate {i + 1}</div>
-                                <div className="min-w-0">
-                                  <Select
-                                    value={v}
-                                    onChange={(e) =>
-                                      setMaterialsDetails((p) => ({
-                                        ...p,
-                                        pacificWalkGateOptions: (p.pacificWalkGateOptions || []).map((cur, idx) =>
-                                          idx === i ? String(e.target.value) : cur
-                                        )
-                                      }))
-                                    }
-                                    disabled={!([48, 60].includes(Number(materialsDetails.aluminumPanelHeight) || 0))}
-                                  >
-                                    <option value="walk_48_45">
-                                      48" wide x 4.5' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Pacific", kind: "WALK", widthIn: 48, hIn: 54 }) }))}
-                                    </option>
-                                    <option value="walk_60_45">
-                                      60" wide x 4.5' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Pacific", kind: "WALK", widthIn: 60, hIn: 54 }) }))}
-                                    </option>
-                                  </Select>
-                                </div>
-                              </div>
-                            ))}
-
-                            {(materialsDetails.pacificDoubleGateOptions || []).map((v, i) => (
-                              <div key={`pac-double-${i}`} className="grid grid-cols-[130px_minmax(0,1fr)] gap-2 items-center">
-                                <div className="text-[12px] font-extrabold">Double gate {i + 1}</div>
-                                <div className="min-w-0">
-                                  <Select
-                                    value={v}
-                                    onChange={(e) =>
-                                      setMaterialsDetails((p) => ({
-                                        ...p,
-                                        pacificDoubleGateOptions: (p.pacificDoubleGateOptions || []).map((cur, idx) =>
-                                          idx === i ? String(e.target.value) : cur
-                                        )
-                                      }))
-                                    }
-                                    disabled={!([48, 60].includes(Number(materialsDetails.aluminumPanelHeight) || 0))}
-                                  >
-                                    <option value="double_48_45">
-                                      48" wide x 4.5' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Pacific", kind: "DOUBLE", widthIn: 48, hIn: 54 }) }))}
-                                    </option>
-                                    <option value="double_60_45">
-                                      60" wide x 4.5' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Pacific", kind: "DOUBLE", widthIn: 60, hIn: 54 }) }))}
-                                    </option>
-                                  </Select>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        ) : null}
-
-                        {selectedStyle?.name === "Atlantic" && (activeCardWalkGates > 0 || activeCardDoubleGates > 0) ? (
-                          <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] p-2">
-                            <div className="text-[11px] text-[var(--muted)] mb-1">Gate options</div>
-                            <div className="text-[10px] text-[var(--muted)] mb-2">Select each gate’s size/price.</div>
-
-                            {(materialsDetails.atlanticWalkGateOptions || []).length > 0 ? (
-                              <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.04)] px-3 py-2 text-[11px] text-[var(--muted)] mb-2">
-                                Atlantic walk gate pricing currently configured for 4' height only.
-                              </div>
-                            ) : null}
-
-                            {(materialsDetails.atlanticWalkGateOptions || []).map((v, i) => (
-                              <div key={`atl-walk-${i}`} className="grid grid-cols-[130px_minmax(0,1fr)] gap-2 items-center mb-2">
-                                <div className="text-[12px] font-extrabold">Walk gate {i + 1}</div>
-                                <div className="min-w-0">
-                                  <Select
-                                    value={v}
-                                    onChange={(e) =>
-                                      setMaterialsDetails((p) => ({
-                                        ...p,
-                                        atlanticWalkGateOptions: (p.atlanticWalkGateOptions || []).map((cur, idx) =>
-                                          idx === i ? String(e.target.value) : cur
-                                        )
-                                      }))
-                                    }
-                                    disabled={Number(materialsDetails.aluminumPanelHeight) !== 48}
-                                  >
-                                    <option value="walk_48_4">
-                                      48" wide x 4' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Atlantic", kind: "WALK", widthIn: 48, hIn: 48 }) }))}
-                                    </option>
-                                    <option value="walk_60_4">
-                                      60" wide x 4' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Atlantic", kind: "WALK", widthIn: 60, hIn: 48 }) }))}
-                                    </option>
-                                  </Select>
-                                </div>
-                              </div>
-                            ))}
-
-                            {(materialsDetails.atlanticDoubleGateOptions || []).map((v, i) => (
-                              <div key={`atl-double-${i}`} className="grid grid-cols-[130px_minmax(0,1fr)] gap-2 items-center">
-                                <div className="text-[12px] font-extrabold">Double gate {i + 1}</div>
-                                <div className="min-w-0">
-                                  <Select
-                                    value={v}
-                                    onChange={(e) =>
-                                      setMaterialsDetails((p) => ({
-                                        ...p,
-                                        atlanticDoubleGateOptions: (p.atlanticDoubleGateOptions || []).map((cur, idx) =>
-                                          idx === i ? String(e.target.value) : cur
-                                        )
-                                      }))
-                                    }
-                                    disabled={Number(materialsDetails.aluminumPanelHeight) !== 48}
-                                  >
-                                    <option value="double_48_4">
-                                      48" wide x 4' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Atlantic", kind: "DOUBLE", widthIn: 48, hIn: 48 }) }))}
-                                    </option>
-                                    <option value="double_60_4">
-                                      60" wide x 4' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Atlantic", kind: "DOUBLE", widthIn: 60, hIn: 48 }) }))}
-                                    </option>
-                                  </Select>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        ) : null}
-
-                        {selectedStyle?.name === "Toledo" && (activeCardWalkGates > 0 || activeCardDoubleGates > 0) ? (
-                          <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] p-2">
-                            <div className="text-[11px] text-[var(--muted)] mb-1">Gate options</div>
-                            <div className="text-[10px] text-[var(--muted)] mb-2">Select each gate’s size/price.</div>
-
-                            {(materialsDetails.toledoWalkGateOptions || []).map((v, i) => (
-                              <div key={`tol-walk-${i}`} className="grid grid-cols-[130px_minmax(0,1fr)] gap-2 items-center mb-2">
-                                <div className="text-[12px] font-extrabold">Walk gate {i + 1}</div>
-                                <div className="min-w-0">
-                                  <Select
-                                    value={v}
-                                    onChange={(e) =>
-                                      setMaterialsDetails((p) => ({
-                                        ...p,
-                                        toledoWalkGateOptions: (p.toledoWalkGateOptions || []).map((cur, idx) =>
-                                          idx === i ? String(e.target.value) : cur
-                                        )
-                                      }))
-                                    }
-                                    disabled={!([48, 60].includes(Number(materialsDetails.aluminumPanelHeight) || 0))}
-                                  >
-                                    {Number(materialsDetails.aluminumPanelHeight) === 60 ? (
-                                      <>
-                                        <option value="walk_48_5">
-                                          48\" wide x 5' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Toledo", kind: "WALK", widthIn: 48, hIn: 60 }) }))}
-                                        </option>
-                                        <option value="walk_60_5">
-                                          60\" wide x 5' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Toledo", kind: "WALK", widthIn: 60, hIn: 60 }) }))}
-                                        </option>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <option value="walk_48_4">
-                                          48\" wide x 4' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Toledo", kind: "WALK", widthIn: 48, hIn: 48 }) }))}
-                                        </option>
-                                        <option value="walk_60_4">
-                                          60\" wide x 4' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Toledo", kind: "WALK", widthIn: 60, hIn: 48 }) }))}
-                                        </option>
-                                      </>
-                                    )}
-                                  </Select>
-                                </div>
-                              </div>
-                            ))}
-
-                            {(materialsDetails.toledoDoubleGateOptions || []).map((v, i) => (
-                              <div key={`tol-double-${i}`} className="grid grid-cols-[130px_minmax(0,1fr)] gap-2 items-center">
-                                <div className="text-[12px] font-extrabold">Double gate {i + 1}</div>
-                                <div className="min-w-0">
-                                  <Select
-                                    value={v}
-                                    onChange={(e) =>
-                                      setMaterialsDetails((p) => ({
-                                        ...p,
-                                        toledoDoubleGateOptions: (p.toledoDoubleGateOptions || []).map((cur, idx) =>
-                                          idx === i ? String(e.target.value) : cur
-                                        )
-                                      }))
-                                    }
-                                    disabled={!([48, 60].includes(Number(materialsDetails.aluminumPanelHeight) || 0))}
-                                  >
-                                    {Number(materialsDetails.aluminumPanelHeight) === 60 ? (
-                                      <>
-                                        <option value="double_48_5">
-                                          48\" wide x 5' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Toledo", kind: "DOUBLE", widthIn: 48, hIn: 60 }) }))}
-                                        </option>
-                                        <option value="double_60_5">
-                                          60\" wide x 5' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Toledo", kind: "DOUBLE", widthIn: 60, hIn: 60 }) }))}
-                                        </option>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <option value="double_48_4">
-                                          48\" wide x 4' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Toledo", kind: "DOUBLE", widthIn: 48, hIn: 48 }) }))}
-                                        </option>
-                                        <option value="double_60_4">
-                                          60\" wide x 4' high — {money(getUnitPriceFromMap({ materialUnitPrices, name: "", priceKey: aluminumGatePriceKey({ style: "Toledo", kind: "DOUBLE", widthIn: 60, hIn: 48 }) }))}
-                                        </option>
-                                      </>
-                                    )}
-                                  </Select>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        ) : null}
 
                         <div className="grid grid-cols-2 gap-2">
                           <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] p-2">

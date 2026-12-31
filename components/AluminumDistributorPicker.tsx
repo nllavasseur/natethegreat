@@ -24,14 +24,15 @@ export default function AluminumDistributorPicker({ value, style, height, prices
   };
   const verdict = (() => {
     if (!costs) return null;
-    if (costs.weatherables.lost.length) return <><b>Nothing to compare.</b> {DISTRIBUTORS.weatherables} doesn&apos;t have {listWords(costs.weatherables.lost)} in {s!.ours}.</>;
+    const short = (Object.keys(DISTRIBUTORS) as AluminumDistributor[]).find((d) => costs[d].lost.length);
+    if (short) return <><b>Nothing to compare.</b> {DISTRIBUTORS[short]} doesn&apos;t have {listWords(costs[short].lost)} in {short === "afd" ? s!.name : s!.ours}.</>;
     const blank = (Object.keys(DISTRIBUTORS) as AluminumDistributor[]).find((d) => costs[d].missing);
     if (blank) return <><b>Can&apos;t compare yet.</b> {costs[blank].missing} {costs[blank].missing === 1 ? "item has" : "items have"} no price at {DISTRIBUTORS[blank]}.</>;
     const less = costs.weatherables.cost - costs.afd.cost;
     const ship = costs.afd.shipping ? `With tax and ${money(costs.afd.shipping)} shipping` : "With tax, and no extra shipping";
     return <><b>{Math.abs(less) < 0.01 ? "They cost the same for this fence." : `${DISTRIBUTORS[less > 0 ? "afd" : "weatherables"]} costs you ${money(Math.abs(less))} less for this fence.`}</b> {ship}, before your markup.</>;
   })();
-  const isCompared = costs && !costs.weatherables.lost.length && !costs.afd.missing && !costs.weatherables.missing;
+  const isCompared = costs && !costs.weatherables.lost.length && !costs.afd.lost.length && !costs.afd.missing && !costs.weatherables.missing;
   return (
     <div>
       <div className="mb-1 text-[11px] text-[var(--muted)]">Distributor</div>

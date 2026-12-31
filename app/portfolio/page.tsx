@@ -19,7 +19,7 @@ import { DAY_RATE, isRate, MARKUP, REMOVAL } from "@/lib/rates";
 import { pageScroller } from "@/lib/quotesPlace";
 import { OldMark } from "@/components/OldPrice";
 import { categorize, checkedText, usePriceChecks, type SheetCat } from "@/lib/priceChecks";
-import { AFD_PARTS, ALUMINUM_MATCHES, DISTRIBUTORS, isAfdKey, matchOf, SHIPPING } from "@/lib/aluminumDistributors";
+import { AFD_PARTS, ALUMINUM_MATCHES, DISTRIBUTORS, isAfdKey, isListedKey, matchOf, SHIPPING, WX_PARTS } from "@/lib/aluminumDistributors";
 import { searchMaterials } from "@/lib/search";
 import { reloadSafely } from "@/lib/supabaseClient";
 import { VINYL_PRICES_DATE, vinylPriceList } from "@/lib/weatherables";
@@ -60,7 +60,7 @@ const CATS: Array<{ key: SheetCat | "all"; label: string }> = [
 ];
 
 // One of theirs that couldn't be found is blank, not free.
-const priceText = (key: string, price: number | string) => (isAfdKey(key) && !(Number(price) > 0) ? "" : String(price));
+const priceText = (key: string, price: number | string) => (isListedKey(key) && !(Number(price) > 0) ? "" : String(price));
 
 function parseCsvLine(line: string): string[] {
   const out: string[] = [];
@@ -151,10 +151,10 @@ export default function PriceSheetPage() {
         base[name] = { name, price: Number(price) || 0, cat: categorize(name) };
       }
 
-      for (const { key, name, price } of AFD_PARTS) {
+      for (const { key, name, price } of [...AFD_PARTS, ...WX_PARTS]) {
         delete base[name];
         // The key goes first: the row is saved under whichever comes first.
-        base[key] = { name, price: price ?? 0, cat: "afd" };
+        base[key] = { name, price: price ?? 0, cat: isAfdKey(key) ? "afd" : "aluminum" };
         base[name] = base[key];
       }
 
@@ -420,14 +420,14 @@ export default function PriceSheetPage() {
   const otherPrice = (r: SheetRow) => {
     const isTheirs = isAfdKey(r.key);
     const match = matchOf(r.key);
-    if (!isTheirs && !match) return null;
+    if (!isTheirs && !match && !isListedKey(r.key)) return null;
     const by = new Map<string, Set<string>>();
     if (isTheirs) for (const m of ALUMINUM_MATCHES.filter((x) => x.theirs.key === r.key)) by.set(dollars(priceAt.get(m.ours.name)), (by.get(dollars(priceAt.get(m.ours.name))) ?? new Set()).add(m.ours.style));
-    const other = isTheirs ? [...by].map(([price, styles]) => `${price} (${[...styles].join(", ")})`).join(", ") : `${dollars(priceAt.get(match!.theirs.key))} (${match!.theirStyle})`;
+    const other = !isTheirs && !match ? "" : isTheirs ? [...by].map(([price, styles]) => `${price} (${[...styles].join(", ")})`).join(", ") : `${dollars(priceAt.get(match!.theirs.key))} (${match!.theirStyle})`;
     return (
       <div className="break-words text-[11px]">
         <span className="font-extrabold">{DISTRIBUTORS[isTheirs ? "afd" : "weatherables"]}</span>
-        {isTheirs && !isValidPrice(r.price) ? <span className="font-extrabold text-[rgb(255,214,10)]"> · Needs a price</span> : null}
+        {isListedKey(r.key) && !isValidPrice(r.price) ? <span className="font-extrabold text-[rgb(255,214,10)]"> · Needs a price</span> : null}
         {other ? <span className="block text-[rgba(255,255,255,.8)]">{DISTRIBUTORS[isTheirs ? "weatherables" : "afd"]}: {other}</span> : null}
       </div>
     );

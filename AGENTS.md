@@ -17,7 +17,10 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - Aluminum also comes from Aluminum Fences Direct (`lib/aluminumDistributors.ts`: their styles, sizes, colors, gate shapes and prices under
   `AFD_` keys; posts and gates are shared by a group of styles). Picking it changes the style, picture and line names to theirs, at Nate's
   request, contract included. The distributor itself is never named to customers. A missing price stays blank, never the other one's.
-- Pictures came from a file Nate supplied. Their site refuses automated requests, so gate shapes and picket colors are drawn (`GateDrawing`).
+- Pictures came from a file Nate supplied. Both sites refuse automated requests, so gate shapes, extras, caps and latches are drawn
+  (`GateDrawing`, `OptionDrawing`). The Specs buttons read `lib/aluminumSpecs.ts`: only what each company publishes, nothing guessed.
+- Weatherables' extra parts (latches, arched Toledo gates) go by `WX_` keys, like `AFD_` ones. Anything on the whole fence (rings, caps) is
+  added in `rowsForCard`, since a fence can be in more than one stretch.
 - Vinyl style pictures belong in `public/style-thumbs/vinyl/brochure/styles/<name>.jpg`. Most are still missing:
   weatherables.com was refusing automated requests (HTTP 429) on 2026-12-25.
 
