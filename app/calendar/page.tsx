@@ -3673,16 +3673,17 @@ export default function CalendarPage() {
                       saveCalendarPlace({ month: toKey(cursor), day: toKey(day), pageTop: pageScroller()?.scrollTop ?? 0, jobId: v.id, jobTop });
                     const topOf = (el: Element) => el.getBoundingClientRect().top - (dayCardRef.current?.getBoundingClientRect().top ?? 0);
                     const actions: MenuAction[] = [
-                      { label: "Call", disabled: !number, onSelect: () => window.location.assign(`tel:${number}`) },
+                      { label: "Call", tone: "green", disabled: !number, onSelect: () => window.location.assign(`tel:${number}`) },
                       {
                         label: "Message",
+                        tone: "green",
                         disabled: !number,
                         onSelect: () => {
                           const first = customerFirstName(name);
                           window.location.assign(`sms:${number}?&body=${encodeURIComponent(first ? `Hi ${first}` : "Hi")}`);
                         }
                       },
-                      { label: "Navigate", disabled: !address, onSelect: () => openInMaps(address) },
+                      { label: "Navigate", tone: "blue", disabled: !address, onSelect: () => openInMaps(address) },
                       auditorAction(address),
                       {
                         label: "Edit quote",
@@ -3764,16 +3765,17 @@ export default function CalendarPage() {
                             : "";
                     const actions: MenuAction[] = [
                       ...(toDoJob ? [{ label: `Tasks: ${tasksText}`, onSelect: () => setTasksJob(toDoJob) }] : []),
-                      { label: "Call", divider: Boolean(toDoJob), disabled: !number, onSelect: () => window.location.assign(`tel:${number}`) },
+                      { label: "Call", tone: "green", divider: Boolean(toDoJob), disabled: !number, onSelect: () => window.location.assign(`tel:${number}`) },
                       {
                         label: "Message",
+                        tone: "green",
                         disabled: !number,
                         onSelect: () => {
                           const name = customerFirstName(String(j.customerName || ""));
                           window.location.assign(`sms:${number}?&body=${encodeURIComponent(name ? `Hi ${name}` : "Hi")}`);
                         }
                       },
-                      { label: "Navigate", disabled: !address, onSelect: () => openInMaps(address) },
+                      { label: "Navigate", tone: "blue", disabled: !address, onSelect: () => openInMaps(address) },
                       {
                         label: "Add photo",
                         note: "Swipe the contract to see it",
@@ -3783,7 +3785,7 @@ export default function CalendarPage() {
                           photoInputRef.current?.click();
                         }
                       },
-                      ...(isEstimate ? [] : [{ label: "Call Ohio 811", note: address.trim(), divider: true, onSelect: () => window.location.assign("tel:+18003622764") }, { label: "Dig tickets", isNew: newDigs.has(String(j.id)), note: digAlerts.warned.has(String(j.id)) ? "High priority line. Read it" : "Answers from your email", onSelect: () => setDigJobOpen({ id: String(j.id), name: String(j.customerName || (j as any).title || "Job") }) }]),
+                      ...(isEstimate ? [] : [{ label: "Call Ohio 811", note: address.trim(), divider: true, onSelect: () => window.location.assign("tel:+18003622764") }, { label: "Dig tickets", tone: "red" as const, isNew: newDigs.has(String(j.id)), note: digAlerts.warned.has(String(j.id)) ? "High priority line. Read it" : "Answers from your email", onSelect: () => setDigJobOpen({ id: String(j.id), name: String(j.customerName || (j as any).title || "Job") }) }]),
                       {
                         label: "E-sign contract",
                         note: "Sign here or send a link",
@@ -3799,7 +3801,7 @@ export default function CalendarPage() {
                         .filter((kind) => !isEstimate || kind === "contract")
                         .map((kind): MenuAction => ({ label: kind === "contract" ? "Add signed contract" : kind === "dig" ? "Add dig ticket #" : "Add expense", note: kind === "receipt" ? "Receipt photo is optional" : undefined, onSelect: () => setAddingFile({ kind, job: { id: String(j.id), name: String(j.customerName || (j as any).title || "Job") } }) })),
                       ...(isEstimate ? [] : [{ label: "Add payment", onSelect: () => setPayingJob({ id: String(j.id), name: String(j.customerName || (j as any).title || "Job") }) }]),
-                      { label: "Job file", note: isEstimate ? "" : "Receipts, hours and profit", onSelect: () => {
+                      { label: "Job file", tone: "yellow", note: isEstimate ? "" : "Receipts, hours and profit", onSelect: () => {
                           const box = document.querySelector(`.vf-day-track > :not([inert]) [data-job-id="${CSS.escape(String(j.id))}"]`);
                           const card = box?.closest(".vf-day-track > *");
                           saveCalendarPlace({ month: toKey(cursor), day: toKey(day), pageTop: pageScroller()?.scrollTop ?? 0, jobId: String(j.id), jobTop: box && card ? box.getBoundingClientRect().top - card.getBoundingClientRect().top : 80 });
