@@ -5,14 +5,14 @@ import { Section, Tile } from "@/components/OptionTile";
 import { openPhotos } from "@/components/PhotoHost";
 import { SpecsButton } from "@/components/Specs";
 import { Select } from "@/components/ui";
+import VinylColors from "@/components/VinylColors";
 import VinylDrawing from "@/components/VinylDrawing";
 import VinylSheet from "@/components/VinylSheet";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { money } from "@/lib/money";
 import { hasVinylSpec, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
-import { isRanchRail, VINYL_PRICES_DATE, vinylCanUse4x4, vinylGateLine, vinylGateWidth, vinylGateWidths, vinylHasTops, vinylPost, type VinylGateKind, type VinylTop } from "@/lib/weatherables";
+import { isRanchRail, VINYL_PRICES_DATE, vinylCanUse4x4, vinylGateLine, vinylGateWidth, vinylGateWidths, vinylHasTops, vinylPost, type PriceOf, type VinylGateKind, type VinylTop } from "@/lib/weatherables";
 
-const COLOR_ORDER = ["White", "Tan", "Khaki", "Gray", "Cedar woodgrain", "Cedar with black", "Coastal gray woodgrain", "Black"];
 const HARDWARE = [
   [`1.5" x 5.5" U-mount`, "AXBR!UMOUNT!1.5X5.5"],
   [`1.5" x 5.5" external U-mount`, "AXBR!UMOUNTEXT!1.5X5.5"],
@@ -45,15 +45,17 @@ function Stepper({ label, value, onChange }: { label: string; value: number; onC
 const Heading = ({ children }: React.PropsWithChildren) => <div className="mt-4 mb-1 text-[13px] font-extrabold">{children}</div>;
 
 // Everything about a vinyl fence. change: may move to the nearest size that's sold. set: just this.
-export default function VinylOptions({ style, styleKey, details, allowed, gates, panels, posts, unpriced, change, set }: {
+export default function VinylOptions({ style, styleKey, details, allowed, gates, panels, posts, unpriced, priceOf, change, set }: {
   style: string;
   styleKey: string;
   details: MaterialsDetails;
-  allowed: { colors: string[]; heights: number[]; widths: number[] };
+  allowed: { heights: number[]; widths: number[] };
   gates: Array<{ id: string; label: string; kind: VinylGateKind }>;
   panels: number;
   posts: number;
   unpriced: string[];
+  // What the estimate charges, which can be a price typed on the Price Sheet.
+  priceOf: PriceOf;
   change: (patch: Partial<MaterialsDetails>) => void;
   set: (patch: Partial<MaterialsDetails>) => void;
 }) {
@@ -64,7 +66,6 @@ export default function VinylOptions({ style, styleKey, details, allowed, gates,
   const sheet = <VinylSheet name={style} pick={pick} hasPhoto />;
   const spec = () => ({ title: style, rows: [] });
   const count = (key: Count) => Math.max(0, Math.floor(Number(details[key]) || 0));
-  const colors = [...COLOR_ORDER.filter((c) => allowed.colors.includes(c)), ...allowed.colors.filter((c) => !COLOR_ORDER.includes(c))];
   const post = vinylPost(styleKey, pick.color, pick.height, pick.postSize);
   const picked = POSTS.filter(([key]) => count(key)).map(([key, label]) => `${count(key)} ${label.toLowerCase()}`).join(", ");
   return (
@@ -97,13 +98,7 @@ export default function VinylOptions({ style, styleKey, details, allowed, gates,
       </div>
 
       <Heading>Color</Heading>
-      <div className="grid grid-cols-3 gap-2" role="group" aria-label="Color">
-        {colors.map((c) => (
-          <Tile key={c} isOn={pick.color === c} onPick={() => change({ vinylColor: c })} name={c}>
-            {isDrawn ? <VinylDrawing name={style} pick={{ ...pick, color: c }} isSmall /> : null}
-          </Tile>
-        ))}
-      </div>
+      <VinylColors style={style} styleKey={styleKey} pick={pick} priceOf={priceOf} onPick={(vinylColor) => change({ vinylColor })} />
 
       {vinylHasTops(style) ? (
         <>
@@ -138,7 +133,7 @@ export default function VinylOptions({ style, styleKey, details, allowed, gates,
             {g.kind === "double" ? "Double gate" : "Walk gate"} on {g.label}{g.kind === "double" ? ", width of each side" : ""}
             {widths.length ? (
               <Select aria-label={`Segment ${g.label} gate width`} value={String(vinylGateWidth(widths, details.vinylGateWidths?.[g.id]))} onChange={(e) => set({ vinylGateWidths: { ...details.vinylGateWidths, [g.id]: Number(e.target.value) } })}>
-                {widths.map((w) => <option key={w} value={String(w)}>{`${w}" (${money(vinylGateLine(styleKey, pick.color, pick.height, w, g.kind).price)})`}</option>)}
+                {widths.map((w) => <option key={w} value={String(w)}>{`${w}" (${money(priceOf(vinylGateLine(styleKey, pick.color, pick.height, w, g.kind)))})`}</option>)}
               </Select>
             ) : <span>Not in the Weatherables price file</span>}
           </label>

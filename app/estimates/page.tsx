@@ -4222,6 +4222,9 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     () => generatedMaterials.filter((m) => (m as any).__vinyl && ((m as any).__cardIds as string[]).includes(String(activeComboCardId))),
     [activeComboCardId, generatedMaterials]
   );
+  // The same price the takeoff would use.
+  const vinylPriceOf = (l: VinylLine) =>
+    Number(sheetPricesRef.current[l.priceKey ?? l.name]) || getUnitPriceFromMap({ materialUnitPrices, name: l.name, priceKey: l.priceKey }) || l.price;
   const vinylPartCount = (part: string) => vinylRows.reduce((sum, m) => sum + ((m as any).__vinyl.part === part ? Number(m.qty) || 0 : 0), 0);
   const vinylUnpriced = vinylRows.filter((m) => !(Number(m.unitPrice) > 0));
 
@@ -10733,7 +10736,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                       {st.afd?.isSimilar ? <div className="text-[12px] text-[var(--muted)]">Picture is a similar style</div> : null}
                     </button>
                     {selectedFenceType === "wood" && hasWoodSpec(st.name) ? <SpecsButton spec={() => ({ title: woodTitle(st.name), rows: [] })} picture={<WoodSheet name={st.name} hasPhoto />} /> : null}
-                    {selectedFenceType === "vinyl" && hasVinylSpec(st.name) ? <SpecsButton spec={() => ({ title: st.name, rows: [] })} picture={<VinylSheet name={st.name} hasPhoto />} /> : null}
+                    {selectedFenceType === "vinyl" && hasVinylSpec(st.name) ? <SpecsButton spec={() => ({ title: st.name, rows: [] })} picture={<VinylSheet name={st.name} hasPhoto priceOf={vinylPriceOf} />} /> : null}
                     {st.distributor ? <SpecsButton spec={() => styleSpec(st.name)} picture={<Schematic style={afdStyle(st.name)!} name={st.name} height={aluminumHeights(st.name).includes(48) ? 48 : aluminumHeights(st.name)[0]} />} /> : null}
                     </div>
                   );
@@ -11661,6 +11664,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                         panels={vinylPartCount("panel")}
                         posts={vinylPartCount("post") + (isRanchRail(vinylStyle) ? vinylPartCount("panel") : 0)}
                         unpriced={vinylUnpriced.map((m) => m.name)}
+                        priceOf={vinylPriceOf}
                         change={(patch) => changeVinyl(selectedStyle?.name ?? "", patch)}
                         set={(patch) => setMaterialsDetails((p) => ({ ...p, ...patch }))}
                       />

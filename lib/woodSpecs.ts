@@ -237,6 +237,8 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
   } else if (kind === "wood_hog_wire") {
     build.rails = 2;
     build.mesh = "cattle";
+    // It's in Nate's photo, and it goes on unless the posts are capped instead.
+    build.hasCap = !caps;
     panel(5 + extra, `2x4x8 for the frame, ${lower(rail)}`);
     if (cap) panel(0.5, `2x4x16 top cap, ${lower(d.topCapMaterial || rail)}`);
     panel(0.5, "16' cattle panel");
@@ -321,7 +323,10 @@ export function woodSpec(name: string, details?: MaterialsDetails): Spec {
     add("2x2s", "Standing up, centered on each post, with one more woven into the middle");
     add("Boards", `${inches(BOARD)} wide, stacked tight`);
   }
-  if (b.kind === "wood_hog_wire") add("Top rail", "Even with the top of the post");
+  if (b.kind === "wood_hog_wire") {
+    add("Top rail", "Even with the top of the post");
+    add("Top cap", b.hasCap && "A 2x4 laid flat across the posts and the top rail");
+  }
   if (b.kind === "wood_split_rail") add("Rail heights", "Set by the holes in the posts");
   if (b.top === "grid" || b.top === "spindles") add("Rails", `One at the bottom and one at the top of the cut pickets, with a 2x4 flat on top of that. The ${b.top === "grid" ? "lattice sits" : "spindles sit"} on the flat 2x4. No middle rail, the board across the middle is only trim`);
   add("Post spacing", `${b.spacing}, center to center`);

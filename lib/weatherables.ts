@@ -165,6 +165,25 @@ export function vinylGateLine(styleKey: string, color: string, height: number, w
   };
 }
 
+const COLOR_ORDER = ["White", "Tan", "Khaki", "Gray", "Black", "Cedar woodgrain", "Cedar with black", "Coastal gray woodgrain"];
+export type PriceOf = (line: VinylLine) => number;
+export type VinylColorPrice = PanelSize & { panel: number; post: number; isOtherSize: boolean };
+// Every color a style comes in, with what a panel and a post cost in it. Some only come in one
+// size, so that's the one shown for them. Ranch rail panels come with their posts.
+export function vinylColorPrices(styleKey: string, want: { height: number; width: number; postSize: VinylPostSize }, priceOf: PriceOf = (line) => line.price): VinylColorPrice[] {
+  const colors = [...new Set((sizesByStyle.get(styleKey) ?? []).map((s) => s.color))].sort((a, b) => COLOR_ORDER.indexOf(a) - COLOR_ORDER.indexOf(b));
+  return colors.map((color) => {
+    const size = nearestVinylSize(styleKey, { color, height: want.height, width: want.width });
+    const post = vinylPost(styleKey, color, size.height, want.postSize);
+    return {
+      ...size,
+      panel: priceOf(vinylPanelLine(styleKey, color, size.height, size.width)),
+      post: isRanchRail(styleKey) ? 0 : priceOf(vinylPostLine("line", post.size, post.length, color)),
+      isOtherSize: size.height !== want.height || size.width !== want.width
+    };
+  });
+}
+
 // Everything above under the names the takeoff uses, for the Price Sheet.
 export function vinylPriceList(): Array<{ name: string; price: number }> {
   const out: Array<{ name: string; price: number }> = [];
