@@ -1,0 +1,172 @@
+import type { WoodBuild } from "@/lib/woodSpecs";
+
+const WOODS: Array<[RegExp, string, string]> = [
+  [/tone/i, "#b27a48", "#6d4524"],
+  [/cedar/i, "#c98d58", "#7b4b26"],
+  [/poplar/i, "#dccb98", "#8e7c4b"],
+  [/./, "#d3c08c", "#86713f"]
+];
+
+// One panel from the front, in inches, so everything is to scale with everything else.
+export default function WoodDrawing({ build: b, label }: { build: WoodBuild; label: string }) {
+  const [, fill, edge] = WOODS.find(([is]) => is.test(b.wood))!;
+  const dark = b.wood === "Poplar" ? "#c7b581" : /cedar/i.test(b.wood) ? "#b0763f" : "#bfab75";
+  const across = b.centersFt * 12;
+  const p = b.postIn;
+  const tall = b.heightIn;
+  const [left, top] = [12, 20];
+  const ground = top + tall;
+  const right = left + across;
+  const inside = [left + p / 2, right - p / 2] as const;
+  const wide = right + 30;
+  const isShadow = b.pickets && b.pickets.layout !== "side";
+  const deep = ground + (isShadow ? 56 : 30);
+  const wood = { fill, stroke: edge, strokeWidth: 0.5 };
+  const back = { fill: dark, stroke: edge, strokeWidth: 0.5 };
+  const size = across > 100 ? 6 : 5;
+  const text = { fill: "#1b241d", fontSize: size, fontWeight: 800, fontFamily: "Arial, sans-serif" } as const;
+  const line = { stroke: "#1b241d", strokeWidth: 0.7, fill: "none" } as const;
+  const board = (key: string | number, x: number, y: number, w: number, h: number, look: object = wood) => <rect key={key} x={x} y={y} width={w} height={h} {...look} />;
+  const isBehind = !b.isFramed && Boolean(b.pickets);
+  const hasFrontPosts = !isBehind;
+  // How far the posts stand above the fence.
+  const over = b.hasPostCaps ? 3 : 0;
+  // The part above the pickets on the fancier ones.
+  const topBand = b.top ? 13 : 0;
+  const capIn = b.hasCap ? 1.5 : 0;
+  const bodyTop = top + capIn;
+
+  const pickets = (from: number, to: number, y: number, bottom: number) => {
+    if (!b.pickets) return null;
+    const { spacing, width, layout } = b.pickets;
+    const count = Math.ceil((to - from) / spacing);
+    const dip = (x: number) => (b.isScalloped ? 9 * Math.sin((Math.PI * Math.min(across, Math.max(0, x - left))) / across) : 0);
+    const one = (i: number, shift: number, look: typeof wood, isDogEar: boolean) => {
+      const x = from + i * spacing + shift;
+      const w = Math.min(width, to - x);
+      if (w <= 0.5) return null;
+      const y0 = y + dip(x + w / 2);
+      const ear = isDogEar && w > 3 ? 1.2 : 0;
+      return <path key={`${shift}-${i}`} d={`M${x} ${y0 + ear}L${x + ear} ${y0}H${x + w - ear}L${x + w} ${y0 + ear}V${bottom}H${x}Z`} {...look} />;
+    };
+    const isEared = !b.isFramed && !b.hasCap && !b.isScalloped;
+    const list = Array.from({ length: count }, (_, i) => i);
+    return layout === "side" ? list.map((i) => one(i, 0, wood, isEared)) : <>{list.map((i) => one(i, 0, back, isEared))}{[-1, ...list].map((i) => (from + i * spacing + spacing / 2 < from ? null : one(i, spacing / 2, wood, isEared)))}</>;
+  };
+  // Behind the pickets, so just their outline.
+  const railYs = b.rails === 2 ? [b.isScalloped ? 0.26 : 0.16, 0.84] : b.rails === 4 ? [0.09, 0.36, 0.63, 0.9] : [b.isScalloped ? 0.24 : 0.12, 0.5, 0.88];
+
+  const mesh = (y0: number, y1: number, step: number) => (
+    <g stroke="#6d757a" strokeWidth={step > 3 ? 0.55 : 0.3}>
+      {Array.from({ length: Math.floor((inside[1] - inside[0]) / step) }, (_, i) => <line key={`v${i}`} x1={inside[0] + (i + 1) * step} x2={inside[0] + (i + 1) * step} y1={y0} y2={y1} />)}
+      {Array.from({ length: Math.floor((y1 - y0) / step) }, (_, i) => <line key={`h${i}`} x1={inside[0]} x2={inside[1]} y1={y0 + (i + 1) * step} y2={y0 + (i + 1) * step} />)}
+    </g>
+  );
+
+  const body = (() => {
+    if (b.kind === "wood_horizontal") {
+      const gap = b.boards > 1 ? Math.max(0, (tall - capIn - b.boards * 5.5) / (b.boards - 1)) : 0;
+      return Array.from({ length: b.boards }, (_, i) => board(i, left, bodyTop + i * (5.5 + gap), across, 5.5));
+    }
+    if (b.kind === "wood_basket_weave") {
+      const uprights = [0.25, 0.5, 0.75].map((f) => left + across * f);
+      return (
+        <>
+          {Array.from({ length: b.boards }, (_, i) => {
+            const y = top + i * 5.5;
+            const stops = [inside[0], ...uprights, inside[1]];
+            // In front of one upright, behind the next.
+            return stops.slice(1).map((x, k) => {
+              const isFront = (i + k) % 2 === 0;
+              const bow = isFront ? 0.5 : -0.5;
+              return <path key={`${i}-${k}`} d={`M${stops[k]} ${y}Q${(stops[k] + x) / 2} ${y - bow} ${x} ${y}V${y + 5.5}Q${(stops[k] + x) / 2} ${y + 5.5 + bow} ${stops[k]} ${y + 5.5}Z`} {...(isFront ? wood : back)} />;
+            });
+          })}
+          {uprights.map((x, k) => Array.from({ length: b.boards }, (_, i) => ((i + k) % 2 ? board(`u${k}-${i}`, x - 0.75, top + i * 5.5, 1.5, 5.5, back) : null)))}
+        </>
+      );
+    }
+    if (b.kind === "wood_split_rail") {
+      const gap = tall / (b.rails + 0.35);
+      return <>{b.mesh ? mesh(top + 4, ground - 2, 3) : null}{Array.from({ length: b.rails }, (_, i) => <path key={i} d={`M${left} ${top + 5 + i * gap}Q${left + across / 2} ${top + 4 + i * gap} ${right} ${top + 5.6 + i * gap}V${top + 9.5 + i * gap}Q${left + across / 2} ${top + 10.4 + i * gap} ${left} ${top + 9 + i * gap}Z`} {...wood} />)}</>;
+    }
+    if (b.mesh === "cattle" || b.kind === "wood_wire_mesh") {
+      const railIn = b.mesh === "cattle" ? 3.5 : 5.5;
+      return <>{mesh(bodyTop, ground - 3, b.mesh === "cattle" ? 6 : 3)}{board("t", left, bodyTop, across, railIn)}{board("b", left, ground - 3 - railIn, across, railIn)}</>;
+    }
+    if (!b.pickets) {
+      const step = (tall - 3 - 5.5) / (b.rails - 1);
+      return <>{b.mesh ? mesh(top, ground - 3, 3) : null}{Array.from({ length: b.rails }, (_, i) => board(i, left - p / 2, top + i * step, across + p, 5.5))}</>;
+    }
+    if (b.isFramed) {
+      const start = bodyTop + topBand;
+      const bottomRail = ground - 3 - 3.5;
+      return (
+        <>
+          {pickets(inside[0], inside[1], b.top ? start + 1 : bodyTop, ground - 3)}
+          {b.top ? <rect x={inside[0]} y={bodyTop} width={inside[1] - inside[0]} height={topBand} fill="#eef3ea" /> : null}
+          {b.top === "grid" ? [3.4, 6.6].map((y) => board(`g${y}`, inside[0], bodyTop + 1.5 + y, inside[1] - inside[0], 1.2)) : null}
+          {b.top === "grid" || b.top === "spindles" ? Array.from({ length: Math.floor((inside[1] - inside[0]) / 5) }, (_, i) => board(`s${i}`, inside[0] + 3.5 + i * 5, bodyTop, 1.5, topBand)) : null}
+          {b.top === "lattice" ? (
+            <g stroke={edge} strokeWidth="0.9">
+              {Array.from({ length: Math.ceil((inside[1] - inside[0]) / 4) }, (_, i) => {
+                const x = inside[0] + i * 4;
+                const reach = Math.min(topBand, inside[1] - x);
+                const reachBack = Math.min(topBand, x + 4 - inside[0]);
+                return <path key={i} d={`M${x} ${bodyTop}l${reach} ${reach}M${Math.min(inside[1], x + 4)} ${bodyTop}l${-reachBack} ${reachBack}`} />;
+              })}
+            </g>
+          ) : null}
+          {board("top", inside[0], bodyTop, inside[1] - inside[0], b.top ? 1.8 : 3.5)}
+          {b.top ? board("under", inside[0], start - 1.5, inside[1] - inside[0], 3.5) : null}
+          {b.rails > 2 ? board("mid", inside[0], (start + bottomRail) / 2, inside[1] - inside[0], 3.5) : null}
+          {board("bottom", inside[0], bottomRail, inside[1] - inside[0], 3.5)}
+        </>
+      );
+    }
+    return <>{railYs.map((f) => board(`r${f}`, left - 3, top + tall * f - 1.75, across + 6, 3.5, back))}{pickets(left - 3, right + 3, bodyTop, ground - 2)}{railYs.map((f) => <path key={f} d={`M${left - 3} ${top + tall * f - 1.75}h${across + 6}m0 3.5h${-(across + 6)}`} stroke={edge} strokeWidth="0.5" strokeDasharray="2 1.6" fill="none" />)}</>;
+  })();
+
+  // Looking straight down on a couple of feet of it.
+  const above = (() => {
+    if (!isShadow || !b.pickets) return null;
+    const { spacing, width, layout } = b.pickets;
+    const y = ground + 36;
+    const zoom = 1.7;
+    const n = Math.floor(across / zoom / spacing);
+    const isBoth = layout === "shadow";
+    const thick = 1.7;
+    const railDeep = isBoth ? 3 : 0;
+    return (
+      <g>
+        <text {...text} x={left} y={y - 4}>Looking down on it</text>
+        {isBoth ? board("rail", left, y + thick, n * spacing * zoom, railDeep, back) : null}
+        {Array.from({ length: n }, (_, i) => board(`a${i}`, left + i * spacing * zoom, y + thick + railDeep, width * zoom, thick, isBoth ? wood : back))}
+        {Array.from({ length: n - 1 }, (_, i) => board(`c${i}`, left + (i * spacing + spacing / 2) * zoom, y, width * zoom, thick, wood))}
+      </g>
+    );
+  })();
+
+  return (
+    <svg viewBox={`0 0 ${wide} ${deep}`} className="w-full rounded-xl" role="img" aria-label={label}>
+      <rect width={wide} height={deep} fill="#eef3ea" />
+      <rect y={ground} width={wide} height="5" fill="#7d9a63" />
+      {b.isFramed || b.kind === "wood_horizontal" || !hasFrontPosts ? null : [left, right].map((x) => board(x, x - p / 2, top - over, p, tall + over))}
+      {body}
+      {b.isFramed || b.kind === "wood_basket_weave" || b.kind === "wood_wire_mesh" || b.kind === "wood_hog_wire" || b.kind === "wood_split_rail" ? [left, right].map((x) => board(`p${x}`, x - p / 2, bodyTop - over, p, ground - bodyTop + over)) : null}
+      {b.kind === "wood_horizontal" ? [left, right].map((x) => board(`f${x}`, x - 2.75, bodyTop, 5.5, ground - bodyTop)) : null}
+      {b.kind === "wood_four_rail_poplar" || b.kind === "wood_4_rail_wire_mesh" ? [left, right].map((x) => board(`f${x}`, x - 2.75, top - 1, 5.5, tall + 1)) : null}
+      {b.hasCap ? board("cap", left - p / 2 - 1, top, across + p + 2, 1.5) : null}
+      {b.hasPostCaps ? [left, right].map((x) => <path key={`cap${x}`} d={`M${x - p / 2 - 1} ${bodyTop - over}h${p + 2}v-1.2l-${p / 2 + 1} -2.4l-${p / 2 + 1} 2.4Z`} {...wood} />) : null}
+      <path {...line} d={`M${left} ${ground + 11}H${right}M${left} ${ground + 8}v6M${right} ${ground + 8}v6`} />
+      <text {...text} x={(left + right) / 2} y={ground + 19} textAnchor="middle">{`${b.centersFt}' post to post, on center`}</text>
+      {b.hasHeight ? (
+        <>
+          <path {...line} d={`M${right + 10} ${top}V${ground}M${right + 7} ${top}h6M${right + 7} ${ground}h6`} />
+          <text {...text} x={right + 13} y={top + tall / 2 + 2}>{tall % 12 ? `${Math.floor(tall / 12)}'${tall % 12}"` : `${tall / 12}'`}</text>
+        </>
+      ) : null}
+      {above}
+    </svg>
+  );
+}

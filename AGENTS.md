@@ -7,6 +7,7 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - `.env.local` points at the live database. Test UI changes against a stub Supabase URL, not real data.
 
 ## Working with Nate
+- Never change how materials, labor or prices are figured without asking him first, even to fix a mistake. Tell him what's off and let him decide.
 - Explain things in plain language. He pushes to `main` to deploy; ask before pushing.
 - The materials markup, day rate and fence removal per foot are on the Price Sheet (`lib/rates.ts`) and saved with each estimate in
   `materialUnitPrices`. One without them was priced at 20%, $1300 and $5. A saved quote never changes price by itself. Contracts should keep their current look and content.
@@ -31,6 +32,10 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - Rollout, in order: Nate runs `supabase_access_report.sql` and it's compared with `supabase_crew.sql`; he runs
   `supabase_crew.sql`, then `supabase_crew_check.sql`; only then does an employee get a login.
 - Still to do: make the `draft-photos` bucket private (signed links when showing photos, both phones updated, then switch).
+
+## Wood spec sheets
+- `lib/woodSpecs.ts` repeats the wood rules in `app/estimates/page.tsx` to describe and draw each style. It doesn't price anything. If a rule changes
+  there, change it here too.
 
 ## Trash
 - Clearing a note or a quote out of the trash only hides it (`vf_note_hides.cleared`, `vf_cleared_quotes`). Nothing is erased: payments,

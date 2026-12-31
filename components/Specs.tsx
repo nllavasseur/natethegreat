@@ -10,11 +10,13 @@ import type { AfdStyle, GateKind, GateShape } from "@/lib/aluminumDistributors";
 type Sheet = { spec: Spec; picture?: React.ReactNode };
 const OPEN = "vf-open-specs";
 
+export const openSpecs = (spec: Spec, picture?: React.ReactNode) => window.dispatchEvent(new CustomEvent<Sheet>(OPEN, { detail: { spec, picture } }));
+
 // On the corner of a picture, beside its button and not inside it.
 export function SpecsButton({ spec, picture }: { spec: () => Spec; picture?: React.ReactNode }) {
   const title = spec().title;
   return (
-    <button type="button" data-no-swipe="true" aria-label={`${title} specs`} onClick={() => window.dispatchEvent(new CustomEvent<Sheet>(OPEN, { detail: { spec: spec(), picture } }))} className="absolute right-0 top-0 z-10 grid min-h-11 min-w-11 place-items-start justify-items-end p-1.5">
+    <button type="button" data-no-swipe="true" aria-label={`${title} specs`} onClick={() => openSpecs(spec(), picture)} className="absolute right-0 top-0 z-10 grid min-h-11 min-w-11 place-items-start justify-items-end p-1.5">
       <span className="rounded-full border border-[rgba(255,255,255,.5)] bg-[rgb(24,33,27)] px-2 py-1 text-[11px] font-extrabold leading-none">Specs</span>
     </button>
   );
@@ -41,8 +43,8 @@ export function SpecsHost() {
         <div className="mt-2 min-h-0 overflow-y-auto overscroll-contain">
           {picture ? <div className="mx-auto max-w-[360px]">{picture}</div> : null}
           <dl className="mt-2">
-            {spec.rows.map(([label, value]) => (
-              <div key={label} className="grid grid-cols-[112px_minmax(0,1fr)] gap-3 border-t border-[rgba(255,255,255,.16)] py-2 text-[14px]">
+            {spec.rows.map(([label, value], i) => (
+              <div key={i} className={"grid grid-cols-[112px_minmax(0,1fr)] gap-3 text-[14px] " + (label ? "border-t border-[rgba(255,255,255,.16)] py-2" : "pb-2")}>
                 <dt className="text-[rgba(255,255,255,.8)]">{label}</dt>
                 <dd className="break-words font-extrabold">{value}</dd>
               </div>

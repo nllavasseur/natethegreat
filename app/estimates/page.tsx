@@ -17,7 +17,9 @@ import { IconCamera, IconChevronRight, IconPhoto, IconRefresh, IconTrash } from 
 import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
 import { NewPrice, OldMark, OldPrice } from "@/components/OldPrice";
 import AfdOptions from "@/components/AfdOptions";
-import { Schematic, SpecsButton, SpecsHost } from "@/components/Specs";
+import { openSpecs, Schematic, SpecsButton, SpecsHost } from "@/components/Specs";
+import WoodSpecPicture from "@/components/WoodSpecPicture";
+import { hasWoodSpec, woodPhoto, woodSpec } from "@/lib/woodSpecs";
 import SavePrompt from "@/components/SavePrompt";
 import WxOptions from "@/components/WxOptions";
 import { styleSpec } from "@/lib/aluminumSpecs";
@@ -10763,7 +10765,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={st.thumb}
+                        src={selectedFenceType === "wood" && hasWoodSpec(st.name) ? woodPhoto(st.name) : st.thumb}
                         alt=""
                         className="w-full aspect-[4/3] rounded-xl object-cover"
                         onError={(e) => {
@@ -10786,6 +10788,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                       {st.afd?.ours ? <div className="text-[12px]">Matches our {st.afd.ours}</div> : null}
                       {st.afd?.isSimilar ? <div className="text-[12px] text-[var(--muted)]">Picture is a similar style</div> : null}
                     </button>
+                    {selectedFenceType === "wood" && hasWoodSpec(st.name) ? <SpecsButton spec={() => woodSpec(st.name)} picture={<WoodSpecPicture name={st.name} />} /> : null}
                     {st.distributor ? <SpecsButton spec={() => styleSpec(st.name)} picture={<Schematic style={afdStyle(st.name)!} name={st.name} height={aluminumHeights(st.name).includes(48) ? 48 : aluminumHeights(st.name)[0]} />} /> : null}
                     </div>
                   );
@@ -10899,6 +10902,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                         Save
                       </PrimaryButton>
                     ) : null}
+                    {selectedFenceType === "wood" && selectedStyle && hasWoodSpec(selectedStyle.name) ? <SecondaryButton onClick={() => openSpecs(woodSpec(selectedStyle.name, materialsDetails), <WoodSpecPicture name={selectedStyle.name} details={materialsDetails} />)}>Specs</SecondaryButton> : null}
                     <SecondaryButton onClick={closeDetails}>Close</SecondaryButton>
                   </div>
                 </div>
