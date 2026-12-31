@@ -161,10 +161,10 @@ export async function digSlides(jobId: string): Promise<JobPhoto[]> {
       const pages = await Promise.all(
         dig.replies.filter((r) => r.pdf_names.length).map(async (r) => {
           const list = await Promise.race([digPages(r.id), new Promise<string[]>((resolve) => window.setTimeout(() => resolve([]), 15_000))]).catch(() => []);
-          return list.map((src) => ({ src, note: `Dig ticket ${dig.ticket}: ${r.utility}`, isFront: true }));
+          return list.map((src) => ({ src, note: `Dig ticket ${dig.ticket}: ${r.utility}`, isFront: true, part: "oups" as const }));
         })
       );
-      return [{ src: `dig:${dig.ticket}`, note: "", isFront: true, dig }, ...pages.flat()];
+      return [{ src: `dig:${dig.ticket}`, note: "", isFront: true, part: "oups" as const, dig }, ...pages.flat()];
     })
   );
   return all.flat();

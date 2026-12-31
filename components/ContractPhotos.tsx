@@ -3,16 +3,19 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import DigReplies from "@/components/DigReplies";
+import DotWheel, { type DotWheelHandle } from "@/components/DotWheel";
 import FitSlide from "@/components/FitSlide";
 import { VinylSlide } from "@/components/VinylSheet";
 import { WoodSlide } from "@/components/WoodSheet";
-import type { JobPhoto } from "@/lib/jobPhotos";
+import type { JobPart, JobPhoto } from "@/lib/jobPhotos";
 import { useSwipe } from "@/lib/useSwipe";
 
 function contractEl() {
   return document.querySelector<HTMLElement>(".printOuter");
 }
 
+const YELLOW = "rgb(255,232,150)";
+const DOTS: Record<JobPart, string> = { signed: YELLOW, print: "rgb(160,230,175)", style: "", spec: "rgb(160,205,255)", oups: "rgb(255,165,165)" };
 const MAX_ZOOM = 6;
 const DOUBLE_TAP_MS = 300;
 
@@ -122,20 +125,29 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
     setRemoving(false);
   };
 
+  // Which way it was last pulled, so the contract comes back to the side it was on.
+  const pulledRef = React.useRef(0);
   const place = (x: number, transition = "none") => {
-    for (const el of [trackRef.current, contractEl()]) {
+    if (x) pulledRef.current = Math.sign(x);
+    // After the last photo, the contract is the next screen over.
+    const contractAt = current && current === photos.length && pulledRef.current < 0 ? 1 : -current;
+    for (const [el, at] of [[trackRef.current, -current], [contractEl(), contractAt]] as const) {
       if (!el) continue;
       el.style.transition = transition;
-      el.style.transform = `translate3d(${x - current * window.innerWidth}px,0,0)`;
+      el.style.transform = `translate3d(${x + at * window.innerWidth}px,0,0)`;
     }
     const contract = contractEl();
     if (!x && transition === "none" && contract) contract.style.transform = contract.style.transition = "";
   };
+  // It goes all the way around.
+  const pageAt = (side: 1 | -1) => (current + side > photos.length ? firstPage : current + side < firstPage ? photos.length : current + side);
+  const wheelRef = React.useRef<DotWheelHandle | null>(null);
   const swipe = useSwipe({
     el: () => trackRef.current,
     width: () => window.innerWidth,
-    has: (side) => current + side >= firstPage && current + side <= photos.length,
-    commit: (side) => setPage(current + side),
+    has: (side) => pageAt(side) !== current,
+    onRelease: (side) => side && wheelRef.current?.lean(side),
+    commit: (side) => setPage(pageAt(side)),
     place,
     restX: () => -current * window.innerWidth
   });
@@ -157,7 +169,7 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
   React.useEffect(() => {
     const onDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target?.closest?.("button,select,input,textarea,a")) return;
+      if (target?.closest?.("button,select,input,textarea,a,[data-photo-dots]")) return;
       const onPhoto = currentRef.current > 0 && Boolean(target?.closest?.("[data-photo-layer]"));
       if (onPhoto) zoom.down(e);
       // A second finger is a pinch, not a swipe.
@@ -203,11 +215,12 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
     };
   }, [swipe, zoom]);
 
+  const pages = [...Array(photos.length + 1).keys()].slice(firstPage);
   const goTo = (next: number) => {
     zoom.reset();
-    if (next === current + 1) swipe.go(1);
-    else if (next === current - 1) swipe.go(-1);
-    else setPage(next);
+    // A photo still sliding doesn't hold up the next one.
+    swipe.reset();
+    setPage(next);
   };
 
   // The contract scrolls up and down and swipes sideways, but doesn't zoom.
@@ -217,6 +230,13 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
       document.body.style.touchAction = "";
     };
   }, []);
+
+  // at: which screen it's on. The one around the end gets a copy on the next screen over.
+  const slides = [
+    ...photos.map((_, i) => ({ i, at: i + 1 })),
+    ...(firstPage && photos.length > 1 && current === photos.length ? [{ i: 0, at: current + 1 }] : []),
+    ...(photos.length > firstPage && current === firstPage ? [{ i: photos.length - 1, at: current - 1 }] : [])
+  ];
 
   return createPortal(
     <>
@@ -233,15 +253,15 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
         }}
       >
         <div ref={trackRef} style={{ position: "absolute", inset: 0 }}>
-          {photos.map((p, i) => (
+          {slides.map(({ i, at }) => ({ p: photos[i], i, at, isHere: at === current })).map(({ p, i, at, isHere }) => (
             <div
-              key={p.src}
-              aria-hidden={current !== i + 1}
+              key={at === i + 1 ? p.src : `around ${at}`}
+              aria-hidden={!isHere}
               style={{
                 position: "absolute",
                 top: 0,
                 bottom: 0,
-                left: `${(i + 1) * 100}vw`,
+                left: `${at * 100}vw`,
                 width: "100vw",
                 overflow: "hidden",
                 display: "flex",
@@ -251,7 +271,7 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
                 gap: 10,
                 background: "#0c0f09",
                 color: "#fff",
-                padding: `calc(env(safe-area-inset-top) + 12px) 8px calc(env(safe-area-inset-bottom) + ${onClose ? 128 : 184}px)`
+                padding: `calc(env(safe-area-inset-top) + 12px) 8px calc(env(safe-area-inset-bottom) + ${onClose ? 144 : 124}px)`
               }}
             >
               {p.dig ? (
@@ -264,11 +284,11 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
                 <a href={p.src} target="_blank" rel="noreferrer" style={{ padding: "14px 22px", borderRadius: 8, border: "1px solid rgba(255,255,255,.4)", background: "rgb(31,77,58)", color: "#fff", fontSize: 16, fontWeight: 700 }}>Open the PDF</a>
               ) : failed[p.src] ? (
                 <div style={{ fontSize: 14 }}>This photo couldn&apos;t be loaded.</div>
-              ) : Math.abs(i + 1 - current) <= 1 ? (
+              ) : Math.abs(at - current) <= 2 || i === 0 || i === photos.length - 1 ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={p.src}
-                  data-photo={current === i + 1 ? "current" : "near"}
+                  data-photo={isHere ? "current" : "near"}
                   alt={p.note || (i === 0 ? "Job photo" : `Job photo ${i + 1}`)}
                   draggable={false}
                   onError={() => setFailed((prev) => ({ ...prev, [p.src]: true }))}
@@ -280,25 +300,20 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
           ))}
         </div>
       </div>
-      <div
-        className="noPrint"
-        style={{ position: "fixed", left: 0, right: 0, bottom: `calc(env(safe-area-inset-bottom) + ${onClose ? 92 : 148}px)`, zIndex: onTop ? 101 : onClose ? 59 : 45, pointerEvents: "none" }}
-      >
-        <div style={{ width: "fit-content", margin: "0 auto", display: "flex", padding: "0 6px", borderRadius: 999, background: "rgba(20,30,24,.72)", pointerEvents: "auto" }}>
-          {[...Array(photos.length + 1).keys()].slice(firstPage).map((i) => (
-            <button
-              key={i}
-              type="button"
-              aria-label={i === 0 ? "Show contract" : `Show photo ${i}`}
-              aria-current={current === i}
-              onClick={() => goTo(i)}
-              style={{ padding: "10px 5px", border: 0, background: "none", cursor: "pointer" }}
-            >
-              <span style={{ display: "block", width: 8, height: 8, borderRadius: 999, background: current === i ? "#fff" : "rgba(255,255,255,.4)" }} />
-            </button>
-          ))}
+      {pages.length > 1 ? (
+        <div
+          className="noPrint"
+          style={{ position: "fixed", left: onClose ? 112 : 16, right: 16, bottom: `calc(env(safe-area-inset-bottom) + ${onClose ? 88 : 68}px)`, zIndex: onTop ? 101 : onClose ? 59 : 45, display: "grid", justifyItems: "center", gap: 6, pointerEvents: "none" }}
+        >
+          <DotWheel
+            handle={wheelRef}
+            names={pages.map((n) => (n ? `${n} of ${photos.length}` : "Contract"))}
+            colors={pages.map((n) => { const part = photos[n - 1]?.part; return n ? (part ? DOTS[part] : "") : YELLOW; })}
+            index={current - firstPage}
+            onIndex={(n) => goTo(pages[n])}
+          />
         </div>
-      </div>
+      ) : null}
       {onRemove && shown?.install ? (
         <div className="noPrint" style={{ position: "fixed", right: 16, top: "calc(env(safe-area-inset-top) + 12px)", zIndex: 46, display: "grid", justifyItems: "end", gap: 6 }}>
           <button type="button" disabled={removing} onClick={() => void remove()} style={{ minHeight: 44, padding: "0 16px", borderRadius: 8, border: "1px solid rgb(255,140,140)", background: "rgb(120,32,28)", color: "#fff", fontSize: 14, fontWeight: 700 }}>

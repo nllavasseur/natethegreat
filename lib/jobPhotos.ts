@@ -4,11 +4,14 @@ import { combinePreInstall } from "./preInstallPhotos";
 import { vinylJobs, type VinylJob } from "./vinylSpecs";
 import { woodJobs, type WoodJob } from "./woodSpecs";
 
-export type JobPhoto = { src: string; note: string; isStyle?: boolean; isInstall?: boolean; install?: InstallPhoto; isFront?: boolean; dig?: DigTicket; wood?: WoodJob; vinyl?: VinylJob; isPdf?: boolean };
+// What a page is, in the order they're swiped through after the contract. Ones without a part were added to the job.
+const PARTS = ["signed", "print", "style", "spec", "oups"] as const;
+export type JobPart = (typeof PARTS)[number];
+export type JobPhoto = { part?: JobPart; src: string; note: string; isStyle?: boolean; isInstall?: boolean; install?: InstallPhoto; isFront?: boolean; dig?: DigTicket; wood?: WoodJob; vinyl?: VinylJob; isPdf?: boolean };
 
 function projectPhoto(d: any): JobPhoto[] {
   const src = String(d?.projectPhotoUrl || d?.projectPhotoDataUrl || "");
-  return src ? [{ src, note: "" }] : [];
+  return src ? [{ src, note: "", part: "print" }] : [];
 }
 
 // The picture of each fence style on the job, usually just one.
@@ -16,7 +19,7 @@ function stylePhotos(d: any): JobPhoto[] {
   const cards = Array.isArray(d?.comboCards) ? d.comboCards.map((c: any) => c?.selectedStyle) : [];
   return [...cards, d?.selectedStyle]
     .filter((s: any) => s?.thumb)
-    .map((s: any) => ({ src: String(s.thumb), note: String(s.name || ""), isStyle: true }));
+    .map((s: any) => ({ src: String(s.thumb), note: String(s.name || ""), isStyle: true, part: "style" }));
 }
 
 // Project photo, then the fence style, then pre-install photos. Pass copies of the job in order
@@ -28,10 +31,13 @@ export function jobPhotos(...drafts: any[]): JobPhoto[] {
   return [...first(projectPhoto), ...first(stylePhotos), ...combinePreInstall(...drafts).preInstallPhotos.map((p) => ({ src: p.src, note: String(p.note || "") }))].filter((p) => !seen.has(p.src) && seen.add(p.src));
 }
 
+const rankOf = ({ part }: JobPhoto) => (part ? PARTS.indexOf(part) : PARTS.length);
+export const inOrder = (photos: JobPhoto[]) => [...photos].sort((a, b) => rankOf(a) - rankOf(b));
+
 // How each fence is built, as pages for the swipe.
 export const buildSlides = (builds: Parameters<typeof woodJobs>[0]): JobPhoto[] => [
-  ...woodJobs(builds).map((wood, i) => ({ src: `wood:${i}:${wood.name}`, note: "", isFront: true, wood })),
-  ...vinylJobs(builds).map((vinyl, i) => ({ src: `vinyl:${i}:${vinyl.name}`, note: "", isFront: true, vinyl }))
+  ...woodJobs(builds).map((wood, i) => ({ src: `wood:${i}:${wood.name}`, note: "", isFront: true, part: "spec" as const, wood })),
+  ...vinylJobs(builds).map((vinyl, i) => ({ src: `vinyl:${i}:${vinyl.name}`, note: "", isFront: true, part: "spec" as const, vinyl }))
 ];
 // The fences on a job, each with its style and how it's built.
 export function fencesOf(d: any): Array<{ fenceType: string; style: string; details: any }> {

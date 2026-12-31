@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import ContractPhotos from "@/components/ContractPhotos";
 import { markCalendarReturn } from "@/lib/calendarPlace";
 import { asJobPhotos, fetchInstallPhotos, removeInstallPhoto } from "@/lib/installPhotos";
-import { jobDrawings, jobPhotos, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
+import { inOrder, jobDrawings, jobPhotos, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 import { contractEmailUrl } from "@/lib/contractEmail";
 import { money } from "@/lib/money";
 import { NATHAN, useSalesperson } from "@/lib/salesperson";
@@ -135,6 +135,7 @@ export default function EstimateContractPage() {
   const [embed, setEmbed] = React.useState(false);
   const [photos, setPhotos] = React.useState<JobPhoto[]>([]);
   const [startAt, setStartAt] = React.useState(0);
+  const [isMenuOpen, setIsMenuOpen] = React.useState(false);
   // Not until it's known whether one's been signed. After that, a new signature is from the Job file.
   const [hasLooked, setHasLooked] = React.useState(false);
   const canSign = hasLooked && !photos.some((p) => p.note.startsWith("Signed contract"));
@@ -214,7 +215,7 @@ export default function EstimateContractPage() {
       const request = ++photosRequestRef.current;
       const isEmbed = new URLSearchParams(window.location.search).get("embed") === "1";
       const [signed, digs, saved, installed] = await Promise.all([isEmbed ? [] : signedContracts(id), isEmbed ? [] : digSlides(id), withoutMissingStyles(jobPhotos(...drafts)), fetchInstallPhotos(id)]);
-      const next = [...signed, ...digs, ...(isEmbed ? [] : jobDrawings(...drafts)), ...saved, ...asJobPhotos(installed)];
+      const next = inOrder([...signed, ...digs, ...(isEmbed ? [] : jobDrawings(...drafts)), ...saved, ...asJobPhotos(installed)]);
       if (request !== photosRequestRef.current || isCancelled()) return;
       setHasLooked(true);
       setPhotos((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
@@ -716,14 +717,14 @@ export default function EstimateContractPage() {
         ? (!embed
           ? createPortal(
           <div className="noPrint stickyBack" aria-label="Contract actions">
-            <div className="stickyBackInner">
-              <div className={"stickyBar" + (canSign ? " withSign" : "")}>
-                <button onClick={goBack} className="backBtnHalf">Back</button>
-                <button onClick={handleEmail} className="backBtnHalf" disabled={!estimate.customer.email}>Email</button>
-                <button onClick={handlePrint} className="backBtnHalf">Print / PDF</button>
-                {canSign ? <button onClick={() => void startSigning(data)} className="backBtnHalf signBtn" disabled={!draftId || signState === "Checking…"}>{signState === "Checking…" ? "Checking…" : "E-sign"}</button> : null}
-              </div>
+            {isMenuOpen ? <button type="button" aria-label="Close the menu" className="menuShade" onClick={() => setIsMenuOpen(false)} /> : null}
+            <div className="stickyBackInner" onKeyDown={(e) => e.key === "Escape" && setIsMenuOpen(false)}>
               {signState && signState !== "Checking…" ? <div role="alert" className="signNote">{signState}</div> : null}
+              {isMenuOpen ? (
+              <div id="contract-menu" className="menuList">
+                {canSign ? <button type="button" onClick={() => { setIsMenuOpen(false); void startSigning(data); }} className="menuItem signBtn" disabled={!draftId || signState === "Checking…"}>E-sign</button> : null}
+                <button type="button" onClick={() => { setIsMenuOpen(false); handleEmail(); }} className="menuItem" disabled={!estimate.customer.email}>Email{estimate.customer.email ? "" : " (no email address)"}</button>
+                <button type="button" onClick={() => { setIsMenuOpen(false); handlePrint(); }} className="menuItem">Print / PDF</button>
               <div className="stickyScaleRow">
                 <div className="stickyScaleLabel">Print scale</div>
                 <select
@@ -757,6 +758,10 @@ export default function EstimateContractPage() {
                   ))}
                 </select>
               </div>
+                <button type="button" onClick={goBack} className="menuItem">Back</button>
+              </div>
+              ) : null}
+              <button type="button" className="menuPill" aria-expanded={isMenuOpen} aria-controls="contract-menu" onClick={() => setIsMenuOpen((v) => !v)}>{signState === "Checking…" ? "Checking…" : isMenuOpen ? "Close" : "Options"}<span aria-hidden="true">{isMenuOpen ? "▾" : "▴"}</span></button>
             </div>
           </div>,
           document.body
@@ -789,7 +794,7 @@ export default function EstimateContractPage() {
         />
       ) : null}
       {signing && sending ? <SendContractLink jobId={draftId} data={signing} title={computeDocTitle(signing)} was={was} onClose={() => { setSending(false); setSigning(null); }} /> : null}
-      {portalReady && !embed && photos.length ? <ContractPhotos photos={photos} startAt={startAt && startAt + photos.filter((p) => p.isFront).length} onRemove={removePhoto} /> : null}
+      {portalReady && !embed && photos.length ? <ContractPhotos photos={photos} startAt={startAt && photos.indexOf(photos.filter((p) => !p.isFront)[startAt - 1]) + 1} onRemove={removePhoto} /> : null}
 
       <div className="printOuter">
         <div className="printPos">
@@ -1236,14 +1241,19 @@ body{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .sigLine{ height:1px; background:#000; opacity:.8; }
 .sigLabel{ font-size:8.5px; margin-top:3px; }
 
-.stickyBack{ position:fixed; left:0; right:0; bottom:0; z-index:50; padding:0 16px calc(env(safe-area-inset-bottom) + 16px); }
-.stickyBackInner{ max-width:980px; margin:0 auto; padding-top:12px; }
-.stickyBar{ display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; }
-.stickyBar.withSign{ grid-template-columns: 1fr 1fr 1fr 1fr; }
-.backBtnHalf.signBtn{ background: rgb(31,110,62); border-color: rgb(75,229,143); }
-.signNote{ margin-top:8px; padding:10px 12px; border-radius:12px; background:rgb(96,28,26); color:#fff; font-size:14px; font-weight:800; }
-.stickyScaleRow{ margin-top:10px; display:flex; justify-content:center; align-items:center; gap:10px; }
-.stickyScaleLabel{ color:#fff; font-size:12px; font-weight:900; letter-spacing:.01em; opacity:.92; }
+.stickyBack{ position:fixed; left:0; right:0; bottom:0; z-index:50; padding:0 16px calc(env(safe-area-inset-bottom) + 12px); pointer-events:none; }
+.stickyBackInner{ position:relative; display:grid; justify-items:center; gap:8px; max-width:980px; margin:0 auto; }
+.stickyBackInner > *{ pointer-events:auto; }
+.menuShade{ position:fixed; inset:0; border:0; background:rgba(0,0,0,.35); pointer-events:auto; }
+.menuPill{ display:flex; align-items:center; gap:8px; min-height:44px; padding:0 22px; border-radius:999px; border:1px solid rgba(255,255,255,.3); background:rgb(31,77,58); color:#fff; font-size:15px; font-weight:900; }
+.menuList{ width:min(320px, 100%); overflow:hidden; border-radius:16px; border:1px solid rgba(255,255,255,.22); background:rgb(38,50,42); box-shadow:0 12px 36px rgba(0,0,0,.55); }
+.menuItem{ display:block; width:100%; min-height:52px; padding:0 18px; border:0; border-top:1px solid rgba(255,255,255,.14); background:none; color:#fff; font-size:16px; font-weight:900; text-align:left; }
+.menuItem:first-child{ border-top:0; }
+.menuItem:disabled{ opacity:.5; }
+.menuItem.signBtn{ background:rgb(31,110,62); }
+.signNote{ padding:10px 12px; border-radius:12px; background:rgb(96,28,26); color:#fff; font-size:14px; font-weight:800; }
+.stickyScaleRow{ display:flex; justify-content:space-between; align-items:center; gap:10px; min-height:56px; padding:0 12px 0 18px; border-top:1px solid rgba(255,255,255,.14); }
+.stickyScaleLabel{ color:#fff; font-size:16px; font-weight:900; }
 .stickyScaleSelect{
   height:44px;
   border-radius:12px;
@@ -1255,21 +1265,6 @@ body{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   letter-spacing:.01em;
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-}
-.backBtnHalf{
-  width:100%;
-  height:64px;
-  border-radius:16px;
-  border:1px solid rgba(255,255,255,.12);
-  background: rgba(20,30,24,.55);
-  color:#fff;
-  font-size:15px;
-  font-weight:900;
-  letter-spacing:0;
-  padding:0 4px;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  box-shadow: 0 12px 30px rgba(0,0,0,.35);
 }
 @media print{
   @page {

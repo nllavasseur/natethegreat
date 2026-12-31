@@ -32,15 +32,16 @@ export async function signedContracts(jobId: string): Promise<JobPhoto[]> {
       .sort((a, b) => a.kind.localeCompare(b.kind))
       .filter((f) => (f.kind === "contract" || f.kind === "dig") && f.path && f.src)
       .map(async (f): Promise<JobPhoto[]> => {
+        const part = f.kind === "dig" ? "oups" : "signed";
         const note = `${f.kind === "dig" ? `Dig ticket ${f.label}` : "Signed contract"}, added by ${f.added_by_name}, ${dayName(dayOf(f.created_at))}`;
-        if (!f.path!.endsWith(".pdf")) return [{ src: f.src, note, isFront: true }];
+        if (!f.path!.endsWith(".pdf")) return [{ src: f.src, note, isFront: true, part }];
         try {
           const all = await pagesFor(f);
           // One signed in the app is the contract, then the warranty, which stays in the Job file.
           const list = isAppSigned(f) ? all.slice(0, 1) : all;
-          return list.map((src, i) => ({ src, note: list.length > 1 ? `${note} (${i + 1} of ${list.length})` : note, isFront: true }));
+          return list.map((src, i) => ({ src, note: list.length > 1 ? `${note} (${i + 1} of ${list.length})` : note, isFront: true, part }));
         } catch {
-          return [{ src: f.src, note, isFront: true, isPdf: true }];
+          return [{ src: f.src, note, isFront: true, part, isPdf: true }];
         }
       })
   );

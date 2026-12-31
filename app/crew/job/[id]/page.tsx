@@ -15,7 +15,7 @@ import { buildRows } from "@/lib/buildDetails";
 import { woodBuild, woodTitle } from "@/lib/woodSpecs";
 import { fetchCrewJob, fetchCrewJobStamp, readSavedCrewJob, type CrewJob } from "@/lib/crewStore";
 import { addInstallPhoto, fetchInstallPhotos, installPhotoCaption, removeInstallPhoto, type InstallPhoto } from "@/lib/installPhotos";
-import { buildSlides, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
+import { buildSlides, inOrder, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 
 const CHECK_MS = 5_000;
 const SLOW_CHECK_MS = 60_000;
@@ -25,8 +25,8 @@ const GATES = { none: "", walk: "Walk gate", double: "Double gate" };
 function jobPhotoList(job: CrewJob): JobPhoto[] {
   const seen = new Set<string>();
   return [
-    { src: job.projectPhotoUrl ?? "", note: "Project photo" },
-    ...job.styles.map((s) => ({ src: s.thumb, note: s.name, isStyle: true })),
+    { src: job.projectPhotoUrl ?? "", note: "Project photo", part: "print" as const },
+    ...job.styles.map((s) => ({ src: s.thumb, note: s.name, isStyle: true, part: "style" as const })),
     ...job.preInstallPhotos.map((p) => ({ src: p.src, note: p.note ?? "" }))
   ].filter((p) => p.src && !seen.has(p.src) && seen.add(p.src));
 }
@@ -166,7 +166,8 @@ export default function CrewJobPage() {
   const [has8, has16] = [8, 16].map((n) => job.materials.some((m) => m.name.startsWith(`2x4 ${n}'`)));
   const isLong = all.length === 1 && has8 !== has16 ? has16 : undefined;
   const drawings = buildSlides(all.map((b) => ({ ...b, details: { ...b.details, scallopedUse16FtRails: isLong, shadowboxUse16FtRails: isLong } })));
-  const allPhotos = [...drawings, ...photos, ...(installPhotos ?? []).map((p) => ({ src: p.src, note: installPhotoCaption(p) }))];
+  const allPhotos = inOrder([...drawings, ...photos, ...(installPhotos ?? []).map((p) => ({ src: p.src, note: installPhotoCaption(p) }))]);
+  const openPhoto = (src: string) => setOpenAt(allPhotos.findIndex((p) => p.src === src) + 1);
   const builds = all
     .map((build) => ({
       build,
@@ -238,7 +239,7 @@ export default function CrewJobPage() {
           <div className="border-t border-[rgba(255,255,255,.14)] pt-3">
             <div className="mb-2 text-[12px] text-[var(--muted)]">Job photos</div>
             <div className="grid grid-cols-3 items-start gap-2 sm:grid-cols-5">
-              {photos.map((p, i) => <PhotoTile key={p.src} src={p.src} caption={p.note} onOpen={() => setOpenAt(drawings.length + i + 1)} />)}
+              {photos.map((p, i) => <PhotoTile key={p.src} src={p.src} caption={p.note} onOpen={() => openPhoto(p.src)} />)}
             </div>
           </div>
         ) : null}
@@ -248,7 +249,7 @@ export default function CrewJobPage() {
         <Section title="Notes"><div className="whitespace-pre-wrap break-words text-sm">{job.notes}</div></Section>
       ) : null}
 
-      {drawings.map((p, i) => <PrimaryButton key={p.src} className="min-h-12 w-full" onClick={() => setOpenAt(i + 1)}>Build drawing{drawings.length > 1 ? ` ${i + 1}: ${drawingName(p)}` : ""}</PrimaryButton>)}
+      {drawings.map((p, i) => <PrimaryButton key={p.src} className="min-h-12 w-full" onClick={() => openPhoto(p.src)}>Build drawing{drawings.length > 1 ? ` ${i + 1}: ${drawingName(p)}` : ""}</PrimaryButton>)}
 
       {builds.map(({ build, rows, sections }, i) => (
         <Section key={i} title={builds.length > 1 ? `Build details: ${build.style.charAt(0).toUpperCase()}${build.style.slice(1)}` : "Build details"}>
@@ -323,7 +324,7 @@ export default function CrewJobPage() {
           <div className="mb-3 grid grid-cols-3 items-start gap-2 sm:grid-cols-5">
             {installPhotos.map((p, i) => (
               <div key={p.id} className="min-w-0">
-                <PhotoTile src={p.src} caption={installPhotoCaption(p)} onOpen={() => setOpenAt(drawings.length + photos.length + i + 1)} />
+                <PhotoTile src={p.src} caption={installPhotoCaption(p)} onOpen={() => openPhoto(p.src)} />
                 {canAdd && p.addedBy === me.id ? (
                   <button type="button" disabled={Boolean(removing)} onClick={() => window.confirm("Delete this photo?") && void remove(p)} className="py-1 text-[12px] font-extrabold underline underline-offset-2">
                     {removing === p.id ? "Deleting…" : "Delete"}
