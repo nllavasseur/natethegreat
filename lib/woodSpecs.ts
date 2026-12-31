@@ -1,5 +1,5 @@
 import type { Spec } from "@/lib/aluminumSpecs";
-import { feetInches, inches, postLayout, type Run } from "@/lib/tape";
+import { feetInches, inches } from "@/lib/tape";
 import { styleDefaults, woodStyleKind, type MaterialsDetails } from "@/lib/materialsDetails";
 
 // How each wood style is built, from the same rules the estimate uses for its materials
@@ -31,9 +31,8 @@ const DEPTHS: Record<number, number> = { 8: 27, 10: 36 };
 
 export type WoodBuild = {
   kind: string;
-  // What the materials are figured at. Posts can really go up to mostIn apart.
+  // What the materials are figured at. spacing: how far apart posts can really go.
   centersFt: number;
-  mostIn: number;
   spacing: string;
   heightIn: number;
   // Whether the estimate has a height for it, or it's just drawn that tall.
@@ -98,22 +97,16 @@ export function atHeight(name: string, height: number): MaterialsDetails {
   return { ...d, vinylPanelHeightFt: height, postSize };
 }
 
-export type WoodJob = { name: string; details: MaterialsDetails; runs?: Run[] };
+export type WoodJob = { name: string; details: MaterialsDetails };
 // Each wood fence on a job, once. Two sections built the same way share a drawing.
-export function woodJobs(builds: Array<{ fenceType?: unknown; style?: unknown; details?: unknown; runs?: Run[] }>): WoodJob[] {
-  const seen = new Map<string, WoodJob>();
-  return builds.flatMap(({ fenceType, style, details, runs = [] }) => {
+export function woodJobs(builds: Array<{ fenceType?: unknown; style?: unknown; details?: unknown }>): WoodJob[] {
+  const seen = new Set<string>();
+  return builds.flatMap(({ fenceType, style, details }) => {
     const name = String(style || "");
     if ((fenceType && fenceType !== "wood") || !hasWoodSpec(name)) return [];
-    const job: WoodJob = { name, runs, details: { ...styleDefaults(name), scallopedUse16FtRails: undefined, shadowboxUse16FtRails: undefined, ...(details as object) } as unknown as MaterialsDetails };
+    const job: WoodJob = { name, details: { ...styleDefaults(name), scallopedUse16FtRails: undefined, shadowboxUse16FtRails: undefined, ...(details as object) } as unknown as MaterialsDetails };
     const key = JSON.stringify(woodSpec(name, job.details));
-    const same = seen.get(key);
-    if (same) {
-      same.runs = [...same.runs!, ...runs];
-      return [];
-    }
-    seen.set(key, job);
-    return [job];
+    return seen.has(key) ? [] : (seen.add(key), [job]);
   });
 }
 
@@ -142,15 +135,14 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
   const build: WoodBuild = {
     kind: isHorizontal ? "wood_horizontal" : kind,
     centersFt: kind === "wood_split_rail" ? 10 : isHorizontal || kind === "wood_4_rail_wire_mesh" ? 5.5 : 7.5,
-    mostIn: 0, spacing: "",
+    spacing: "",
     heightIn: (isOpen || isShort ? 4 : tall) * 12,
     hasHeight: !isOpen,
     postIn: d.postDim === "6x6" ? 5.5 : 3.5,
     rails: 3, pickets: null, boards: 0, isFramed, postTopIn: 0, depthIn: kind === "wood_split_rail" ? 0 : DEPTHS[d.postSize] ?? 0, marks: [], isFromRail: false, hasMiddle: false, isMiddleBehind: false, hasCap: cap, hasPostCaps: caps, top: "", mesh: "", isScalloped: false,
     wood: isHorizontal ? d.woodType : kind === "wood_four_rail_poplar" ? "Poplar" : kind === "wood_split_rail" ? d.splitRailMaterial : isOpen || kind === "wood_basket_weave" ? rail : kind === "wood_shadowbox" ? d.shadowboxBoardMaterial : d.picketMaterial
   };
-  build.mostIn = build.centersFt * 12;
-  build.spacing = `${feetInches(build.mostIn)} at most`;
+  build.spacing = `${feetInches(build.centersFt * 12)} at most`;
   const side = { spacing, width: PICKET_IN, layout: "side" as const };
   const perPanel = (build.centersFt * 12) / spacing;
 
@@ -272,7 +264,7 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     build.marks = Array.from({ length: build.rails - 1 }, (_, i) => ({ at: step * (i + 1), what: i === build.rails - 2 ? "top of the bottom rail" : build.rails === 3 ? "top of the middle rail, centered" : `top of rail ${i + 2}` }));
   }
   // Nate: anything under 8', so 8' and 16' boards reach.
-  if (build.centersFt === 7.5) Object.assign(build, { mostIn: 95.875, spacing: "Under 8'" });
+  if (build.centersFt === 7.5) build.spacing = "Under 8'";
   return { build, parts, d };
 }
 
@@ -292,7 +284,7 @@ function amount({ qty, item, each }: Part) {
 // Nate's numbers for Niko. The gaps are inside to inside.
 export const GRID = { tall: 12, gap: 3.75 };
 const TOPS = { grid: "2x2 grid", spindles: "2x2 spindles", lattice: "lattice" };
-export function woodSpec(name: string, details?: MaterialsDetails, runs: Run[] = []): Spec {
+export function woodSpec(name: string, details?: MaterialsDetails): Spec {
   const { build: b, parts, d } = woodBuild(name, details);
   const rows: Spec["rows"] = [];
   const add = (label: string, value: string | false | undefined) => value && rows.push([label, value]);
@@ -311,13 +303,6 @@ export function woodSpec(name: string, details?: MaterialsDetails, runs: Run[] =
   }
   add("Wire", b.mesh === "roll" && (b.kind === "wood_split_rail" ? `Starts ${inches(OFF_GROUND)} off the ground` : `${inches(WIRE)} tall, starting ${inches(OFF_GROUND)} off the ground`));
   add("Bottom rail", (b.isFramed || ["wood_hog_wire", "wood_wire_mesh", "wood_four_rail_poplar", "wood_4_rail_wire_mesh"].includes(b.kind)) && `${inches(OFF_GROUND)} off the ground`);
-  runs.forEach((r, i) => {
-    const { posts, spaces, each, marks } = postLayout(r, b.mostIn);
-    const name = `${r.label || `Run ${i + 1}`}, ${feetInches(r.feet * 12)}`;
-    if (r.hasGate) return add(i ? "" : "Post layout", `${name}: has a gate. Set the gate posts first, then space the rest evenly, ${b.spacing[0].toLowerCase()}${b.spacing.slice(1)} apart.`);
-    add(i ? "" : "Post layout", `${name}: ${posts} posts, ${feetInches(each)} apart. ${spaces > 1 ? `Hook the tape on the first post and mark ${marks.map(feetInches).join(", ")}.` : ""}`);
-  });
-  if (runs.some((r) => !r.hasGate)) add("", "Every mark is the center of a post. A corner post is shared by both runs.");
   add("Post spacing", `${b.spacing}, center to center`);
   add("Posts", b.kind === "wood_split_rail" ? `Split rail posts, ${b.rails} hole, ${d.splitRailMaterial.toLowerCase()}` : `${d.postDim} x ${d.postSize}', ${d.postType.toLowerCase()}`);
   if (b.pickets) {
@@ -326,7 +311,7 @@ export function woodSpec(name: string, details?: MaterialsDetails, runs: Run[] =
     const lap = (width - gap) / 2;
     add(b.kind === "wood_shadowbox" ? "Boards" : "Pickets", layout === "side" ? `${width}" wide${gap ? `, ${gap}" apart` : ", touching"}` : layout === "shadow" ? `${width}" wide on both sides, ${gap}" apart${lap > 0 ? `, overlapping ${lap}" at each edge` : ", so each one covers the gap behind it"}` : `Two layers, ${width}" wide. The front ones cover a ${gap}" gap and lap ${lap}" on each side`);
   }
-  if (b.top) add("Top section", TOPS[b.top][0].toUpperCase() + TOPS[b.top].slice(1) + (b.top === "grid" ? `, ${inches(GRID.tall)} tall. Openings about ${inches(GRID.gap)} inside to inside, both ways` : ""));
+  if (b.top) add("Top section", TOPS[b.top][0].toUpperCase() + TOPS[b.top].slice(1) + (b.top === "grid" ? `, ${inches(GRID.tall)} tall: three 2x2s across, 1 1/2" each, with two rows of ${inches(GRID.gap)} openings. Spindles about ${inches(GRID.gap)} apart, inside to inside` : ""));
   add("Post caps", b.hasPostCaps && "Yes");
   parts.forEach((p, i) => add(i ? "" : p.each === "panel" ? `In each ${b.centersFt}' panel` : "On each post", amount(p)));
   add("Concrete", "160 lb a post, two 80 lb bags");

@@ -121,7 +121,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
         <>
           {pickets(inside[0], inside[1], b.top ? start + 1 : bodyTop, ground - 2)}
           {b.top ? <rect x={inside[0]} y={bodyTop} width={inside[1] - inside[0]} height={topBand} fill="#eef3ea" /> : null}
-          {b.top === "grid" ? [1, 2].map((n) => board(`g${n}`, inside[0], bodyTop + 1.8 + (n * (GRID.tall - 3)) / 3 + (n - 1) * 1.5, inside[1] - inside[0], 1.5)) : null}
+          {b.top === "grid" ? [0, 1, 2].map((n) => board(`g${n}`, inside[0], bodyTop + 1.8 + n * (GRID.gap + 1.5), inside[1] - inside[0], 1.5)) : null}
           {b.top === "grid" ? spindles.map((x) => board(`s${x}`, x, bodyTop, 1.5, topBand)) : null}
           {b.top === "spindles" ? Array.from({ length: Math.floor((inside[1] - inside[0]) / 5) }, (_, i) => board(`s${i}`, inside[0] + 3.5 + i * 5, bodyTop, 1.5, topBand)) : null}
           {b.top === "lattice" ? (

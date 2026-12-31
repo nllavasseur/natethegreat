@@ -37,15 +37,19 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - Nate's build rules, measured with a tape hooked on top of the post: picture framed with 3 pieces of trim has the middle one's top edge at 22"; with
   2, the middle 2x4 is centered between the top and bottom rails. A 6' one with a top cap or flat top has 74" of post, bottom rail 2" off the ground.
   Standard and plain shadowbox 6' have 68" of post, top rail 2" down it and 6" below the picket tops, bottom rail's top 11" off the ground, the middle centered, 16' rails
-  staggered. Posts go 27" deep (8') or 36" (10'). Runs are spaced evenly, under 8' apart so 8' and 16' boards reach (the materials math still
-  figures 7.5'). Niko's top is a 12" tall 2x2 grid with
-  about 3 3/4" openings, inside to inside, both ways. Post cap styles keep the same rails but
+  staggered. Posts go 27" deep (8') or 36" (10'). Posts go under 8' apart so 8' and 16' boards reach
+  (the materials math still figures 7.5'). No post-by-post layout: he took it out, too many unknowns. Niko's top is 12" tall: three 2x2s
+  across (really 1 1/2") with two rows of 3 3/4" openings. Post cap styles keep the same rails but
   the post is 3 1/2" taller: 1 1/2" for a 2x4 on top of the rail and trim, 2" for the cap to sit on. Scalloped dips 6", with the top
   rail 1" below that; the bottom rail is 4" off the ground to its bottom between posts, or 11" to its top with 16' rails. Rail
   styles with wire: 48" of it starting 2" off the ground, a rail along the top and bottom of it, the rest evenly between. Ask him for a style that isn't here; don't guess.
 - The drawing is in the contract swipe and on the crew's job page.
 - `lib/woodSpecs.ts` repeats the wood rules in `app/estimates/page.tsx` to describe and draw each style. It doesn't price anything. If a rule changes
   there, change it here too.
+
+## Vinyl spec sheets
+- `lib/vinylSpecs.ts`: sizes from Weatherables' "Master CAD" pages (weatherables.com/pages/<style>-<h>ft-cad). Their site blocks automated requests,
+  but those pages' text comes back from a web search. Panels go 2" off the ground (Nate). It doesn't price anything.
 
 ## Trash
 - Clearing a note or a quote out of the trash only hides it (`vf_note_hides.cleared`, `vf_cleared_quotes`). Nothing is erased: payments,

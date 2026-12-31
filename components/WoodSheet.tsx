@@ -3,18 +3,17 @@
 import React from "react";
 import { SpecRows } from "@/components/Specs";
 import WoodDrawing from "@/components/WoodDrawing";
-import type { Run } from "@/lib/tape";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { atHeight, woodBuild, woodHeights, woodPhoto, woodSpec, woodTitle, type WoodJob } from "@/lib/woodSpecs";
 
 // A wood style's drawing and what goes into it. With details, it's how one job is built.
 // Without, it's how the style usually comes, with its other heights to look at.
-export default function WoodSheet({ name, details, runs, hasPhoto = false }: { name: string; details?: MaterialsDetails; runs?: Run[]; hasPhoto?: boolean }) {
+export default function WoodSheet({ name, details, hasPhoto = false }: { name: string; details?: MaterialsDetails; hasPhoto?: boolean }) {
   const heights = details ? [] : woodHeights(name);
   const [height, setHeight] = React.useState(0);
   const d = details ?? atHeight(name, height);
   const { build } = woodBuild(name, d);
-  const spec = woodSpec(name, d, runs);
+  const spec = woodSpec(name, d);
   return (
     <>
       {heights.length ? (
@@ -38,7 +37,7 @@ export function WoodSlide({ job }: { job: WoodJob }) {
   return (
     <div className="rounded-2xl bg-[rgb(38,50,34)] p-3 text-white">
       <div className="mb-2 text-lg font-black">How it&apos;s built: {woodTitle(job.name)}</div>
-      <WoodSheet name={job.name} details={job.details} runs={job.runs} />
+      <WoodSheet name={job.name} details={job.details} />
     </div>
   );
 }

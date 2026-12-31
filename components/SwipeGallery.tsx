@@ -20,12 +20,15 @@ export default function SwipeGallery({
   items,
   index,
   onIndexChange,
-  onTap
+  onTap,
+  drawn
 }: {
   items: Array<{ name: string; thumb: string }>;
   index: number;
   onIndexChange: (next: number) => void;
   onTap: () => void;
+  // For one with no picture.
+  drawn?: (name: string) => React.ReactNode;
 }) {
   const trackRef = React.useRef<HTMLDivElement | null>(null);
   const swipe = useSwipe({
@@ -65,6 +68,7 @@ export default function SwipeGallery({
         {[-1, 0, 1].map((side) => {
           const item = items[index + side];
           if (!item) return null;
+          const drawing = drawn?.(item.name);
           return (
             <div
               key={item.name}
@@ -72,7 +76,8 @@ export default function SwipeGallery({
               className="absolute inset-0 grid place-items-center p-4"
               style={{ transform: `translateX(calc(${side * 100}% + ${side * GAP_PX}px))` }}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {drawing ? <div className="w-full max-w-[640px]">{drawing}</div> : (
+              // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={item.thumb}
                 alt={item.name}
@@ -83,6 +88,7 @@ export default function SwipeGallery({
                   if (img.src !== FALLBACK_IMAGE) img.src = FALLBACK_IMAGE;
                 }}
               />
+              )}
             </div>
           );
         })}

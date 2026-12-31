@@ -1,0 +1,40 @@
+"use client";
+
+import React from "react";
+import { SpecRows } from "@/components/Specs";
+import VinylDrawing from "@/components/VinylDrawing";
+import { usualPick, vinylHeights, vinylPhoto, vinylSpec, type VinylJob, type VinylPick } from "@/lib/vinylSpecs";
+
+// A vinyl style's drawing and sizes. With pick, it's the one on a job. Without, it has its other heights to look at.
+export default function VinylSheet({ name, pick, hasPhoto = false }: { name: string; pick?: VinylPick; hasPhoto?: boolean }) {
+  const [height, setHeight] = React.useState<number>();
+  const p = pick ?? usualPick(name, height);
+  const spec = vinylSpec(name, p);
+  const heights = pick ? [] : vinylHeights(name);
+  const photo = hasPhoto ? vinylPhoto(name) : "";
+  return (
+    <>
+      {heights.length > 1 ? (
+        <div className="mb-2 grid gap-2" style={{ gridTemplateColumns: `repeat(${heights.length}, minmax(0, 1fr))` }} role="group" aria-label="Height">
+          {heights.map((h) => (
+            <button key={h} type="button" aria-pressed={h === p.height} onClick={() => setHeight(h)} className={"min-h-11 rounded-xl border text-[15px] font-extrabold " + (h === p.height ? "border-[rgb(255,214,10)] bg-[rgba(255,214,10,.25)]" : "border-[rgba(255,255,255,.25)] bg-[rgba(255,255,255,.08)]")}>{h}&apos;</button>
+          ))}
+        </div>
+      ) : null}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {photo ? <img src={photo} alt={`${name} fence`} className="mb-2 aspect-[16/9] w-full rounded-xl bg-white object-cover" /> : null}
+      <VinylDrawing name={name} pick={p} />
+      <SpecRows rows={spec.rows} />
+      <div className="border-t border-[rgba(255,255,255,.16)] py-2 text-[13px]">{spec.note} Sizes are from Weatherables. Only the ones marked are exact.</div>
+    </>
+  );
+}
+
+export function VinylSlide({ job }: { job: VinylJob }) {
+  return (
+    <div className="rounded-2xl bg-[rgb(38,50,34)] p-3 text-white">
+      <div className="mb-2 text-lg font-black">How it&apos;s built: {job.name}</div>
+      <VinylSheet name={job.name} pick={job.pick} />
+    </div>
+  );
+}

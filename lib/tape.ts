@@ -13,11 +13,3 @@ export function feetInches(n: number) {
   const rest = (eighths % 96) / 8;
   return [feet ? `${feet}'` : "", rest || !feet ? inches(rest) : ""].filter(Boolean).join(" ");
 }
-
-export type Run = { label: string; feet: number; hasGate: boolean };
-// The posts on one straight run, all the same distance apart, center to center.
-export function postLayout(run: Run, mostIn: number) {
-  const spaces = Math.max(1, Math.ceil((run.feet * 12) / mostIn - 1e-9));
-  const each = (run.feet * 12) / spaces;
-  return { posts: spaces + 1, spaces, each, marks: Array.from({ length: spaces }, (_, i) => each * (i + 1)) };
-}

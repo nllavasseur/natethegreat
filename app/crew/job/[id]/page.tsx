@@ -15,7 +15,7 @@ import { buildRows } from "@/lib/buildDetails";
 import { woodBuild, woodTitle } from "@/lib/woodSpecs";
 import { fetchCrewJob, fetchCrewJobStamp, readSavedCrewJob, type CrewJob } from "@/lib/crewStore";
 import { addInstallPhoto, fetchInstallPhotos, installPhotoCaption, removeInstallPhoto, type InstallPhoto } from "@/lib/installPhotos";
-import { withoutMissingStyles, woodSlides, type JobPhoto } from "@/lib/jobPhotos";
+import { buildSlides, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 
 const CHECK_MS = 5_000;
 const SLOW_CHECK_MS = 60_000;
@@ -30,6 +30,8 @@ function jobPhotoList(job: CrewJob): JobPhoto[] {
     ...job.preInstallPhotos.map((p) => ({ src: p.src, note: p.note ?? "" }))
   ].filter((p) => p.src && !seen.has(p.src) && seen.add(p.src));
 }
+
+const drawingName = ({ wood, vinyl }: JobPhoto) => (wood ? `${woodTitle(wood.name)}, ${Math.floor(woodBuild(wood.name, wood.details).build.heightIn / 12)}'` : `${vinyl?.name}, ${vinyl?.pick.height}'`);
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -163,7 +165,7 @@ export default function CrewJobPage() {
   // Whether the rails are 16' isn't sent, but it's on the materials list. With more than one fence there's no telling whose.
   const [has8, has16] = [8, 16].map((n) => job.materials.some((m) => m.name.startsWith(`2x4 ${n}'`)));
   const isLong = all.length === 1 && has8 !== has16 ? has16 : undefined;
-  const drawings = woodSlides(all.map((b) => ({ ...b, details: { ...b.details, scallopedUse16FtRails: isLong, shadowboxUse16FtRails: isLong }, runs: fence.filter((s) => buildOf(s) === b).map((s) => ({ label: s.label || "", feet: s.length, hasGate: s.gate !== "none" })) })));
+  const drawings = buildSlides(all.map((b) => ({ ...b, details: { ...b.details, scallopedUse16FtRails: isLong, shadowboxUse16FtRails: isLong } })));
   const allPhotos = [...drawings, ...photos, ...(installPhotos ?? []).map((p) => ({ src: p.src, note: installPhotoCaption(p) }))];
   const builds = all
     .map((build) => ({
@@ -246,7 +248,7 @@ export default function CrewJobPage() {
         <Section title="Notes"><div className="whitespace-pre-wrap break-words text-sm">{job.notes}</div></Section>
       ) : null}
 
-      {drawings.map((p, i) => <PrimaryButton key={p.src} className="min-h-12 w-full" onClick={() => setOpenAt(i + 1)}>Build drawing{drawings.length > 1 ? ` ${i + 1}: ${woodTitle(p.wood!.name)}, ${Math.floor(woodBuild(p.wood!.name, p.wood!.details).build.heightIn / 12)}'` : ""}</PrimaryButton>)}
+      {drawings.map((p, i) => <PrimaryButton key={p.src} className="min-h-12 w-full" onClick={() => setOpenAt(i + 1)}>Build drawing{drawings.length > 1 ? ` ${i + 1}: ${drawingName(p)}` : ""}</PrimaryButton>)}
 
       {builds.map(({ build, rows, sections }, i) => (
         <Section key={i} title={builds.length > 1 ? `Build details: ${build.style.charAt(0).toUpperCase()}${build.style.slice(1)}` : "Build details"}>

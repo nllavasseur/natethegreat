@@ -18,7 +18,11 @@ import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEst
 import { NewPrice, OldMark, OldPrice } from "@/components/OldPrice";
 import AfdOptions from "@/components/AfdOptions";
 import { openSpecs, Schematic, SpecsButton, SpecsHost } from "@/components/Specs";
+import VinylDrawing from "@/components/VinylDrawing";
+import VinylOptions from "@/components/VinylOptions";
+import VinylSheet from "@/components/VinylSheet";
 import WoodSheet from "@/components/WoodSheet";
+import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
 import { hasWoodSpec, isHeightLookOnly, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import SavePrompt from "@/components/SavePrompt";
 import WxOptions from "@/components/WxOptions";
@@ -37,15 +41,12 @@ import { readPhotoDimensions, type PhotoRun } from "@/lib/photoDimensions";
 import { money } from "@/lib/money";
 import { searchMaterials } from "@/lib/search";
 import {
-  VINYL_PRICES_DATE,
   isRanchRail,
   nearestVinylSize,
-  vinylCanUse4x4,
   vinylCapLine,
   vinylGateLine,
   vinylGateWidth,
   vinylGateWidths,
-  vinylHasTops,
   vinylOptions,
   vinylPanelLine,
   vinylPost,
@@ -55,7 +56,6 @@ import {
   type VinylGateKind,
   type VinylLine,
   type VinylPostSize,
-  type VinylTop
 } from "@/lib/weatherables";
 import { DEFAULT_MATERIALS_DETAILS, styleDefaults, woodStyleKind, type MaterialsDetails } from "@/lib/materialsDetails";
 import { daysToSave, pricedDays } from "@/lib/laborDays";
@@ -347,19 +347,6 @@ function concreteTakeoffRow(params: { concrete80Bags: number; concreteMix: "stan
   const qty = Math.ceil(requiredLbs / 60);
   return { name: `Concrete 60lb Bag (≈ ${concrete80} 80lb)`, qty, unit: "bag" as const };
 }
-
-const vinylColorSwatches: Record<string, { label: string; bg: string; fg: string; border: string }> = {
-  White: { label: "White", bg: "rgba(255,255,255,.92)", fg: "rgba(0,0,0,.9)", border: "rgba(255,255,255,.55)" },
-  Tan: { label: "Tan", bg: "rgba(226,206,166,.92)", fg: "rgba(0,0,0,.9)", border: "rgba(226,206,166,.6)" },
-  Khaki: { label: "Khaki", bg: "rgba(210,196,156,.92)", fg: "rgba(0,0,0,.9)", border: "rgba(210,196,156,.6)" },
-  Clay: { label: "Clay", bg: "rgba(170,120,86,.92)", fg: "rgba(255,255,255,.92)", border: "rgba(170,120,86,.6)" },
-  "Cedar woodgrain": { label: "Cedar", bg: "rgba(160,104,60,.92)", fg: "rgba(255,255,255,.92)", border: "rgba(160,104,60,.6)" },
-  "Cedar with black": { label: "Cedar/Black", bg: "linear-gradient(90deg, rgb(160,104,60) 62%, rgb(14,14,16) 62%)", fg: "rgba(255,255,255,.95)", border: "rgba(160,104,60,.6)" },
-  "Coastal gray woodgrain": { label: "Coastal", bg: "rgba(126,128,126,.92)", fg: "rgba(255,255,255,.95)", border: "rgba(126,128,126,.6)" },
-  "Cedar tone": { label: "Cedar tone", bg: "rgba(145,92,48,.92)", fg: "rgba(255,255,255,.92)", border: "rgba(145,92,48,.6)" },
-  Gray: { label: "Gray", bg: "rgba(152,160,168,.92)", fg: "rgba(0,0,0,.9)", border: "rgba(152,160,168,.6)" },
-  Black: { label: "Black", bg: "rgba(10,10,12,.92)", fg: "rgba(255,255,255,.92)", border: "rgba(255,255,255,.18)" }
-};
 
 type FenceBuilderCatalogItem = {
   key: string;
@@ -10681,72 +10668,24 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
 
                 {selectedFenceType === "vinyl" ? (
                   <div className="mt-3">
-                    <div className="grid grid-cols-5 gap-2">
-                      <button
-                        type="button"
-                        data-no-swipe="true"
-                        onClick={() => setVinylStyleTab("privacy")}
-                        className={
-                          "w-full rounded-xl px-3 py-2 text-[16px] md:text-sm border transition-none font-extrabold " +
-                          (vinylStyleTab === "privacy"
-                            ? "bg-[rgba(255,214,10,.34)] border-[rgba(255,214,10,.65)] text-[rgba(255,244,200,.98)]"
-                            : "bg-[rgba(255,255,255,.06)] border-[rgba(255,255,255,.12)]")
-                        }
-                      >
-                        Privacy
-                      </button>
-                      <button
-                        type="button"
-                        data-no-swipe="true"
-                        onClick={() => setVinylStyleTab("semi-privacy")}
-                        className={
-                          "w-full rounded-xl px-3 py-2 text-[16px] md:text-sm border transition-none font-extrabold " +
-                          (vinylStyleTab === "semi-privacy"
-                            ? "bg-[rgba(255,214,10,.34)] border-[rgba(255,214,10,.65)] text-[rgba(255,244,200,.98)]"
-                            : "bg-[rgba(255,255,255,.06)] border-[rgba(255,255,255,.12)]")
-                        }
-                      >
-                        Semi-Privacy
-                      </button>
-                      <button
-                        type="button"
-                        data-no-swipe="true"
-                        onClick={() => setVinylStyleTab("pool")}
-                        className={
-                          "w-full rounded-xl px-3 py-2 text-[16px] md:text-sm border transition-none font-extrabold " +
-                          (vinylStyleTab === "pool"
-                            ? "bg-[rgba(255,214,10,.34)] border-[rgba(255,214,10,.65)] text-[rgba(255,244,200,.98)]"
-                            : "bg-[rgba(255,255,255,.06)] border-[rgba(255,255,255,.12)]")
-                        }
-                      >
-                        Pool
-                      </button>
-                      <button
-                        type="button"
-                        data-no-swipe="true"
-                        onClick={() => setVinylStyleTab("horse")}
-                        className={
-                          "w-full rounded-xl px-3 py-2 text-[16px] md:text-sm border transition-none font-extrabold " +
-                          (vinylStyleTab === "horse"
-                            ? "bg-[rgba(255,214,10,.34)] border-[rgba(255,214,10,.65)] text-[rgba(255,244,200,.98)]"
-                            : "bg-[rgba(255,255,255,.06)] border-[rgba(255,255,255,.12)]")
-                        }
-                      >
-                        Horse
-                      </button>
-                      <button
-                        type="button"
-                        data-no-swipe="true"
-                        onClick={() => setVinylStyleTab("picket")}
-                        className={
-                          "w-full rounded-xl px-3 py-2 text-[16px] md:text-sm border transition-none font-extrabold " +
-                          (vinylStyleTab === "picket"
-                            ? "bg-[rgba(255,214,10,.34)] border-[rgba(255,214,10,.65)] text-[rgba(255,244,200,.98)]"
-                            : "bg-[rgba(255,255,255,.06)] border-[rgba(255,255,255,.12)]")
-                        }
-                      >
-                        Picket
-                      </button>
+                    <div className="flex flex-wrap gap-2">
+                      {([["privacy", "Privacy"], ["semi-privacy", "Semi-privacy"], ["pool", "Pool"], ["horse", "Horse"], ["picket", "Picket"]] as const).map(([tab, label]) => (
+                        <button
+                          key={tab}
+                          type="button"
+                          data-no-swipe="true"
+                          aria-pressed={vinylStyleTab === tab}
+                          onClick={() => setVinylStyleTab(tab)}
+                          className={
+                            "min-h-11 flex-auto whitespace-nowrap rounded-xl px-3 text-[15px] border transition-none font-extrabold " +
+                            (vinylStyleTab === tab
+                              ? "bg-[rgba(255,214,10,.34)] border-[rgba(255,214,10,.65)] text-[rgba(255,244,200,.98)]"
+                              : "bg-[rgba(255,255,255,.06)] border-[rgba(255,255,255,.12)]")
+                          }
+                        >
+                          {label}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 ) : null}
@@ -10765,7 +10704,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                           : "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)]")
                       }
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {selectedFenceType === "vinyl" && hasVinylSpec(st.name) && !vinylPhoto(st.name) ? <div className="grid aspect-[4/3] place-items-center overflow-hidden rounded-xl bg-[#c9d9cf]"><VinylDrawing name={st.name} pick={usualPick(st.name)} isSmall /></div> : (
+                      // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={selectedFenceType === "wood" && hasWoodSpec(st.name) ? woodPhoto(st.name) : st.thumb}
                         alt=""
@@ -10786,11 +10726,13 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                             );
                         }}
                       />
+                      )}
                       <div className="mt-2 text-sm font-extrabold">{st.name}</div>
                       {st.afd?.ours ? <div className="text-[12px]">Matches our {st.afd.ours}</div> : null}
                       {st.afd?.isSimilar ? <div className="text-[12px] text-[var(--muted)]">Picture is a similar style</div> : null}
                     </button>
                     {selectedFenceType === "wood" && hasWoodSpec(st.name) ? <SpecsButton spec={() => ({ title: woodTitle(st.name), rows: [] })} picture={<WoodSheet name={st.name} hasPhoto />} /> : null}
+                    {selectedFenceType === "vinyl" && hasVinylSpec(st.name) ? <SpecsButton spec={() => ({ title: st.name, rows: [] })} picture={<VinylSheet name={st.name} hasPhoto />} /> : null}
                     {st.distributor ? <SpecsButton spec={() => styleSpec(st.name)} picture={<Schematic style={afdStyle(st.name)!} name={st.name} height={aluminumHeights(st.name).includes(48) ? 48 : aluminumHeights(st.name)[0]} />} /> : null}
                     </div>
                   );
@@ -10825,6 +10767,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                       <div className="absolute inset-0 z-[80]">
                         <SwipeGallery
                           items={previewOptions}
+                          drawn={(name) => (selectedFenceType === "vinyl" && hasVinylSpec(name) && !vinylPhoto(name) ? <VinylDrawing name={name} pick={usualPick(name)} isSmall /> : null)}
                           index={previewOptions.findIndex((st) => st.name === stylePreview.name)}
                           onIndexChange={(i) => setStylePreview(previewOptions[i])}
                           onTap={() => setStylePreview(null)}
@@ -10905,6 +10848,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                       </PrimaryButton>
                     ) : null}
                     {selectedFenceType === "wood" && selectedStyle && hasWoodSpec(selectedStyle.name) ? <SecondaryButton onClick={() => openSpecs({ title: woodTitle(selectedStyle.name), rows: [] }, <WoodSheet name={selectedStyle.name} details={materialsDetails} hasPhoto />)}>Specs</SecondaryButton> : null}
+                    {selectedFenceType === "vinyl" && selectedStyle && hasVinylSpec(selectedStyle.name) ? <SecondaryButton onClick={() => openSpecs({ title: selectedStyle.name, rows: [] }, <VinylSheet name={selectedStyle.name} pick={vinylPick(materialsDetails)} hasPhoto />)}>Specs</SecondaryButton> : null}
                     <SecondaryButton onClick={closeDetails}>Close</SecondaryButton>
                   </div>
                 </div>
@@ -11707,317 +11651,18 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                     </div>
                   ) : selectedFenceType === "vinyl" ? (
                     <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
-                      <div className="text-[11px] text-[var(--muted)] mb-2">Vinyl details</div>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <div className="text-[11px] text-[var(--muted)] mb-1">Panel height</div>
-                          <Select
-                            value={String(materialsDetails.vinylPanelHeightFt)}
-                            onChange={(e) => changeVinyl(selectedStyle?.name ?? "", { vinylPanelHeightFt: Number(e.target.value) })}
-                            disabled={!selectedStyle}
-                          >
-                            {vinylAllowed.heights.map((h: number) => (
-                              <option key={h} value={String(h)}>{h}'</option>
-                            ))}
-                          </Select>
-                        </div>
-
-                        <div>
-                          <div className="text-[11px] text-[var(--muted)] mb-1">Panel width</div>
-                          <Select
-                            value={String(materialsDetails.vinylPanelWidthFt)}
-                            onChange={(e) => setMaterialsDetails((p) => ({ ...p, vinylPanelWidthFt: Number(e.target.value) }))}
-                            disabled={!selectedStyle}
-                          >
-                            {vinylAllowed.widths.map((w: number) => (
-                              <option key={w} value={String(w)}>{w}'</option>
-                            ))}
-                          </Select>
-                        </div>
-                      </div>
-
-                      <div className="mt-3">
-                        <div className="text-[11px] text-[var(--muted)] mb-1">Color</div>
-                        <div className="rounded-xl border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.04)] p-2">
-                          <div className="grid grid-cols-6 gap-2">
-                            {(() => {
-                              const preferredOrder = [
-                                "White",
-                                "Tan",
-                                "Khaki",
-                                "Gray",
-                                "Cedar woodgrain",
-                                "Cedar with black",
-                                "Coastal gray woodgrain",
-                                "Black"
-                              ];
-                              const allowed = (vinylAllowed.colors || []) as string[];
-                              const ordered = preferredOrder.filter((c) => allowed.includes(c));
-                              const remainder = allowed.filter((c) => !preferredOrder.includes(c));
-                              const colors = [...ordered, ...remainder];
-
-                              return colors.map((c) => {
-                                const sw = vinylColorSwatches[c] ?? { label: c, bg: "rgba(255,255,255,.10)", fg: "rgba(255,255,255,.92)", border: "rgba(255,255,255,.18)" };
-                                const active = String(materialsDetails.vinylColor) === c;
-                                return (
-                                  <button
-                                    key={c}
-                                    type="button"
-                                    data-no-swipe="true"
-                                    disabled={!selectedStyle}
-                                    onClick={() => changeVinyl(selectedStyle?.name ?? "", { vinylColor: c })}
-                                    className={
-                                      "h-10 rounded-lg border text-[11px] font-black transition-none " +
-                                      (active
-                                        ? "ring-2 ring-[rgba(255,214,10,.55)]"
-                                        : "")
-                                    }
-                                    style={{
-                                      background: sw.bg,
-                                      color: sw.fg,
-                                      borderColor: active ? "rgba(255,214,10,.65)" : sw.border
-                                    }}
-                                    aria-pressed={active}
-                                  >
-                                    {sw.label}
-                                  </button>
-                                );
-                              });
-                            })()}
-                          </div>
-                        </div>
-                      </div>
-
-                      {selectedStyle && vinylHasTops(selectedStyle.name) ? (
-                        <div className="mt-3">
-                          <div className="text-[11px] text-[var(--muted)] mb-1">Picket top</div>
-                          <Select value={materialsDetails.vinylTop} onChange={(e) => changeVinyl(selectedStyle.name, { vinylTop: e.target.value as VinylTop })}>
-                            <option value="Spade">Spade</option>
-                            <option value="Dogear">Dogear</option>
-                          </Select>
-                        </div>
-                      ) : null}
-
-                      {vinylCanUse4x4(vinylStyle, vinylColor, vinylHeight) ? (
-                        <div className="mt-3">
-                          <div className="text-[11px] text-[var(--muted)] mb-1">Post size</div>
-                          <Select
-                            value={String(materialsDetails.vinylPostSize)}
-                            onChange={(e) => setMaterialsDetails((p) => ({ ...p, vinylPostSize: Number(e.target.value) as VinylPostSize }))}
-                          >
-                            <option value="5">5x5</option>
-                            <option value="4">4x4</option>
-                          </Select>
-                        </div>
-                      ) : null}
-
-                      {activeCardSegments
-                        .filter((s) => isWalkGateSegment(s) || isDoubleGateSegment(s))
-                        .map((s) => {
-                          const kind: VinylGateKind = isDoubleGateSegment(s) ? "double" : "walk";
-                          const widths = vinylGateWidths(vinylStyle, vinylColor, vinylHeight, kind);
-                          return (
-                            <div key={s.id} className="mt-3">
-                              <div className="text-[11px] text-[var(--muted)] mb-1">
-                                {`Segment ${s.label} ${kind} gate${kind === "double" ? ", width of each side" : " width"}`}
-                              </div>
-                              {widths.length ? (
-                                <Select
-                                  aria-label={`Segment ${s.label} gate width`}
-                                  value={String(vinylGateWidth(widths, materialsDetails.vinylGateWidths?.[s.id]))}
-                                  onChange={(e) => {
-                                    const width = Number(e.target.value);
-                                    setMaterialsDetails((p) => ({ ...p, vinylGateWidths: { ...p.vinylGateWidths, [s.id]: width } }));
-                                  }}
-                                >
-                                  {widths.map((w) => (
-                                    <option key={w} value={String(w)}>{`${w}" (${money(vinylGateLine(vinylStyle, vinylColor, vinylHeight, w, kind).price)})`}</option>
-                                  ))}
-                                </Select>
-                              ) : (
-                                <div className="text-[12px] font-extrabold">Not in the Weatherables price file</div>
-                              )}
-                            </div>
-                          );
-                        })}
-
-                      {vinylUnpriced.length ? (
-                        <div role="alert" className="mt-3 rounded-xl border border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)] px-3 py-2 text-[12px] font-extrabold">
-                          No price for {vinylUnpriced.map((m) => m.name).join("; ")}. Type one in on the materials list.
-                        </div>
-                      ) : null}
-
-                      <div className="mt-3 grid grid-cols-2 gap-2">
-                        <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-3 py-2">
-                          <div className="text-[11px] text-[var(--muted)]">Panels</div>
-                          <div className="text-[14px] font-black">{vinylPartCount("panel")}</div>
-                        </div>
-                        <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-3 py-2">
-                          <div className="text-[11px] text-[var(--muted)]">Posts</div>
-                          <div className="text-[14px] font-black">{vinylPartCount("post") + (isRanchRail(vinylStyle) ? vinylPartCount("panel") : 0)}</div>
-                        </div>
-                      </div>
-
-                      <div className="mt-2 text-[11px] text-[var(--muted)]">
-                        {selectedStyle ? `${selectedStyle.name} · Weatherables retail prices, ${VINYL_PRICES_DATE}` : "Select a style"}
-                      </div>
-
-                      <div className="mt-3 rounded-xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-2">
-                        <div className="text-[11px] text-[var(--muted)] mb-2">Hardware</div>
-                        <div className="grid gap-2">
-                          {[
-                            { name: "1.5\" x 5.5\" U-mount", code: "AXBR!UMOUNT!1.5X5.5" },
-                            { name: "1.5\" x 5.5\" Post Hole Cover", code: "AXCP!CVR!1.5X5.5" },
-                            { name: "5\" x 5\" x 54\" Concrete Mount", code: "AXPT!CMOUNT!5X54" },
-                            { name: "4\" x 4\" x 36\" Concrete Mount", code: "AXPT!CMOUNT!4X36" },
-                            { name: "2\" x 3.5\" Post Hole Cover", code: "AXCP!CVR!1.75X3.5" },
-                            { name: "Hinged Screw Cap", code: "AXCP!SCREWCAP" },
-                            { name: "Self Tapping Screw", code: "AMFA!SCREWTAP-1.0ss" },
-                            { name: "2\" x 3.5\" U-mount", code: "AXBR!UMOUNT!2X3.5" },
-                            { name: "2\" x 6\" U-mount", code: "AXBR!UMOUNT!2X6" },
-                            { name: "1.5\" x 5.5\" External U-mount", code: "AXBR!UMOUNTEXT!1.5X5.5" }
-                          ].map((it) => (
-                            <div key={it.code} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-center">
-                              <div className="text-[12px] font-extrabold truncate">{it.name}</div>
-                              <div className="text-[11px] font-black text-[rgba(255,255,255,.92)] rounded-lg border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] px-2 py-1">
-                                {it.code}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="mt-3 grid gap-2">
-                        <div className="text-[11px] text-[var(--muted)]">Post selectors</div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] p-2">
-                            <div className="text-[11px] text-[var(--muted)] mb-1">Corner posts</div>
-                            <div className="grid grid-cols-3 gap-2">
-                              <PrimaryButton
-                                type="button"
-                                data-no-swipe="true"
-                                className="px-3 py-2 text-[12px]"
-                                onClick={() => setMaterialsDetails((p) => ({ ...p, vinylCornerPosts: Math.max(0, Math.floor(Number(p.vinylCornerPosts) || 0) - 1) }))}
-                              >
-                                -
-                              </PrimaryButton>
-                              <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-3 py-2 text-center font-black">
-                                {Math.max(0, Math.floor(Number(materialsDetails.vinylCornerPosts) || 0))}
-                              </div>
-                              <PrimaryButton
-                                type="button"
-                                data-no-swipe="true"
-                                className="px-3 py-2 text-[12px]"
-                                onClick={() => setMaterialsDetails((p) => ({ ...p, vinylCornerPosts: Math.max(0, Math.floor(Number(p.vinylCornerPosts) || 0) + 1) }))}
-                              >
-                                +
-                              </PrimaryButton>
-                            </div>
-                          </div>
-
-                          <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] p-2">
-                            <div className="text-[11px] text-[var(--muted)] mb-1">End posts</div>
-                            <div className="grid grid-cols-3 gap-2">
-                              <PrimaryButton
-                                type="button"
-                                data-no-swipe="true"
-                                className="px-3 py-2 text-[12px]"
-                                onClick={() => setMaterialsDetails((p) => ({ ...p, vinylEndPosts: Math.max(0, Math.floor(Number(p.vinylEndPosts) || 0) - 1) }))}
-                              >
-                                -
-                              </PrimaryButton>
-                              <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-3 py-2 text-center font-black">
-                                {Math.max(0, Math.floor(Number(materialsDetails.vinylEndPosts) || 0))}
-                              </div>
-                              <PrimaryButton
-                                type="button"
-                                data-no-swipe="true"
-                                className="px-3 py-2 text-[12px]"
-                                onClick={() => setMaterialsDetails((p) => ({ ...p, vinylEndPosts: Math.max(0, Math.floor(Number(p.vinylEndPosts) || 0) + 1) }))}
-                              >
-                                +
-                              </PrimaryButton>
-                            </div>
-                          </div>
-
-                          <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] p-2">
-                            <div className="text-[11px] text-[var(--muted)] mb-1">Blank posts</div>
-                            <div className="grid grid-cols-3 gap-2">
-                              <PrimaryButton
-                                type="button"
-                                data-no-swipe="true"
-                                className="px-3 py-2 text-[12px]"
-                                onClick={() => setMaterialsDetails((p) => ({ ...p, vinylBlankPosts: Math.max(0, Math.floor(Number(p.vinylBlankPosts) || 0) - 1) }))}
-                              >
-                                -
-                              </PrimaryButton>
-                              <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-3 py-2 text-center font-black">
-                                {Math.max(0, Math.floor(Number(materialsDetails.vinylBlankPosts) || 0))}
-                              </div>
-                              <PrimaryButton
-                                type="button"
-                                data-no-swipe="true"
-                                className="px-3 py-2 text-[12px]"
-                                onClick={() => setMaterialsDetails((p) => ({ ...p, vinylBlankPosts: Math.max(0, Math.floor(Number(p.vinylBlankPosts) || 0) + 1) }))}
-                              >
-                                +
-                              </PrimaryButton>
-                            </div>
-                          </div>
-
-                          <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] p-2">
-                            <div className="text-[11px] text-[var(--muted)] mb-1">3-way posts</div>
-                            <div className="grid grid-cols-3 gap-2">
-                              <PrimaryButton
-                                type="button"
-                                data-no-swipe="true"
-                                className="px-3 py-2 text-[12px]"
-                                onClick={() => setMaterialsDetails((p) => ({ ...p, vinylThreeWayPosts: Math.max(0, Math.floor(Number(p.vinylThreeWayPosts) || 0) - 1) }))}
-                              >
-                                -
-                              </PrimaryButton>
-                              <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-3 py-2 text-center font-black">
-                                {Math.max(0, Math.floor(Number(materialsDetails.vinylThreeWayPosts) || 0))}
-                              </div>
-                              <PrimaryButton
-                                type="button"
-                                data-no-swipe="true"
-                                className="px-3 py-2 text-[12px]"
-                                onClick={() => setMaterialsDetails((p) => ({ ...p, vinylThreeWayPosts: Math.max(0, Math.floor(Number(p.vinylThreeWayPosts) || 0) + 1) }))}
-                              >
-                                +
-                              </PrimaryButton>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] p-2">
-                          <div className="text-[11px] text-[var(--muted)] mb-1">Extra post stiffeners (2 per gate are already included)</div>
-                          <div className="grid grid-cols-3 gap-2">
-                            <PrimaryButton
-                              type="button"
-                              data-no-swipe="true"
-                              className="px-3 py-2 text-[12px]"
-                              onClick={() => setMaterialsDetails((p) => ({ ...p, vinylPostStiffeners: Math.max(0, Math.floor(Number(p.vinylPostStiffeners) || 0) - 1) }))}
-                            >
-                              -
-                            </PrimaryButton>
-                            <div className="rounded-xl border border-[rgba(255,255,255,.10)] bg-[rgba(255,255,255,.05)] px-3 py-2 text-center font-black">
-                              {Math.max(0, Math.floor(Number(materialsDetails.vinylPostStiffeners) || 0))}
-                            </div>
-                            <PrimaryButton
-                              type="button"
-                              data-no-swipe="true"
-                              className="px-3 py-2 text-[12px]"
-                              onClick={() => setMaterialsDetails((p) => ({ ...p, vinylPostStiffeners: Math.max(0, Math.floor(Number(p.vinylPostStiffeners) || 0) + 1) }))}
-                            >
-                              +
-                            </PrimaryButton>
-                          </div>
-                        </div>
-                      </div>
+                      <VinylOptions
+                        style={selectedStyle?.name ?? ""}
+                        styleKey={vinylStyle}
+                        details={materialsDetails}
+                        allowed={vinylAllowed}
+                        gates={activeCardSegments.filter((s) => isWalkGateSegment(s) || isDoubleGateSegment(s)).map((s) => ({ id: s.id, label: s.label, kind: isDoubleGateSegment(s) ? "double" : "walk" }))}
+                        panels={vinylPartCount("panel")}
+                        posts={vinylPartCount("post") + (isRanchRail(vinylStyle) ? vinylPartCount("panel") : 0)}
+                        unpriced={vinylUnpriced.map((m) => m.name)}
+                        change={(patch) => changeVinyl(selectedStyle?.name ?? "", patch)}
+                        set={(patch) => setMaterialsDetails((p) => ({ ...p, ...patch }))}
+                      />
                     </div>
                   ) : null}
 

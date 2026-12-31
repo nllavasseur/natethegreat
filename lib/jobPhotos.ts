@@ -1,9 +1,10 @@
 import type { DigTicket } from "./dig";
 import type { InstallPhoto } from "./installPhotos";
 import { combinePreInstall } from "./preInstallPhotos";
+import { vinylJobs, type VinylJob } from "./vinylSpecs";
 import { woodJobs, type WoodJob } from "./woodSpecs";
 
-export type JobPhoto = { src: string; note: string; isStyle?: boolean; isInstall?: boolean; install?: InstallPhoto; isFront?: boolean; dig?: DigTicket; wood?: WoodJob; isPdf?: boolean };
+export type JobPhoto = { src: string; note: string; isStyle?: boolean; isInstall?: boolean; install?: InstallPhoto; isFront?: boolean; dig?: DigTicket; wood?: WoodJob; vinyl?: VinylJob; isPdf?: boolean };
 
 function projectPhoto(d: any): JobPhoto[] {
   const src = String(d?.projectPhotoUrl || d?.projectPhotoDataUrl || "");
@@ -27,18 +28,17 @@ export function jobPhotos(...drafts: any[]): JobPhoto[] {
   return [...first(projectPhoto), ...first(stylePhotos), ...combinePreInstall(...drafts).preInstallPhotos.map((p) => ({ src: p.src, note: String(p.note || "") }))].filter((p) => !seen.has(p.src) && seen.add(p.src));
 }
 
-const asSlides = (jobs: WoodJob[]): JobPhoto[] => jobs.map((wood, i) => ({ src: `wood:${i}:${wood.name}`, note: "", isFront: true, wood }));
-export const woodSlides = (builds: Parameters<typeof woodJobs>[0]) => asSlides(woodJobs(builds));
+// How each fence is built, as pages for the swipe.
+export const buildSlides = (builds: Parameters<typeof woodJobs>[0]): JobPhoto[] => [
+  ...woodJobs(builds).map((wood, i) => ({ src: `wood:${i}:${wood.name}`, note: "", isFront: true, wood })),
+  ...vinylJobs(builds).map((vinyl, i) => ({ src: `vinyl:${i}:${vinyl.name}`, note: "", isFront: true, vinyl }))
+];
 // From the first copy of the job that says what fence it is.
 export function jobDrawings(...drafts: any[]): JobPhoto[] {
   for (const d of drafts) {
     const cards = (Array.isArray(d?.comboCards) ? d.comboCards : []).filter((c: any) => c?.selectedStyle?.name);
     const list = cards.length ? cards : d?.selectedStyle?.name ? [{ fenceType: d.selectedFenceType, selectedStyle: d.selectedStyle, materialsDetails: d.materialsDetails }] : [];
-    const segments = (Array.isArray(d?.segments) ? d.segments : []).filter((s: any) => s && !s.removed && Number(s.length) > 0);
-    // One with no fence of its own belongs to the first.
-    const cardOf = (s: any) => cards.find((c: any) => c.id && c.id === s.cardId) ?? list[0];
-    const runsOf = (c: any) => segments.filter((s: any) => cardOf(s) === c).map((s: any) => ({ label: String(s.label || ""), feet: Number(s.length), hasGate: s.gateType ? s.gateType !== "none" : Boolean(s.gate) }));
-    if (list.length) return woodSlides(list.map((c: any) => ({ fenceType: c.fenceType, style: c.selectedStyle.name, details: c.materialsDetails, runs: runsOf(c) })));
+    if (list.length) return buildSlides(list.map((c: any) => ({ fenceType: c.fenceType, style: c.selectedStyle.name, details: c.materialsDetails })));
   }
   return [];
 }
