@@ -19,7 +19,7 @@ import { assignJobColors, readLocalJobColors, syncJobColors } from "@/lib/jobCol
 import { decideTimeOff, fetchTimeOff, isOffOn, timeOffChanged, timeOffDates, type TimeOff } from "@/lib/timeOff";
 import { clearCalendarPlace, readCalendarAsk, readCalendarReturn, saveCalendarPlace } from "@/lib/calendarPlace";
 import { openAuditorMap, openInGoogleMaps, openInMaps } from "@/lib/maps";
-import { CornerX } from "@/components/CloseX";
+import { CORNER_X_ROOM, CornerX } from "@/components/CloseX";
 import { dayCardStyle, useDaySwipe } from "@/lib/useDaySwipe";
 import { useSwipe } from "@/lib/useSwipe";
 import { keepAligned, pageScroller } from "@/lib/quotesPlace";
@@ -4123,7 +4123,7 @@ export default function CalendarPage() {
           onPointerMove={onDayPointerMove}
           onPointerUp={(e) => daySwipe.end(e)}
           onPointerCancel={(e) => daySwipe.end(e, true)}
-          style={{ touchAction: "pan-y" }}
+          style={{ touchAction: "pan-y", paddingTop: "calc(env(safe-area-inset-top) + 12px)", paddingBottom: CORNER_X_ROOM }}
         >
           <div
             className="absolute inset-0 bg-black/40"
@@ -4166,7 +4166,7 @@ export default function CalendarPage() {
                   ref={side ? undefined : dayCardRef}
                   data-side={side}
                   inert={side !== 0}
-                  className={"max-h-[calc(100dvh-2*env(safe-area-inset-bottom)-160px)] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4" + (side ? " absolute top-1/2 w-full -translate-y-1/2" : "")}
+                  className={"max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-184px)] overflow-y-auto overflow-x-hidden rounded-3xl border border-[rgba(255,255,255,.14)] bg-[rgba(20,30,24,.92)] shadow-glass backdrop-blur-ios p-4" + (side ? " absolute top-1/2 w-full -translate-y-1/2" : "")}
                   style={dayCardStyle(side)}
                 >
                   {renderDayEditor(side ? day : selected)}

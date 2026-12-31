@@ -16,7 +16,7 @@ import { fetchCrewPhone, readSavedCrewJob } from "@/lib/crewStore";
 import { isFor } from "@/lib/crewNotes";
 import { addDays, toKey } from "@/lib/schedule";
 import { isOffOn } from "@/lib/timeOff";
-import { CornerX } from "@/components/CloseX";
+import { CORNER_X_ROOM, CornerX } from "@/components/CloseX";
 import { dayCardStyle, useDaySwipe } from "@/lib/useDaySwipe";
 import { useSwipe } from "@/lib/useSwipe";
 
@@ -220,7 +220,7 @@ export default function CrewSchedulePage() {
           onPointerMove={(e) => daySwipe.move(e)}
           onPointerUp={(e) => daySwipe.end(e)}
           onPointerCancel={(e) => daySwipe.end(e, true)}
-          style={{ touchAction: "pan-y" }}
+          style={{ touchAction: "pan-y", paddingTop: "calc(env(safe-area-inset-top) + 12px)", paddingBottom: CORNER_X_ROOM }}
         >
           <div
             className="absolute inset-0 bg-black/50"
@@ -245,7 +245,7 @@ export default function CrewSchedulePage() {
                   ref={side ? undefined : dayCardRef}
                   data-side={side}
                   inert={side !== 0}
-                  className={"flex max-h-[calc(100dvh-2*env(safe-area-inset-bottom)-160px)] min-h-[45dvh] flex-col overflow-y-auto overflow-x-hidden overscroll-contain rounded-xl border border-[rgba(255,255,255,.2)] p-4 shadow-glass" + (side ? " absolute top-1/2 w-full -translate-y-1/2" : "")}
+                  className={"flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-184px)] min-h-[45dvh] flex-col overflow-y-auto overflow-x-hidden overscroll-contain rounded-xl border border-[rgba(255,255,255,.2)] p-4 shadow-glass" + (side ? " absolute top-1/2 w-full -translate-y-1/2" : "")}
                   style={dayCardStyle(side)}
                 >
                   {renderDay(d)}
