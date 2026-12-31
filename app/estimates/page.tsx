@@ -17,12 +17,12 @@ import { IconCamera, IconChevronRight, IconPhoto, IconRefresh, IconTrash } from 
 import { clearEstimateResume, readEstimateResume, saveEstimateForReload, saveEstimateForReturn } from "@/lib/estimateResume";
 import { NewPrice, OldMark, OldPrice } from "@/components/OldPrice";
 import AfdOptions from "@/components/AfdOptions";
-import { openSpecs, Schematic, SpecsButton, SpecsHost } from "@/components/Specs";
+import { openSpecs, Schematic, SpecsButton } from "@/components/Specs";
 import VinylDrawing from "@/components/VinylDrawing";
 import VinylOptions from "@/components/VinylOptions";
 import VinylSheet from "@/components/VinylSheet";
 import WoodSheet from "@/components/WoodSheet";
-import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
+import { hasVinylSpec, usualPick, vinylPick } from "@/lib/vinylSpecs";
 import { hasWoodSpec, isHeightLookOnly, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import SavePrompt from "@/components/SavePrompt";
 import WxOptions from "@/components/WxOptions";
@@ -7870,7 +7870,6 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
 
   return (
     <div className="vf-sharp min-h-[100dvh] space-y-4 pb-[calc(env(safe-area-inset-bottom)+120px)]" onPointerDownCapture={beforeTouch} onKeyDownCapture={beforeTouch} onPointerUpCapture={afterTouch} onClickCapture={afterTouch} onInputCapture={afterTouch} onChangeCapture={afterTouch}>
-      <SpecsHost />
       <PullToRefresh onUpdate={loadNewVersion} onCurrent={showUpToDate} />
       {portalReady && photoViewerSrc ? createPortal(
         <div className="vf-sharp fixed inset-0 z-[90] grid place-items-center p-3" data-no-swipe="true">
@@ -10704,7 +10703,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                           : "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)]")
                       }
                     >
-                      {selectedFenceType === "vinyl" && hasVinylSpec(st.name) && !vinylPhoto(st.name) ? <div className="grid aspect-[4/3] place-items-center overflow-hidden rounded-xl bg-[#c9d9cf]"><VinylDrawing name={st.name} pick={usualPick(st.name)} isSmall /></div> : (
+                      {selectedFenceType === "vinyl" && hasVinylSpec(st.name) ? <div className="grid aspect-[4/3] place-items-center overflow-hidden rounded-xl bg-[#c9d9cf]"><VinylDrawing name={st.name} pick={usualPick(st.name)} isSmall /></div> : (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={selectedFenceType === "wood" && hasWoodSpec(st.name) ? woodPhoto(st.name) : st.thumb}
@@ -10767,7 +10766,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                       <div className="absolute inset-0 z-[80]">
                         <SwipeGallery
                           items={previewOptions}
-                          drawn={(name) => (selectedFenceType === "vinyl" && hasVinylSpec(name) && !vinylPhoto(name) ? <VinylDrawing name={name} pick={usualPick(name)} isSmall /> : null)}
+                          drawn={(name) => (selectedFenceType === "vinyl" && hasVinylSpec(name) ? <VinylDrawing name={name} pick={usualPick(name)} isSmall /> : null)}
                           index={previewOptions.findIndex((st) => st.name === stylePreview.name)}
                           onIndexChange={(i) => setStylePreview(previewOptions[i])}
                           onTap={() => setStylePreview(null)}

@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import React from "react";
 import { createPortal } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
+import { JobSpecsCard } from "@/components/JobSpecs";
 import JobHours from "@/components/JobHours";
 import { LeadInfo } from "@/components/Leads";
 import SwipeBar from "@/components/SwipeBar";
@@ -602,6 +603,7 @@ export default function QuoteDetailPage() {
         ) : null}
       </GlassCard>
 
+      <JobSpecsCard draft={draft} />
       <Link href={`/jobs/${encodeURIComponent(id)}`} className="block">
         <PrimaryButton className="min-h-12 w-full">Job file: receipts, hours and profit</PrimaryButton>
       </Link>

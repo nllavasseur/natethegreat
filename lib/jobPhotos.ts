@@ -33,15 +33,14 @@ export const buildSlides = (builds: Parameters<typeof woodJobs>[0]): JobPhoto[] 
   ...woodJobs(builds).map((wood, i) => ({ src: `wood:${i}:${wood.name}`, note: "", isFront: true, wood })),
   ...vinylJobs(builds).map((vinyl, i) => ({ src: `vinyl:${i}:${vinyl.name}`, note: "", isFront: true, vinyl }))
 ];
-// From the first copy of the job that says what fence it is.
-export function jobDrawings(...drafts: any[]): JobPhoto[] {
-  for (const d of drafts) {
-    const cards = (Array.isArray(d?.comboCards) ? d.comboCards : []).filter((c: any) => c?.selectedStyle?.name);
-    const list = cards.length ? cards : d?.selectedStyle?.name ? [{ fenceType: d.selectedFenceType, selectedStyle: d.selectedStyle, materialsDetails: d.materialsDetails }] : [];
-    if (list.length) return buildSlides(list.map((c: any) => ({ fenceType: c.fenceType, style: c.selectedStyle.name, details: c.materialsDetails })));
-  }
-  return [];
+// The fences on a job, each with its style and how it's built.
+export function fencesOf(d: any): Array<{ fenceType: string; style: string; details: any }> {
+  const cards = (Array.isArray(d?.comboCards) ? d.comboCards : []).filter((c: any) => c?.selectedStyle?.name);
+  const list = cards.length ? cards : d?.selectedStyle?.name ? [{ fenceType: d.selectedFenceType, selectedStyle: d.selectedStyle, materialsDetails: d.materialsDetails }] : [];
+  return list.map((c: any) => ({ fenceType: String(c.fenceType || ""), style: String(c.selectedStyle.name), details: c.materialsDetails }));
 }
+// From the first copy of the job that says what fence it is.
+export const jobDrawings = (...drafts: any[]): JobPhoto[] => buildSlides(drafts.map(fencesOf).find((list) => list.length) ?? []);
 
 function loads(src: string) {
   return new Promise<boolean>((resolve) => {

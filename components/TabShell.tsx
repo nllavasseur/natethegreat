@@ -11,6 +11,7 @@ import OfficeNotePopup from "./OfficeNotePopup";
 import TabBadge from "./TabBadge";
 import { SignedFiler } from "./ContractActions";
 import PhotoHost from "./PhotoHost";
+import { SpecsHost } from "./Specs";
 import TopBar from "./TopBar";
 import { HOME, PAGE_TABS, savePlace, swipeNav } from "@/lib/pageTabs";
 import { rememberPage } from "@/lib/afterSignIn";
@@ -408,6 +409,7 @@ function OfficeShell({ children }: { children: React.ReactNode }) {
         >
           <TopBar />
           <OfficeNotePopup onCount={setUnreadNotes} />
+          <SpecsHost />
           <PhotoHost />
           <SignedFiler />
           <nav aria-label="Top navigation">

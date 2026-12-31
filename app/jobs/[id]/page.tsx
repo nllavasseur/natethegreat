@@ -6,6 +6,7 @@ import React from "react";
 import { askedFor, doneAsking } from "@/lib/openFrom";
 import { keepAligned } from "@/lib/quotesPlace";
 import { createPortal } from "react-dom";
+import { JobSpecsCard } from "@/components/JobSpecs";
 import DigTickets from "@/components/DigTickets";
 import AddJobFile, { FILE_KINDS, fileTitle } from "@/components/AddJobFile";
 import JobBillMenu from "@/components/JobBillMenu";
@@ -200,6 +201,8 @@ export default function JobFilePage() {
               </>
             )}
           </GlassCard>
+
+          <JobSpecsCard draft={draft} />
 
           <div data-show="contract" className="scroll-mt-32 empty:hidden"><ContractsCard jobId={id} signHref={`/estimates/contract?draft=${encodeURIComponent(id)}&sign=1`} files={fileList} to={{ name: String(draft.customerName || ""), phone: String(draft.phoneNumber || ""), email: String(draft.email || ""), total: Number(draft.totals?.total) || 0, was: null }} /></div>
 
