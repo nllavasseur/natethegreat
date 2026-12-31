@@ -18,7 +18,8 @@ import { customerFirstName } from "@/lib/contractEmail";
 import { assignJobColors, readLocalJobColors, syncJobColors } from "@/lib/jobColors";
 import { decideTimeOff, fetchTimeOff, isOffOn, timeOffChanged, timeOffDates, type TimeOff } from "@/lib/timeOff";
 import { clearCalendarPlace, readCalendarAsk, readCalendarReturn, saveCalendarPlace } from "@/lib/calendarPlace";
-import { openAuditorMap, openInGoogleMaps, openInMaps } from "@/lib/maps";
+import { openInGoogleMaps, openInMaps } from "@/lib/maps";
+import { auditorNote, hasAuditorMap, openAuditorMap } from "@/lib/county";
 import { CORNER_X_ROOM, CornerX } from "@/components/CloseX";
 import { dayCardStyle, useDaySwipe } from "@/lib/useDaySwipe";
 import { useSwipe } from "@/lib/useSwipe";
@@ -3593,6 +3594,17 @@ export default function CalendarPage() {
     { label: "Site revisit", note: "Any quote, even sold or complete", onSelect: () => openPicker("visit") }
   ];
 
+  // Read when the menu opens, since the county can come in after the day is drawn.
+  const auditorAction = (address: string): MenuAction => ({
+    label: "Auditor map",
+    get note() {
+      return address ? auditorNote(address) : undefined;
+    },
+    get disabled() {
+      return !address || !hasAuditorMap(address);
+    },
+    onSelect: () => openAuditorMap(address)
+  });
   const renderDayEditor = (day: Date) => {
     const dayJobs = jobsForDay(day);
     const dayBlocks = blockedDays.byKey.get(toKey(day)) ?? [];
@@ -3730,7 +3742,7 @@ export default function CalendarPage() {
                         }
                       },
                       { label: "Navigate", disabled: !address, onSelect: () => openInMaps(address) },
-                      { label: "Auditor map", disabled: !address, onSelect: () => void openAuditorMap(address) },
+                      auditorAction(address),
                       {
                         label: "Edit quote",
                         divider: true,
@@ -3852,7 +3864,7 @@ export default function CalendarPage() {
                           saveCalendarPlace({ month: toKey(cursor), day: toKey(day), pageTop: pageScroller()?.scrollTop ?? 0, jobId: String(j.id), jobTop: box && card ? box.getBoundingClientRect().top - card.getBoundingClientRect().top : 80 });
                           router.push(`/jobs/${encodeURIComponent(String(j.id))}?from=calendar`);
                         } },
-                      ...(isEstimate ? [{ label: "Auditor map", disabled: !address.trim(), onSelect: () => void openAuditorMap(address.trim()) }] : []),
+                      ...(isEstimate ? [auditorAction(address.trim())] : []),
                       ...(isEstimate
                         ? [
                             { label: "Edit", divider: true, onSelect: () => openEstimateFormForEdit(j) },

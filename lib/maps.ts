@@ -30,6 +30,3 @@ export function openInGoogleMaps(address: string) {
   window.addEventListener("blur", stop, { once: true });
   window.location.href = `comgooglemaps://?q=${q}`;
 }
-
-// The Franklin County Auditor's parcel map, which searches for whatever comes after find=.
-export const openAuditorMap = (address: string) => window.open(`https://gis.franklincountyohio.gov/parcelviewer/?find=${encodeURIComponent(address)}`, "_blank", "noopener");
