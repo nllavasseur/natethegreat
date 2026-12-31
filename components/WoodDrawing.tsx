@@ -1,3 +1,4 @@
+import { feetInches, inches } from "@/lib/tape";
 import type { WoodBuild } from "@/lib/woodSpecs";
 
 const WOODS: Array<[RegExp, string, string]> = [
@@ -13,14 +14,15 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
   const dark = b.wood === "Poplar" ? "#c7b581" : /cedar/i.test(b.wood) ? "#b0763f" : "#bfab75";
   const across = b.centersFt * 12;
   const p = b.postIn;
-  const tall = b.heightIn;
+  const tall = b.isFramed && b.postTopIn ? b.postTopIn + (b.hasCap ? 1.5 : 0) : b.heightIn;
   const [left, top] = [12, 20];
   const ground = top + tall;
   const right = left + across;
   const inside = [left + p / 2, right - p / 2] as const;
-  const wide = right + 30;
+  const wide = right + 34;
   const isShadow = b.pickets && b.pickets.layout !== "side";
-  const deep = ground + (isShadow ? 56 : 30);
+  const under = ground + Math.max(b.depthIn, 24);
+  const deep = under + (isShadow ? 32 : 6);
   const wood = { fill, stroke: edge, strokeWidth: 0.5 };
   const back = { fill: dark, stroke: edge, strokeWidth: 0.5 };
   const size = across > 100 ? 6 : 5;
@@ -36,9 +38,9 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
   const capIn = b.hasCap ? 1.5 : 0;
   const bodyTop = top + capIn;
 
-  // From the top of the post, not the cap.
-  const postTop = bodyTop - over;
-  const middle = postTop + b.middleIn;
+  // From the top of the post, not the cap or the pickets.
+  const postTop = b.postTopIn ? ground - b.postTopIn : bodyTop - over;
+  const markOf = (what: string) => b.marks.find((m) => m.what.includes(what));
 
   const pickets = (from: number, to: number, y: number, bottom: number) => {
     if (!b.pickets) return null;
@@ -58,7 +60,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
     return layout === "side" ? list.map((i) => one(i, 0, wood, isEared)) : <>{list.map((i) => one(i, 0, back, isEared))}{[-1, ...list].map((i) => (from + i * spacing + spacing / 2 < from ? null : one(i, spacing / 2, wood, isEared)))}</>;
   };
   // Behind the pickets, so just their outline.
-  const railYs = b.rails === 2 ? [b.isScalloped ? 0.26 : 0.16, 0.84] : b.rails === 4 ? [0.09, 0.36, 0.63, 0.9] : [b.isScalloped ? 0.24 : 0.12, 0.5, 0.88];
+  const railYs = b.marks.length && !b.isFramed ? b.marks.map((m) => (postTop + m.at + 1.75 - top) / tall) : b.rails === 2 ? [b.isScalloped ? 0.26 : 0.16, 0.84] : b.rails === 4 ? [0.09, 0.36, 0.63, 0.9] : [b.isScalloped ? 0.24 : 0.12, 0.5, 0.88];
 
   const mesh = (y0: number, y1: number, step: number) => (
     <g stroke="#6d757a" strokeWidth={step > 3 ? 0.55 : 0.3}>
@@ -96,18 +98,18 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
     }
     if (b.mesh === "cattle" || b.kind === "wood_wire_mesh") {
       const railIn = b.mesh === "cattle" ? 3.5 : 5.5;
-      return <>{mesh(bodyTop, ground - 3, b.mesh === "cattle" ? 6 : 3)}{board("t", left, bodyTop, across, railIn)}{board("b", left, ground - 3 - railIn, across, railIn)}</>;
+      return <>{mesh(bodyTop, ground - 2, b.mesh === "cattle" ? 6 : 3)}{board("t", left, bodyTop, across, railIn)}{board("b", left, ground - 2 - railIn, across, railIn)}</>;
     }
     if (!b.pickets) {
-      const step = (tall - 3 - 5.5) / (b.rails - 1);
-      return <>{b.mesh ? mesh(top, ground - 3, 3) : null}{Array.from({ length: b.rails }, (_, i) => board(i, left - p / 2, top + i * step, across + p, 5.5))}</>;
+      const step = (tall - 2 - 5.5) / (b.rails - 1);
+      return <>{b.mesh ? mesh(top, ground - 2, 3) : null}{Array.from({ length: b.rails }, (_, i) => board(i, left - p / 2, top + i * step, across + p, 5.5))}</>;
     }
     if (b.isFramed) {
       const start = bodyTop + topBand;
-      const bottomRail = ground - 3 - 3.5;
+      const bottomRail = ground - 2 - 3.5;
       return (
         <>
-          {pickets(inside[0], inside[1], b.top ? start + 1 : bodyTop, ground - 3)}
+          {pickets(inside[0], inside[1], b.top ? start + 1 : bodyTop, ground - 2)}
           {b.top ? <rect x={inside[0]} y={bodyTop} width={inside[1] - inside[0]} height={topBand} fill="#eef3ea" /> : null}
           {b.top === "grid" ? [3.4, 6.6].map((y) => board(`g${y}`, inside[0], bodyTop + 1.5 + y, inside[1] - inside[0], 1.2)) : null}
           {b.top === "grid" || b.top === "spindles" ? Array.from({ length: Math.floor((inside[1] - inside[0]) / 5) }, (_, i) => board(`s${i}`, inside[0] + 3.5 + i * 5, bodyTop, 1.5, topBand)) : null}
@@ -123,13 +125,9 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
           ) : null}
           {board("top", inside[0], bodyTop, inside[1] - inside[0], b.top ? 1.8 : 3.5)}
           {b.top ? board("under", inside[0], start - 1.5, inside[1] - inside[0], 3.5) : null}
-          {b.hasMiddle ? board("mid", inside[0], b.middleIn ? middle : (start + bottomRail) / 2, inside[1] - inside[0], 3.5) : null}
+          {b.hasMiddle ? board("mid", inside[0], markOf("middle") ? postTop + markOf("middle")!.at : (start + bottomRail) / 2, inside[1] - inside[0], 3.5) : null}
           {b.isMiddleBehind ? (
-            <>
-              <path d={`M${inside[0]} ${(bodyTop + bottomRail) / 2}H${inside[1]}m0 3.5H${inside[0]}`} stroke={edge} strokeWidth="0.6" strokeDasharray="2 1.6" fill="none" />
-              <rect x={(left + right) / 2 - 27} y={(bodyTop + bottomRail) / 2 - 10} width="54" height="8" rx="1.5" fill="#eef3ea" />
-              <text {...text} x={(left + right) / 2} y={(bodyTop + bottomRail) / 2 - 4} textAnchor="middle">2x4 centered</text>
-            </>
+            <path d={`M${inside[0]} ${(bodyTop + bottomRail) / 2}H${inside[1]}m0 3.5H${inside[0]}`} stroke={edge} strokeWidth="0.6" strokeDasharray="2 1.6" fill="none" />
           ) : null}
           {board("bottom", inside[0], bottomRail, inside[1] - inside[0], 3.5)}
         </>
@@ -142,7 +140,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
   const above = (() => {
     if (!isShadow || !b.pickets) return null;
     const { spacing, width, layout } = b.pickets;
-    const y = ground + 36;
+    const y = under + 18;
     const zoom = 1.7;
     const n = Math.floor(across / zoom / spacing);
     const isBoth = layout === "shadow";
@@ -161,7 +159,9 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
   return (
     <svg viewBox={`0 0 ${wide} ${deep}`} className="w-full rounded-xl" role="img" aria-label={label}>
       <rect width={wide} height={deep} fill="#eef3ea" />
-      <rect y={ground} width={wide} height="5" fill="#7d9a63" />
+      <rect y={ground} width={wide} height={under - ground} fill="#d9cdb4" />
+      <rect y={ground} width={wide} height="2.5" fill="#7d9a63" />
+      {b.depthIn ? [left, right].map((x) => <rect key={`d${x}`} x={x - p / 2} y={ground} width={p} height={b.depthIn} {...back} />) : null}
       {b.isFramed || b.kind === "wood_horizontal" || !hasFrontPosts ? null : [left, right].map((x) => board(x, x - p / 2, top - over, p, tall + over))}
       {body}
       {b.isFramed || b.kind === "wood_basket_weave" || b.kind === "wood_wire_mesh" || b.kind === "wood_hog_wire" || b.kind === "wood_split_rail" ? [left, right].map((x) => board(`p${x}`, x - p / 2, bodyTop - over, p, ground - bodyTop + over)) : null}
@@ -169,19 +169,35 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
       {b.kind === "wood_four_rail_poplar" || b.kind === "wood_4_rail_wire_mesh" ? [left, right].map((x) => board(`f${x}`, x - 2.75, top - 1, 5.5, tall + 1)) : null}
       {b.hasCap ? board("cap", left - p / 2 - 1, top, across + p + 2, 1.5) : null}
       {b.hasPostCaps ? [left, right].map((x) => <path key={`cap${x}`} d={`M${x - p / 2 - 1} ${bodyTop - over}h${p + 2}v-1.2l-${p / 2 + 1} -2.4l-${p / 2 + 1} 2.4Z`} {...wood} />) : null}
-      <path {...line} d={`M${left} ${ground + 11}H${right}M${left} ${ground + 8}v6M${right} ${ground + 8}v6`} />
-      <text {...text} x={(left + right) / 2} y={ground + 19} textAnchor="middle">{`${b.centersFt}' post to post, on center`}</text>
-      {b.hasHeight ? (
+      {b.postTopIn && isBehind ? [left, right].map((x) => <rect key={`h${x}`} x={x - p / 2} y={postTop} width={p} height={ground - postTop} stroke={edge} strokeWidth="0.6" strokeDasharray="2 1.6" fill="none" />) : null}
+      <path {...line} d={`M${left} ${ground + 12}H${right}M${left} ${ground + 9}v6M${right} ${ground + 9}v6`} />
+      <text {...text} x={(left + right) / 2} y={ground + 20.5} textAnchor="middle">{`${feetInches(across)} at most, center to center`}</text>
+      {b.postTopIn || b.hasHeight ? (
         <>
-          <path {...line} d={`M${right + 10} ${top}V${ground}M${right + 7} ${top}h6M${right + 7} ${ground}h6`} />
-          <text {...text} x={right + 13} y={top + tall / 2 + 2}>{tall % 12 ? `${Math.floor(tall / 12)}'${tall % 12}"` : `${tall / 12}'`}</text>
+          <path {...line} d={`M${right + 10} ${b.postTopIn ? postTop : top}V${ground}M${right + 7} ${b.postTopIn ? postTop : top}h6M${right + 7} ${ground}h6`} />
+          <text {...text} x={right + 14} y={(ground + top) / 2 + 2}>{b.postTopIn ? inches(b.postTopIn) : feetInches(tall)}</text>
         </>
       ) : null}
-      {b.middleIn ? (
+      {b.depthIn ? (
         <>
-          <path {...line} d={`M${left + 26} ${postTop}V${middle}M${left + 23} ${postTop}h6M${left + 23} ${middle}h6`} />
-          <rect x={left + 29} y={(postTop + middle) / 2 - 4.5} width="17" height="9" rx="1.5" fill="#eef3ea" />
-          <text {...text} x={left + 37.5} y={(postTop + middle) / 2 + 2.2} textAnchor="middle">{`${b.middleIn}"`}</text>
+          <path {...line} d={`M${right + 10} ${ground}V${ground + b.depthIn}M${right + 7} ${ground + b.depthIn}h6`} />
+          <text {...text} x={right + 14} y={ground + b.depthIn / 2 + 2}>{inches(b.depthIn)}</text>
+        </>
+      ) : null}
+      {b.marks.length ? (
+        <>
+          <path {...line} d={`M${left + 26} ${postTop}V${postTop + b.marks.at(-1)!.at}M${left + 23} ${postTop}h6`} />
+          {b.marks.map((m) => {
+            const label = inches(m.at);
+            const w = label.length * size * 0.56 + 4;
+            return (
+              <g key={m.at}>
+                <path {...line} d={`M${left + 23} ${postTop + m.at}h6`} />
+                <rect x={left + 31} y={postTop + m.at - 4.5} width={w} height="9" rx="1.5" fill="#eef3ea" stroke="#1b241d" strokeWidth="0.3" />
+                <text {...text} x={left + 31 + w / 2} y={postTop + m.at + 2.2} textAnchor="middle">{label}</text>
+              </g>
+            );
+          })}
         </>
       ) : null}
       {above}

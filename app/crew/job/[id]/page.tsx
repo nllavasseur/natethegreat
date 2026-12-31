@@ -156,12 +156,12 @@ export default function CrewJobPage() {
   const feet = (n: number) => Math.round(n * 100) / 100;
   const lf = feet(fence.reduce((sum, s) => sum + s.length, 0));
   const tearOut = feet(job.segments.filter((s) => s.tearOut).reduce((sum, s) => sum + s.length, 0));
-  const drawings = woodSlides(job.builds ?? []);
-  const allPhotos = [...drawings, ...photos, ...(installPhotos ?? []).map((p) => ({ src: p.src, note: installPhotoCaption(p) }))];
   const canAdd = me.role === "crew";
   // A section with no style of its own belongs to the first.
   const all = job.builds ?? [];
   const buildOf = (s: CrewJob["segments"][number]) => all.find((b) => b.id && b.id === s.build) ?? all[0];
+  const drawings = woodSlides(all.map((b) => ({ ...b, runs: fence.filter((s) => buildOf(s) === b).map((s) => ({ label: s.label || "", feet: s.length, hasGate: s.gate !== "none" })) })));
+  const allPhotos = [...drawings, ...photos, ...(installPhotos ?? []).map((p) => ({ src: p.src, note: installPhotoCaption(p) }))];
   const builds = all
     .map((build) => ({
       build,

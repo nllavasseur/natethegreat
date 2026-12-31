@@ -34,8 +34,11 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - Still to do: make the `draft-photos` bucket private (signed links when showing photos, both phones updated, then switch).
 
 ## Wood spec sheets
-- Nate's build rules: picture framed with 3 pieces of trim has the top of the middle piece 22" below the top of the post, with the top cap above the
-  post. With 2 pieces, the middle 2x4 is centered between the top and bottom rails. The drawing is in the contract swipe and on the crew's job page.
+- Nate's build rules, measured with a tape hooked on top of the post: picture framed with 3 pieces of trim has the middle one's top edge at 22"; with
+  2, the middle 2x4 is centered between the top and bottom rails. A 6' one with a top cap or flat top has 74" of post, bottom rail 2" off the ground.
+  Standard 6' has 68" of post, top rail 2" down it and 6" below the picket tops, bottom rail's top 11" off the ground, the middle centered, 16' rails
+  staggered. Posts go 27" deep (8') or 36" (10'). Runs are spaced evenly. Ask him for a style that isn't here; don't guess.
+- The drawing is in the contract swipe and on the crew's job page.
 - `lib/woodSpecs.ts` repeats the wood rules in `app/estimates/page.tsx` to describe and draw each style. It doesn't price anything. If a rule changes
   there, change it here too.
 

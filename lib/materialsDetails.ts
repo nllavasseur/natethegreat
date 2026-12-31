@@ -269,6 +269,8 @@ export function styleDefaults(name: string): MaterialsDetails {
       postCaps: false,
       topCaps: true
     };
+  } else if (styleName === "2 trim picture framed") {
+    overrides = { postSize: 10 };
   } else if (styleName === "4' picture framed") {
     overrides = {
       woodType: "Pressure treated",

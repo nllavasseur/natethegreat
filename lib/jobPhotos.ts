@@ -34,7 +34,11 @@ export function jobDrawings(...drafts: any[]): JobPhoto[] {
   for (const d of drafts) {
     const cards = (Array.isArray(d?.comboCards) ? d.comboCards : []).filter((c: any) => c?.selectedStyle?.name);
     const list = cards.length ? cards : d?.selectedStyle?.name ? [{ fenceType: d.selectedFenceType, selectedStyle: d.selectedStyle, materialsDetails: d.materialsDetails }] : [];
-    if (list.length) return woodSlides(list.map((c: any) => ({ fenceType: c.fenceType, style: c.selectedStyle.name, details: c.materialsDetails })));
+    const segments = (Array.isArray(d?.segments) ? d.segments : []).filter((s: any) => s && !s.removed && Number(s.length) > 0);
+    // One with no fence of its own belongs to the first.
+    const cardOf = (s: any) => cards.find((c: any) => c.id && c.id === s.cardId) ?? list[0];
+    const runsOf = (c: any) => segments.filter((s: any) => cardOf(s) === c).map((s: any) => ({ label: String(s.label || ""), feet: Number(s.length), hasGate: s.gateType ? s.gateType !== "none" : Boolean(s.gate) }));
+    if (list.length) return woodSlides(list.map((c: any) => ({ fenceType: c.fenceType, style: c.selectedStyle.name, details: c.materialsDetails, runs: runsOf(c) })));
   }
   return [];
 }
