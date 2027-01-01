@@ -42,6 +42,11 @@ export type DriveGate = {
   // much is on its left. Missing on ones saved before those were counted, and those keep their math.
   spot?: "middle" | "end" | "typed";
   spotLeft?: number | null;
+  // What goes on a wood one's steel frame: 2x4s on each side, and picture framing's top cap and trim. Missing
+  // on ones saved before these were asked, and those keep their math.
+  woodRails?: number;
+  topCap?: boolean;
+  trim?: boolean;
   postsIncluded: boolean;
   // Vinyl's frame. Missing on ones saved before this was priced, and those keep their price.
   coat?: "add" | "included" | "none";
@@ -73,7 +78,7 @@ export function newDriveGate(build: DriveBuild): DriveGate {
     build, by: "opening", opening: null, leaf: null, height: null, postGap: 1, middleGap: 1, groundGap: null,
     swing: "in", hinge: "left", first: "right", frameFaces: "house", removable: "top",
     hinges: isVinyl ? "weld" : "bolt", hingeTop: isVinyl ? 6 : null, hingeBottom: isVinyl ? 6 : null,
-    midRail: null, slot: 1.625, postWall: 0.1875, frameWall: 0.125, postDepth: 36, postAbove: 2, spot: "middle", spotLeft: null, postsIncluded: true, coat: isVinyl ? "add" : "none", coatColor: "Black", notes: ""
+    midRail: null, slot: 1.625, postWall: 0.1875, frameWall: 0.125, postDepth: 36, postAbove: 2, spot: "middle", spotLeft: null, woodRails: 3, topCap: false, trim: false, postsIncluded: true, coat: isVinyl ? "add" : "none", coatColor: "Black", notes: ""
   };
 }
 // Another build keeps the measurements, with that build's own hinges.
@@ -84,6 +89,7 @@ export const withBuild = (g: DriveGate, build: DriveBuild): DriveGate => {
 export const usualBuild = (fenceType: string, style: string): DriveBuild => (fenceType === "vinyl" ? "vinyl" : /rail|mesh|hog/i.test(style) ? "rail" : "wood");
 
 export type Box = { x: number; y: number; w: number; h: number };
+// length 0: sized to fit by the fabricator.
 export type Cut = { piece: string; size: string; each: number; total: number; length: number; ends: string };
 export type DriveSizes = {
   sides: 1 | 2;
@@ -183,14 +189,14 @@ export function driveSizes(g: DriveGate, kind: DriveKind, feet = 0): DriveSizes 
     const tube = `1" x 1" x ${wall(frameWall)} square tube`;
     const angle = `2" x 2" x ${wall(frameWall)} L`;
     const off = g.removable;
-    cut("Back frame, uprights", tube, 2, h);
-    cut("Back frame, top and bottom", tube, 2, w - t * 2);
+    const miter = "45° both ends, long point";
+    cut("Back frame, uprights", tube, 2, h, miter);
+    cut("Back frame, top and bottom", tube, 2, w, miter);
     cut("Brace", tube, 1, brace.length, degrees(brace.angle));
-    const miter = '45° both ends, long point';
     cut(off === "top" ? "L, bottom" : "L, top and bottom", angle, off === "top" ? 1 : 2, leaf, miter);
     cut(off === "top" ? "L, both sides" : off === "latch" ? "L, hinge side" : "L, latch side", angle, off === "top" ? 2 : 1, height, miter);
-    cut(`L, removable ${off === "top" ? "top" : `${off} side`}`, angle, 1, off === "top" ? leaf : height, `${miter}. Screws on`);
-    cut("Screw tabs", `3/4" x ${wall(frameWall)} flat bar`, 3, 1.5);
+    cut(`L, removable ${off === "top" ? "top" : `${off} side`}`, angle, 1, off === "top" ? leaf : height, `${miter}. Comes off`);
+    cut("Plates for the removable piece", `${wall(frameWall)} flat plate`, 3, 0, "Drilled for screws");
     panel = { w: leaf - PANEL_ROOM, h: height - PANEL_ROOM };
     if (panel.w > 96) warnings.push(`The panel would be ${sixteenths(panel.w)} wide. Weatherables panels stop at 96".`);
     if (off === "hinge" && isWelded) warnings.push("The hinge side comes off, so the hinges have to be welded to the 1x1 frame and not to the L.");

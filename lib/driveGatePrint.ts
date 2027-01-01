@@ -66,6 +66,11 @@ function leaf(g: DriveGate, z: DriveSizes, x: number, y: number, s: number, mirr
   }
   if (z.brace) out.push(path(`M${z.brace.points.map(([a, b]) => `${n2(X(a))} ${n2(y + b * s)}`).join("L")}Z`, metal));
   for (const t of z.tubes) out.push(box(t, metal));
+  if (g.build === "vinyl" && isBare) {
+    // The 1x1's corners are cut at 45.
+    const [x1, x2, y1, y2] = [z.tubes[0].x, z.tubes[1].x + 1, z.tubes[0].y, z.tubes[0].y + z.tubes[0].h];
+    for (const [cx, cy, dx, dy] of [[x1, y1, 1, 1], [x2, y1, -1, 1], [x1, y2, 1, -1], [x2, y2, -1, -1]]) out.push(line(X(cx), y + cy * s, X(cx + dx), y + (cy + dy) * s, `stroke="#fff" stroke-width="1.2"`));
+  }
   if (g.build === "vinyl") {
     // The L's face, seen through so the 1x1 behind it shows.
     out.push(rect(x, y, z.leaf * s, z.height * s, `fill="none" stroke="${edge}" stroke-width="1.6"`), rect(x + 2 * s, y + 2 * s, (z.leaf - 4) * s, (z.height - 4) * s, `fill="none" stroke="${isBare ? "#5b646a" : edge}" stroke-width="1" stroke-dasharray="5 3"`));
@@ -249,7 +254,7 @@ function removablePicture(g: DriveGate, z: DriveSizes, x: number, y: number, roo
     rect(x, y, room, 16, `fill="#5b646a" stroke="#111"`),
     ...spots.map((at) => rect(x + at * s - 7, y + 16, 14, 9, `fill="#9aa3a8" stroke="#111"`) + `<circle cx="${n2(x + at * s)}" cy="${n2(y + 20.5)}" r="2.2" fill="#fff" stroke="#111"/>` + line(x + at * s, y - 24, x + at * s, y, thin)),
     across(x + spots[0] * s, x + spots[1] * s, y - 18, sixteenths(long / 2 - SCREW_IN), 12), across(x + spots[1] * s, x + spots[2] * s, y - 18, sixteenths(long / 2 - SCREW_IN), 12),
-    ...wrap(`3 screws: one ${SCREW_IN}" in from each end, one in the middle. Weld a 3/4" tab to the L at each one, flush with its leg, and screw through the tab into the 1x1. FABRICATOR TO CONFIRM.`, 11.5, room).map((l, i) => words(x, y + 42 + i * 14, l, { size: 11.5, bold: true }))
+    ...wrap(`3 plates: one ${SCREW_IN}" in from each end, one in the middle. Fasten this piece to the 1x1 frame with the plates and screws, so it comes off. Do not weld it on.`, 11.5, room).map((l, i) => words(x, y + 42 + i * 14, l, { size: 11.5, bold: true }))
   ].join("");
 }
 
@@ -304,12 +309,12 @@ function secondPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob)
     if (i % 2) out.push(rect(PAD, y2, PAGE_W - PAD * 2, high, `fill="#f1f3f1"`));
     names.forEach((l, k) => out.push(words(cols[0], y2 + 15 + k * 13, l, { size: 12, bold: true })));
     sizes.forEach((l, k) => out.push(words(cols[1], y2 + 15 + k * 13, l, { size: 11.5 })));
-    out.push(words(cols[2] + 6, y2 + 15, c.each ? String(c.each) : "-", { size: 12 }), words(cols[3] + 8, y2 + 15, String(c.total), { size: 12, bold: true }), words(cols[4], y2 + 15, sixteenths(c.length), { size: 12.5, bold: true }));
+    out.push(words(cols[2] + 6, y2 + 15, c.each ? String(c.each) : "-", { size: 12 }), words(cols[3] + 8, y2 + 15, String(c.total), { size: 12, bold: true }), words(cols[4], y2 + 15, c.length ? sixteenths(c.length) : "To fit", { size: 12.5, bold: true }));
     ends.forEach((l, k) => out.push(words(cols[5], y2 + 15 + k * 13, l, { size: 10.5 })));
     y2 += high;
   });
   const notes = [
-    "Rails fit between the uprights. Lengths are finished sizes, before any weld shrink.",
+    isVinyl ? "All frame corners are cut at 45°. Those lengths are to the long point, before any weld shrink." : "Rails fit between the uprights. Lengths are finished sizes, before any weld shrink.",
     z.brace ? "Brace length is point to point, on center. It runs from the bottom hinge corner up to the latch side." : "",
     z.panel ? `Vinyl panel by Vasseur Fencing: ${sixteenths(z.panel.w)} x ${sixteenths(z.panel.h)}, ${sixteenths(PANEL_ROOM)} smaller than the gate each way. Keep welds out of the slot.` : g.build === "wood" ? "Wood boards by Vasseur Fencing." : "Wood rails and mesh by Vasseur Fencing.",
     isVinyl && g.hinges === "weld" ? "Weld hinges to the 1x1 frame, never to the piece that comes off." : ""

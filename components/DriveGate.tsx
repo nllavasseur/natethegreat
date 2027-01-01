@@ -13,6 +13,7 @@ export type GateRun = { id: string; label: string; feet: number; kind: DriveKind
 export type DriveTools = {
   fenceType: string;
   style: string;
+  isPictureFramed: boolean;
   job: { name: string; address: string };
   gateAt: (id: string) => DriveGate | null;
   priceAt: (id: string) => number;
@@ -175,6 +176,17 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
 
       {isVinyl ? <Choices<"add" | "included" | "none" | "unset"> label="Powder coating" value={g.coat ?? "unset"} options={[["add", "Add to the price"], ["included", "In fabricator's price"], ["none", "None"]]} onPick={(v) => v !== "unset" && set({ coat: v })} /> : null}
       {isVinyl && (g.coat === "add" || g.coat === "included") ? <label className="mt-2 grid gap-1 text-[13px] font-extrabold">Color<Input maxLength={40} className="min-h-11" value={g.coatColor ?? "Black"} onChange={(e) => set({ coatColor: e.target.value })} /></label> : null}
+      {g.build === "wood" && tools.fenceType === "wood" ? (
+        <>
+          <Choices<"0" | "2" | "3" | "4" | "unset"> label={isDouble ? "2x4s on each side" : "2x4s on the gate"} value={g.woodRails === undefined ? "unset" : (String(g.woodRails) as "3")} options={[["0", "None"], ["2", "2"], ["3", "3"], ["4", "4"]]} onPick={(v) => v !== "unset" && set({ woodRails: Number(v) })} />
+          {tools.isPictureFramed ? (
+            <div className="grid grid-cols-2 gap-3">
+              <Choices label="Top cap on the gate" value={g.topCap ? "yes" : "no"} options={[["yes", "Yes"], ["no", "No"]]} onPick={(v) => set({ topCap: v === "yes" })} />
+              <Choices label="Trim on the gate" value={g.trim === false ? "no" : "yes"} options={[["yes", "Yes"], ["no", "No"]]} onPick={(v) => set({ trim: v === "yes" })} />
+            </div>
+          ) : null}
+        </>
+      ) : null}
       {isVinyl ? null : <Choices label="Does the fabricator's price include the posts?" value={g.postsIncluded ? "yes" : "no"} options={[["yes", "Yes"], ["no", "No, we buy them"]]} onPick={(v) => set({ postsIncluded: v === "yes" })} />}
       <Money value={tools.priceAt(run.id)} onChange={(n) => tools.setPrice(run.id, n)} />
       <label className="mt-3 grid gap-1 text-[13px] font-extrabold">Notes for the fabricator

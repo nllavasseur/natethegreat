@@ -298,6 +298,8 @@ function picketEffectiveSpacingIn(raw: any) {
   return base;
 }
 
+const isPictureFramedKind = (kind: unknown) => /^wood_(picture_framed|am$|niko$|casto$)/.test(String(kind || ""));
+
 function woodTrimName(trimMaterial: "Pressure treated" | "Cedar" | "Cedar tone" | "Rough sawn cedar") {
   if (trimMaterial === "Rough sawn cedar") return "1x4 x 8' Rough Sawn Cedar Trim";
   if (isCedarLike(trimMaterial)) return "1x4 x 8' Cedar Trim";
@@ -4009,11 +4011,34 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         generated = around.pieces.length ? figure(around.pieces, around) : [];
         // Pickets and the like go across the gate too, when it's built like the fence.
         if (around.drives.every((g) => g.gate.build === usualBuild("wood", card.selectedStyle!.name))) {
-          for (const r of figure(around.covered, around).filter((x) => coversGate(x.name))) {
+          const isTrimAsked = around.drives.some((g) => g.gate.trim !== undefined);
+          for (const r of figure(around.covered, around).filter((x) => coversGate(x.name) && !(isTrimAsked && /\btrim\b/i.test(x.name)))) {
             const same = generated.findIndex((x) => x.name === r.name && x.unit === r.unit);
             if (same < 0) generated.push(r);
             else generated[same] = r;
           }
+        }
+        // What he puts on the gate's own frame.
+        const md = card.materialsDetails;
+        const isPictureFramed = isPictureFramedKind(woodStyleKind(card.selectedStyle!.name));
+        const isTrimAsked = around.drives.some((g) => g.gate.trim !== undefined);
+        const add = (name: string, qty: number) => {
+          if (qty <= 0) return;
+          const i = generated.findIndex((x) => x.name === name);
+          const unitPrice = i < 0 ? getUnitPriceFromMap({ materialUnitPrices, name }) : generated[i].unitPrice;
+          const total = qty + (i < 0 ? 0 : generated[i].qty);
+          const row: QuoteItem = { ...generated[i], section: "materials", name, qty: total, unit: "ea", unitPrice, lineTotal: Math.round(total * unitPrice * 100) / 100 };
+          if (i < 0) generated.push(row);
+          else generated[i] = row;
+        };
+        for (const { gate, kind, leaf } of around.drives) {
+          if (gate.build !== "wood") continue;
+          const sides = kind === "double" ? 2 : 1;
+          add(woodRail2x4Name(leaf <= 96 ? 8 : 16, md.railMaterial), (gate.woodRails ?? 0) * sides);
+          if (!isPictureFramed) continue;
+          // Both sides' caps come out of one 16 when they fit.
+          if (gate.topCap) add(woodRail2x4Name(16, md.topCapMaterial || md.railMaterial), Math.ceil((leaf * sides) / 192));
+          if (isTrimAsked && gate.trim !== false) add(woodTrimName(md.pictureFrameTrimMaterial || md.trimMaterial), Math.max(0, Math.floor(Number(md.pictureFrameTrimPieces) || 0)) * sides * Math.ceil(leaf / 90));
         }
         // Two 80s for each of the gate's own posts, like any other. Vinyl's are counted with its sleeves.
         const at = generated.findIndex((x) => /^(concrete|fast set) \d/i.test(x.name));
@@ -4704,6 +4729,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   const driveTools: DriveTools = {
     fenceType: selectedFenceType,
     style: selectedStyle?.name ?? "",
+    isPictureFramed: selectedFenceType === "wood" && isPictureFramedKind(woodStyleKind(selectedStyle?.name)),
     job: { name: customerName.trim(), address: projectAddress.trim() },
     gateAt: (id) => driveAt<DriveGate>(driveCards, activeComboCardId, id, "driveGates"),
     priceAt: (id) => Number(driveAt<number>(driveCards, activeComboCardId, id, "driveGatePrices")) || 0,
