@@ -53,7 +53,7 @@ export default function VinylOptions({ style, styleKey, details, allowed, gates,
   styleKey: string;
   details: MaterialsDetails;
   allowed: { heights: number[]; widths: number[] };
-  gates: Array<{ id: string; label: string; kind: VinylGateKind }>;
+  gates: Array<{ id: string; label: string; feet: number; kind: VinylGateKind }>;
   // On the estimate, but on another fence.
   otherGates: string[];
   panels: number;
@@ -133,6 +133,8 @@ export default function VinylOptions({ style, styleKey, details, allowed, gates,
         </div>
       ) : null}
 
+      {gates.length ? <div className="mt-5 text-[15px] font-black">Gates by run</div> : null}
+      {gates.length > 1 ? <div className="text-[13px]">Each one can be its own style and width.</div> : null}
       {gates.map((g) => <VinylGate key={g.id} fence={style} gate={g} pick={pick} details={details} priceOf={priceOf} set={set} />)}
       {otherGates.length ? <div role="status" className="mt-3 rounded-xl border border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)] px-3 py-2 text-[13px] font-extrabold">{otherGates.join(" and ")} {otherGates.length === 1 ? "is" : "are"} on a different combo card. Open that card to change {otherGates.length === 1 ? "it" : "them"}.</div> : null}
 

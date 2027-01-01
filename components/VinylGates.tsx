@@ -11,7 +11,7 @@ import { hasVinylSpec, type VinylPick } from "@/lib/vinylSpecs";
 import type { PriceOf } from "@/lib/weatherables";
 
 // One gate: how wide, and which style. It can be a different one than the fence.
-export default function VinylGate({ fence, gate, pick, details, priceOf, set }: { fence: string; gate: FenceGate & { label: string }; pick: VinylPick; details: MaterialsDetails; priceOf: PriceOf; set: (patch: Partial<MaterialsDetails>) => void }) {
+export default function VinylGate({ fence, gate, pick, details, priceOf, set }: { fence: string; gate: FenceGate & { label: string; feet: number }; pick: VinylPick; details: MaterialsDetails; priceOf: PriceOf; set: (patch: Partial<MaterialsDetails>) => void }) {
   const [isOpen, setIsOpen] = React.useState(false);
   const now = fenceGate(fence, details, gate);
   const title = `${gate.kind === "double" ? "Double gate" : "Walk gate"} on ${gate.label}`;
@@ -29,7 +29,8 @@ export default function VinylGate({ fence, gate, pick, details, priceOf, set }: 
   };
   return (
     <div className="mt-3 rounded-xl border border-[rgba(255,255,255,.16)] p-3">
-      <div className="text-[14px] font-black">{title}</div>
+      <div className="text-[15px] font-black">Run {gate.label}{gate.feet ? `, ${gate.feet}'` : ""}</div>
+      <div className="text-[13px] font-extrabold">{gate.kind === "double" ? "Double gate" : "Walk gate"}</div>
       {now.missing ? <div role="status" className="mt-1 text-[13px] font-extrabold text-[rgb(255,214,10)]">{now.missing} gates don&apos;t come this tall or in this color, so this is {now.style} again.</div> : null}
       {hasVinylSpec(fence) && now.widths.length ? <div className="mx-auto mt-2 max-w-[320px]"><VinylGateDrawing fence={fence} pick={pick} style={now.style} kind={gate.kind} /></div> : null}
       {now.widths.length ? (

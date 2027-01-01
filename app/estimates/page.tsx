@@ -31,7 +31,7 @@ import VinylOptions from "@/components/VinylOptions";
 import { withoutDoubledStiffeners } from "@/lib/vinylStiffeners";
 import VinylSheet from "@/components/VinylSheet";
 import WoodSheet from "@/components/WoodSheet";
-import { hasVinylSpec, usualPick, vinylPick } from "@/lib/vinylSpecs";
+import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
 import { hasWoodSpec, isHeightLookOnly, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import { CloseX } from "@/components/CloseX";
 import DetailsBar from "@/components/DetailsBar";
@@ -9086,7 +9086,13 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                             <span className={selectedStyle ? "font-extrabold capitalize" : "text-[var(--muted)]"}>{selectedStyle?.name || "Choose a style"}</span>
                             <IconChevronRight className="w-4 h-4 shrink-0 text-[var(--muted)]" />
                           </div>
-                          {selectedStyle?.thumb ? (
+                          {selectedFenceType === "vinyl" && selectedStyle && hasVinylSpec(selectedStyle.name) && !isVinylDrawn ? (
+                            <div className={"mt-2 grid gap-2 " + (vinylPhoto(selectedStyle.name) ? "grid-cols-2" : "max-w-[420px]")}>
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              {vinylPhoto(selectedStyle.name) ? <img src={vinylPhoto(selectedStyle.name)} alt={`${selectedStyle.name} photo`} className="aspect-[4/3] w-full rounded-xl border border-[rgba(255,255,255,.14)] bg-white object-cover" /> : null}
+                              <div className="grid aspect-[4/3] place-items-center overflow-hidden rounded-xl border border-[rgba(255,255,255,.14)] bg-[#c9d9cf]"><VinylDrawing name={selectedStyle.name} pick={vinylPick(materialsDetails)} isSmall /></div>
+                            </div>
+                          ) : selectedStyle?.thumb ? (
                             <div className={"mt-2 w-full rounded-xl overflow-hidden border border-[rgba(255,255,255,.14)] " + (selectedFenceType === "chainlink" || isVinylDrawn ? "aspect-[4/3] max-w-[420px]" : "h-36")}>
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img src={selectedStyle.thumb} alt="" className={"h-full w-full object-center " + (selectedFenceType === "chainlink" ? "bg-[#dfe8e1] object-contain" : isVinylDrawn ? "bg-[#c9d9cf] object-contain" : "object-cover")} />
@@ -11809,7 +11815,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                         styleKey={vinylStyle}
                         details={materialsDetails}
                         allowed={vinylAllowed}
-                        gates={activeCardSegments.filter((s) => isWalkGateSegment(s) || isDoubleGateSegment(s)).map((s) => ({ id: s.id, label: s.label, kind: isDoubleGateSegment(s) ? "double" : "walk" }))}
+                        gates={activeCardSegments.filter((s) => isWalkGateSegment(s) || isDoubleGateSegment(s)).map((s) => ({ id: s.id, label: s.label, feet: Number(s.length) || 0, kind: isDoubleGateSegment(s) ? "double" : "walk" }))}
                         otherGates={segments.filter((s) => !s.removed && !activeCardSegments.includes(s) && (isWalkGateSegment(s) || isDoubleGateSegment(s))).map((s) => `The ${isDoubleGateSegment(s) ? "double" : "walk"} gate on ${s.label}`)}
                         panels={vinylPartCount("panel")}
                         posts={vinylPartCount("post") + (isRanchRail(vinylStyle) ? vinylPartCount("panel") : 0)}
