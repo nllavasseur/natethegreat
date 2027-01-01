@@ -1,6 +1,6 @@
 import { BUILDS, driveSizes, isForPricing, toMake, PANEL_ROOM, POST, SCREW_IN, type DriveGate, type DriveKind, type DriveSizes } from "@/lib/driveGate";
 import { NATHAN } from "@/lib/salesperson";
-import { feetInches, sixteenths } from "@/lib/tape";
+import { sixteenths } from "@/lib/tape";
 
 export const PAGE_W = 816;
 export const PAGE_H = 1056;
@@ -42,8 +42,6 @@ const tick = `stroke="${INK}" stroke-width="1.6"`;
 const across = (x1: number, x2: number, y: number, label: string, size = 13) => line(x1, y, x2, y) + line(x1 - 4, y + 4, x1 + 4, y - 4, tick) + line(x2 - 4, y + 4, x2 + 4, y - 4, tick) + words((x1 + x2) / 2, y + size * 0.36, label, { size, bold: true, at: "middle", backed: true });
 const down = (x: number, y1: number, y2: number, label: string, size = 13) => line(x, y1, x, y2) + line(x - 4, y1 + 4, x + 4, y1 - 4, tick) + line(x - 4, y2 + 4, x + 4, y2 - 4, tick) + words(x + size * 0.36, (y1 + y2) / 2, label, { size, bold: true, at: "middle", turn: true, backed: true });
 const thin = `stroke="#7c857f" stroke-width=".7"`;
-// Both ways of reading a long one.
-const both = (n: number) => (n >= 24 ? `${sixteenths(n)}  (${feetInches(n)})` : sixteenths(n));
 
 // One side's steel. x, y: its top left corner. s: how many points to an inch. mirror: hinges on the right.
 function leaf(g: DriveGate, z: DriveSizes, x: number, y: number, s: number, mirror: boolean, isBare = false) {
@@ -114,7 +112,7 @@ export function drivePicture(g: DriveGate, kind: DriveKind) {
   const f = front(g, z, 40, 20, s);
   const ready = has(g.by === "opening" ? g.opening : g.leaf);
   const label = (v: string) => words(320, f.top - 24 < 14 ? 15 : f.top - 24, v, { size: 20, bold: true, at: "middle" });
-  return url(640, high + 34, rect(0, 0, 640, high + 34, `fill="#dfe8e1"`) + `<g transform="translate(0 22)">${f.art}</g>` + label(ready ? `${feetInches(z.opening)} opening${z.sides === 2 ? `, ${feetInches(z.leaf)} each side` : `, ${feetInches(z.leaf)} gate`}` : "Type in the width"));
+  return url(640, high + 34, rect(0, 0, 640, high + 34, `fill="#dfe8e1"`) + `<g transform="translate(0 22)">${f.art}</g>` + label(ready ? `${sixteenths(z.opening)} opening${z.sides === 2 ? `, ${sixteenths(z.leaf)} each side` : `, ${sixteenths(z.leaf)} gate`}` : "Type in the width"));
 }
 
 const STAMP = "Final size comes after the posts are set";
@@ -134,7 +132,7 @@ function frame(job: PrintJob, page: number, title: string, body: string, stamp =
     words(PAD, 110, [job.name, job.address].filter(Boolean).join(", ").slice(0, 95), { size: 13, bold: true }),
     body,
     line(PAD, PAGE_H - 48, PAGE_W - PAD, PAGE_H - 48),
-    words(PAGE_W / 2, PAGE_H - 30, "Shop drawing from field measurements. Not engineered. Check every size before cutting. Call with any questions.", { size: 11, at: "middle" })
+    words(PAGE_W / 2, PAGE_H - 30, "Shop drawing from field measurements. Not engineered. All sizes in inches. Check every size before cutting.", { size: 11, at: "middle" })
   ].join(""));
 }
 
@@ -161,16 +159,16 @@ function firstPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob) 
   const inner: [number, number] = [f.posts[0] + z.postWide * s, f.posts[1]];
   const out = [words(PAD, 134, "From the street", { size: 14, bold: true }), f.art];
   for (const at of inner) out.push(line(at, 158, at, 204, thin));
-  out.push(across(inner[0], inner[1], 162, `Opening ${both(z.opening)}${isVinyl ? ", sleeve to sleeve" : ""}${isForPricing(g) ? ", planned" : g.postsFirst ? ", measured" : ""}`));
+  out.push(across(inner[0], inner[1], 162, `Opening ${sixteenths(z.opening)}${isVinyl ? ", sleeve to sleeve" : ""}${isForPricing(g) ? ", planned" : g.postsFirst ? ", measured" : ""}`));
   f.starts.forEach((at) => {
-    out.push(line(at, 180, at, f.top, thin), line(at + z.leaf * s, 180, at + z.leaf * s, f.top, thin), across(at, at + z.leaf * s, 186, both(z.leaf), z.leaf * s < 170 ? 11 : 13));
+    out.push(line(at, 180, at, f.top, thin), line(at + z.leaf * s, 180, at + z.leaf * s, f.top, thin), across(at, at + z.leaf * s, 186, sixteenths(z.leaf), z.leaf * s < 170 ? 11 : 13));
   });
   const right = f.end + 30;
   for (const at of [f.top, f.bottom, f.ground, f.foot]) out.push(line(f.end, at, right + 6, at, thin));
-  out.push(down(right, f.top, f.bottom, both(z.height)), down(right, f.ground, f.foot, `${sixteenths(z.postLength - z.height - z.groundGap - (g.postAbove ?? 2))} deep`, 12));
+  out.push(down(right, f.top, f.bottom, sixteenths(z.height)), down(right, f.ground, f.foot, `${sixteenths(z.postLength - z.height - z.groundGap - (g.postAbove ?? 2))} deep`, 12));
   out.push(words(right + 8, (f.bottom + f.ground) / 2 + 4, `${sixteenths(z.groundGap)} gap`, { size: 12, bold: true }));
   const left = f.posts[0] - 30;
-  out.push(line(left - 6, 206, f.posts[0], 206, thin), line(left - 6, f.foot, f.posts[0], f.foot, thin), down(left, 206, f.foot, `Post ${both(z.postLength)}`));
+  out.push(line(left - 6, 206, f.posts[0], 206, thin), line(left - 6, f.foot, f.posts[0], f.foot, thin), down(left, 206, f.foot, `Post ${sixteenths(z.postLength)}`));
 
   // From above, the house at the top.
   const y0 = 576;
@@ -206,7 +204,7 @@ function firstPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob) 
     ["Hinges", g.hinges === "weld" ? `Welded${isVinyl ? "" : ", pin style"}. Centers ${sixteenths(z.hingeTop)} from the top and ${sixteenths(z.hingeBottom)} from the bottom of each side` : "Bolt-on, by Vasseur Fencing. Do not weld. Shown for reference"],
     ...(isVinyl && g.coat ? [["Finish", g.coat !== "none" ? `Powder coat${g.coatColor?.trim() ? `, ${g.coatColor.trim().toLowerCase()}` : ""}, after all welding. The removable piece too` : "No powder coat"] as [string, string]] : []),
     ["Frame faces", g.frameFaces === "house" ? "The house" : "The street"],
-    ["Run", [job.run, job.feet ? `${job.feet}'` : ""].filter(Boolean).join(", ") || "-"]
+    ["Run", job.run || "-"]
   ];
   const t = table(facts, planEnd + 14);
   out.push(t.art);
@@ -268,8 +266,8 @@ function secondPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob)
   const out = [
     words(PAD, 134, kind === "double" ? "Left side, from the street. The right side is its mirror image" : `Gate frame, from the street. Hinges on the ${g.hinge}`, { size: 14, bold: true }),
     leaf(g, z, x, y, s, mirror, true),
-    line(x, 160, x, y, thin), line(right, 160, right, y, thin), across(x, right, 166, both(z.leaf)),
-    line(x - 42, y, x, y, thin), line(x - 42, bottom, x, bottom, thin), down(x - 36, y, bottom, both(z.height)),
+    line(x, 160, x, y, thin), line(right, 160, right, y, thin), across(x, right, 166, sixteenths(z.leaf)),
+    line(x - 42, y, x, y, thin), line(x - 42, bottom, x, bottom, thin), down(x - 36, y, bottom, sixteenths(z.height)),
     words(mirror ? right + 6 : x - 6, bottom + 18, "HINGE", { size: 11, bold: true, at: mirror ? "start" : "end" }), words(mirror ? x - 6 : right + 6, bottom + 18, "LATCH", { size: 11, bold: true, at: mirror ? "end" : "start" })
   ];
   if (g.hinges === "weld") {

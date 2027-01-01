@@ -4709,7 +4709,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     priceAt: (id) => Number(driveAt<number>(driveCards, activeComboCardId, id, "driveGatePrices")) || 0,
     setGate: (id, gate) => setMaterialsDetails((p) => ({ ...p, driveGates: { ...p.driveGates, [id]: gate } })),
     setPrice: (id, price) => setMaterialsDetails((p) => ({ ...p, driveGatePrices: { ...p.driveGatePrices, [id]: price } })),
-    setKind: (id, kind) => patchSegment(id, { gateType: kind ?? "none", gate: kind === "walk" })
+    setKind: (id, kind) => patchSegment(id, { gateType: kind, gate: kind === "walk" })
   };
   const gateRuns: GateRun[] = activeCardSegments.map((s) => ({ id: String(s.id), label: s.label, feet: Number(s.length) || 0, kind: gateKindOf(s) }));
   const isBuilderStyle = selectedFenceType === "wood" && String(selectedStyle?.name || "").trim().toLowerCase() === "fence builder";
@@ -12252,7 +12252,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                       </div>
                     ) : null}
 
-                  {selectedFenceType === "wood" && gateRuns.length ? (
+                  {selectedFenceType === "wood" && gateRuns.some((r) => r.kind && driveTools.gateAt(r.id)) ? (
                     <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3 pt-0 lg:col-span-2">
                       <GateRuns runs={gateRuns} tools={driveTools} />
                     </div>

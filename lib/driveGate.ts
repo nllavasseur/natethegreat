@@ -1,4 +1,4 @@
-import { feetInches, sixteenths } from "@/lib/tape";
+import { sixteenths } from "@/lib/tape";
 
 // Custom driveway gates, welded by a fabricator. The sizes and steel are Nate's, from 2026-12-31. All in
 // inches, left and right as seen from the street. No prices are in here: the crew's app gets this too.
@@ -156,7 +156,7 @@ export function driveSizes(g: DriveGate, kind: DriveKind, feet = 0): DriveSizes 
   const postLength = postDepth + groundGap + height + postAbove;
   if (postLength > STICK_IN) problems.push("The posts are longer than a 20' stick.");
   const postWide = isVinyl ? SLEEVE : POST;
-  if (feet > 0 && opening + postWide * 2 > feet * 12 + 0.01) warnings.push(`The opening and posts are ${feetInches(opening + postWide * 2)}, which is wider than this ${feet}' run.`);
+  if (feet > 0 && opening + postWide * 2 > feet * 12 + 0.01) warnings.push(`The opening and posts are ${sixteenths(opening + postWide * 2)}, which is wider than this ${feet * 12}" run.`);
 
   const tubes: Box[] = [];
   const cuts: Cut[] = [];
@@ -189,7 +189,7 @@ export function driveSizes(g: DriveGate, kind: DriveKind, feet = 0): DriveSizes 
     cut(`L, removable ${off === "top" ? "top" : `${off} side`}`, angle, 1, off === "top" ? leaf : height, `${miter}. Screws on`);
     cut("Screw tabs", `3/4" x ${wall(frameWall)} flat bar`, 3, 1.5);
     panel = { w: leaf - PANEL_ROOM, h: height - PANEL_ROOM };
-    if (panel.w > 96) warnings.push(`The panel would be ${feetInches(panel.w)} wide. Weatherables panels stop at 8'.`);
+    if (panel.w > 96) warnings.push(`The panel would be ${sixteenths(panel.w)} wide. Weatherables panels stop at 96".`);
     if (off === "hinge" && isWelded) warnings.push("The hinge side comes off, so the hinges have to be welded to the 1x1 frame and not to the L.");
   } else {
     const t = 2;
@@ -278,11 +278,11 @@ export function driveLines(runs: DriveRun[]): DriveLine[] {
   const galvanized = new Map<string, number>();
   for (const r of runs) {
     const s = driveSizes(r.gate, r.kind);
-    const wide = (r.gate.by === "opening" ? r.gate.opening : r.gate.leaf) ? `, ${feetInches(s.opening)} opening` : "";
+    const wide = (r.gate.by === "opening" ? r.gate.opening : r.gate.leaf) ? `, ${sixteenths(s.opening)} opening` : "";
     lines.push({ name: `Driveway ${r.kind === "double" ? "double" : "single"} gate, ${BUILDS[r.gate.build].name.toLowerCase()}${wide}${r.label ? `, ${r.label}` : ""}`, qty: 1, id: r.id, price: r.price });
     if (r.gate.build === "vinyl") posts.push(s.postLength, s.postLength);
     else if (!r.gate.postsIncluded) {
-      const name = `Driveway gate galvanized post, 4x4 x ${Math.ceil(s.postLength / 12)}'`;
+      const name = `Driveway gate galvanized post, 4x4 x ${Math.ceil(s.postLength)}"`;
       galvanized.set(name, (galvanized.get(name) ?? 0) + 2);
     }
   }

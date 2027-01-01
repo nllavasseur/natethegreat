@@ -64,9 +64,9 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - `vinylGateStyles`: a gate can be another style than its fence, in the fence's colors, at catalog prices when that style comes in them.
 
 ## Driveway gates
-- Custom welded gates, built in Details on any wood or vinyl run (`driveGates`, by segment id). `lib/driveGate.ts` has the sizes, checks and cut list, `lib/driveGatePrint.ts`
+- Custom welded gates on any wood or vinyl run (`driveGates`, by segment id). Picked only with the gate button beside the segment length, then built in Details. `lib/driveGate.ts` has the sizes, checks and cut list, `lib/driveGatePrint.ts`
   draws the fabricator's two pages, which are also the PDF. Nate's numbers: 1" gaps at the posts and middle, 3/16" posts, 1/8" frame, vinyl hinges welded 6" from top and bottom
-  (to center), galvanized hinges usually bolt-on. The ground gap and the height have to be typed.
+  (to center), galvanized hinges usually bolt-on. The ground gap and the height have to be typed. Nate wants everything about these in inches, never feet, typed as decimals or fractions.
 - Price: what he types for the fabricator (`driveGatePrices`, never sent to the crew), plus vinyl's steel posts at $400 a 20' stick and powder coating at $800 a set (one for each gate). Replaces the regular gate, a wood gate's kit and
   framing, and a vinyl gate's 2 stiffeners. The gate breaks its run (`fenceAround`): each short piece beside it gets its own panels, 2x4s and posts, and pickets
   (or vinyl panels) cover the gate too, but not 2x4s, since its frame is steel. Its own 2 posts get concrete like any other. Estimates with no driveway gate never go through that.
