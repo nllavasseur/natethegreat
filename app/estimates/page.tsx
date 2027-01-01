@@ -19,6 +19,7 @@ import { NewPrice, OldMark, OldPrice } from "@/components/OldPrice";
 import AfdOptions from "@/components/AfdOptions";
 import { openSpecs, Schematic, SpecsButton } from "@/components/Specs";
 import VinylDrawing from "@/components/VinylDrawing";
+import { chainPicture } from "@/lib/chainPicture";
 import ChainDrawing from "@/components/ChainDrawing";
 import ChainOptions from "@/components/ChainOptions";
 import ChainSheet from "@/components/ChainSheet";
@@ -4546,6 +4547,11 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   const isDetailsChanged = Boolean(
     detailsUndo && JSON.stringify([detailsUndo.materialsDetails, detailsUndo.extraPosts, detailsUndo.extraPostSize, detailsUndo.takeoffPerPanelAddons, detailsUndo.fenceBuilder]) !== JSON.stringify([materialsDetails, extraPosts, extraPostSize, takeoffPerPanelAddons, fenceBuilder])
   );
+  // The picture on the estimate, and everywhere the job goes, is the chain link fence they built here.
+  const builtPicture = selectedFenceType === "chainlink" && selectedStyle && materialsDetails.chainLink ? chainPicture(selectedStyle.name, materialsDetails.chainLink, "photo") : "";
+  useEffect(() => {
+    if (builtPicture) setSelectedStyle((prev) => (prev && prev.thumb !== builtPicture ? { ...prev, thumb: builtPicture } : prev));
+  }, [builtPicture]);
   // How the style comes before anything's picked.
   const usualDetails = () => {
     if (!selectedStyle) return;
@@ -9051,9 +9057,9 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                             <IconChevronRight className="w-4 h-4 shrink-0 text-[var(--muted)]" />
                           </div>
                           {selectedStyle?.thumb ? (
-                            <div className="mt-2 w-full h-36 rounded-xl overflow-hidden border border-[rgba(255,255,255,.14)]">
+                            <div className={"mt-2 w-full rounded-xl overflow-hidden border border-[rgba(255,255,255,.14)] " + (selectedFenceType === "chainlink" ? "aspect-[4/3] max-w-[420px]" : "h-36")}>
                               {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={selectedStyle.thumb} alt="" className="h-full w-full object-cover object-center" />
+                              <img src={selectedStyle.thumb} alt="" className={"h-full w-full object-center " + (selectedFenceType === "chainlink" ? "bg-[#dfe8e1] object-contain" : "object-cover")} />
                             </div>
                           ) : null}
                         </button>
@@ -10762,11 +10768,11 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         ? createPortal(
           <div className="vf-sharp fixed inset-0 z-[60] flex items-center justify-center p-4" data-no-swipe="true">
             <div
-              className="absolute inset-0 bg-[rgba(0,0,0,.45)]"
+              className="absolute inset-0 touch-none bg-[rgba(0,0,0,.45)]"
               onClick={() => setStylePickerIdx(false)}
             />
             <div className="relative w-full max-w-[520px]">
-              <GlassCard className="p-4 max-h-[80dvh] overflow-y-auto">
+              <GlassCard className="p-4 max-h-[80dvh] overflow-y-auto overscroll-contain backdrop-blur-none [-webkit-backdrop-filter:none]">
                 <div className="flex items-center justify-between">
                   <div className="text-sm font-extrabold">Choose style</div>
                   <SecondaryButton onClick={() => setStylePickerIdx(false)}>Close</SecondaryButton>
@@ -10954,7 +10960,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         ? createPortal(
           <div className="vf-sharp fixed inset-0 z-[60] grid place-items-center p-4" data-no-swipe="true" onPointerDownCapture={beforeDetailsTouch} onKeyDownCapture={beforeDetailsTouch}>
             <div
-              className="absolute inset-0 bg-[rgba(0,0,0,.45)]"
+              className="absolute inset-0 touch-none bg-[rgba(0,0,0,.45)]"
               onClick={closeDetails}
             />
             <div className="relative w-full max-w-[980px]">

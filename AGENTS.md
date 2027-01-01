@@ -63,6 +63,7 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
   its sample job. It's figured for the whole fence at once, not by stretch like the others. A gate's opening comes out of its stretch, with fence on both sides unless it fills it.
 - Prices are what stores publish, some estimated (`isEstimate`). His supplier is Sharon Fence in Columbus (no public prices); he sends them a job's list for a quote before he sells it, so the app only has to be close. Three styles he sent (backstop, temporary, cage) need their own quotes, so they aren't in.
 - The photos he sent belong to other companies and aren't cleared for customers, so the app only uses its own drawings (`public/style-thumbs/chainlink`).
+  `lib/chainPicture.ts` draws the fence as picked, as an image, and that's saved as the job's style picture (`selectedStyle.thumb`).
 
 ## County
 - `components/County.tsx` shows the county for an address, from `/api/county` (Census Bureau, then OpenStreetMap). It's kept on the phone, not saved with the
