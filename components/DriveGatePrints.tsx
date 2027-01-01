@@ -20,7 +20,7 @@ export default function DriveGatePrints({ draft, job }: { draft: unknown; job: {
       {runs.map((r) => button(r.id, "Driveway gate", r.label))}
       {chain.map((r) => button(r.id, r.gate.type === "roll" ? "Rolling gate" : "Swing gate", r.label))}
       {open ? <DriveGatePrint gate={open.gate} kind={open.kind} job={{ ...job, run: open.label, feet: open.feet }} onClose={() => setOpenId("")} /> : null}
-      {openChain ? <ChainGatePrint gate={openChain.gate} kind={openChain.kind} fence={openChain.fence} job={{ ...job, run: openChain.label, feet: openChain.feet }} onClose={() => setOpenId("")} /> : null}
+      {openChain ? <ChainGatePrint gate={openChain.gate} kind={openChain.kind} fence={openChain.fence} mesh={openChain.mesh} job={{ ...job, run: openChain.label, feet: openChain.feet }} onClose={() => setOpenId("")} /> : null}
     </>
   );
 }

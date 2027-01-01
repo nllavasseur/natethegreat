@@ -16,9 +16,9 @@ export default function DriveGatePrint({ gate, kind, job, onClose }: { gate: Dri
   const draw = React.useCallback((j: PrintJob) => drivePages(gate, kind, j), [gate, kind]);
   return <GatePrint draw={draw} about={`${BUILDS[gate.build].name} ${kind === "double" ? "double" : "single"} gate`} what="Driveway gate" problems={sizes.problems} warnings={sizes.warnings} isPricing={isForPricing(gate)} job={job} onClose={onClose} />;
 }
-export function ChainGatePrint({ gate, kind, fence, job, onClose }: { gate: ChainGate; kind: DriveKind; fence: number; job: Job; onClose: () => void }) {
+export function ChainGatePrint({ gate, kind, fence, mesh, job, onClose }: { gate: ChainGate; kind: DriveKind; fence: number; mesh: string; job: Job; onClose: () => void }) {
   const sizes = chainGateSizes(gate, kind, fence, job.feet);
-  const draw = React.useCallback((j: PrintJob) => chainGatePages(gate, kind, fence, j), [fence, gate, kind]);
+  const draw = React.useCallback((j: PrintJob) => chainGatePages(gate, kind, fence, mesh, j), [fence, gate, kind, mesh]);
   return <GatePrint draw={draw} about={`${chainGateTitle(gate, kind)}, chain link`} what={gate.type === "roll" ? "Rolling gate" : "Swing gate"} problems={sizes.problems} warnings={sizes.warnings} isPricing={false} job={job} onClose={onClose} />;
 }
 

@@ -74,8 +74,8 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 
 ## Chain link gates made to order, and openers
 - `lib/chainGate.ts`: rolling (cantilever) and swing gates, saved in `materialsDetails.chainLink.custom` by run, so the crew's SQL already sends them. Sizes follow
-  ASTM F1184 and F900 (posts, pipe, 40% least tail); the tail is half the opening. The frame's price is typed, in `driveGatePrices` like a driveway gate's. Posts, rollers,
-  latch and mesh come out of `chainTakeoff`. Print: `lib/chainGatePrint.ts`.
+  ASTM F1184 and F900 (posts, pipe, 40% least tail); the tail is half the opening. The frame's price is typed, in `driveGatePrices` like a driveway gate's. Posts, rollers
+  and the latch come out of `chainTakeoff`. The fabricator installs the mesh; it's in his price unless `isOurMesh`. Print: `lib/chainGatePrint.ts`.
 - `lib/openers.ts`: LiftMaster openers matched by weight and length to any made to order gate, wood and vinyl driveway gates too. `gate.opener` has the pick, never a price.
   Nate mounts them; an electrician wires them, so the quote says wiring isn't included unless he types the electrician's price.
 

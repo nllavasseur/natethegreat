@@ -24,6 +24,8 @@ export type ChainGate = {
   postDepth: number | null;
   spot: "middle" | "left" | "right";
   opener?: OpenerPick | null;
+  // The fabricator puts the mesh on. True: with mesh from us, so it's on the materials list. Otherwise it's in his price.
+  isOurMesh?: boolean;
   notes: string;
 };
 export const newChainGate = (type: ChainGate["type"], isBig: boolean): ChainGate => ({

@@ -21,7 +21,7 @@ export type ChainGateTools = {
   priceOf: (name: string) => number;
 };
 
-function Builder({ run, gate: g, fence, tools, onChange }: { run: ChainGateRun; gate: Gate; fence: number; tools: ChainGateTools; onChange: (g: Gate) => void }) {
+function Builder({ run, gate: g, fence, mesh, tools, onChange }: { run: ChainGateRun; gate: Gate; fence: number; mesh: string; tools: ChainGateTools; onChange: (g: Gate) => void }) {
   const [isPrinting, setIsPrinting] = React.useState(false);
   const { kind } = run;
   const set = (patch: Partial<Gate>) => onChange({ ...g, ...patch });
@@ -68,19 +68,21 @@ function Builder({ run, gate: g, fence, tools, onChange }: { run: ChainGateRun; 
       </details>
 
       <OpenerPicker pick={g.opener} load={chainLoad(g, z)} isSized={g.opening !== null} priceOf={tools.priceOf} wiring={tools.priceAt(wiringPriceId(run.id))} onWiring={(n) => tools.setPrice(wiringPriceId(run.id), n)} onChange={(opener) => set({ opener, ...(opener && !isRoll ? { hingeKind: "bulldog" as const } : {}) })} />
-      <Money label="Fabricator's price for the frame" notes={["Your normal markup goes on top.", "Until you type it, the frame isn't in the total. The posts, rollers and mesh are."]} value={tools.priceAt(run.id)} onChange={(n) => tools.setPrice(run.id, n)} />
+      <Choices label="The fabricator puts the mesh on. Who supplies it?" value={g.isOurMesh ? "us" : "fab"} options={[["fab", "It's in his price"], ["us", "We give it to him"]]} onPick={(v) => set({ isOurMesh: v === "us" })} />
+      <div className="mt-1 text-[12px]">The print asks for {mesh}, to match the fence.{g.isOurMesh ? " It's added to your fabric rolls." : ""}</div>
+      <Money label="Fabricator's price for the gate" notes={["Your normal markup goes on top.", `Until you type it, the gate isn't in the total. Only the posts${g.isOurMesh ? ", mesh" : ""} and hardware are.`]} value={tools.priceAt(run.id)} onChange={(n) => tools.setPrice(run.id, n)} />
       <label className="mt-3 grid gap-1 text-[13px] font-extrabold">Notes for the fabricator
         <textarea rows={3} maxLength={500} value={g.notes} onChange={(e) => set({ notes: e.target.value })} className="w-full rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.08)] px-3 py-2 text-[16px] font-normal outline-none" />
       </label>
       {notes.length ? <div role="status" className="mt-3 rounded-xl border border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)] px-3 py-2 text-[13px] font-extrabold">{notes.map((p) => <div key={p} className="py-0.5">{p}</div>)}</div> : null}
       <PrimaryButton data-no-swipe="true" className="mt-3 min-h-12 w-full !text-[15px]" disabled={z.problems.length > 0} onClick={() => setIsPrinting(true)}>Fabricator print</PrimaryButton>
-      {isPrinting ? <ChainGatePrint gate={g} kind={kind} fence={fence} job={{ ...tools.job, run: run.label, feet: run.feet }} onClose={() => setIsPrinting(false)} /> : null}
+      {isPrinting ? <ChainGatePrint gate={g} kind={kind} fence={fence} mesh={mesh} job={{ ...tools.job, run: run.label, feet: run.feet }} onClose={() => setIsPrinting(false)} /> : null}
     </>
   );
 }
 
 // Every gate on a chain link fence. regular: what a ready-made one shows.
-export default function ChainGates({ runs, custom, fence, tools, openId, regular, onChange }: { runs: ChainGateRun[]; custom: Record<string, Gate | null> | undefined; fence: number; tools: ChainGateTools; openId: string; regular: (run: ChainGateRun) => React.ReactNode; onChange: (id: string, g: Gate) => void }) {
+export default function ChainGates({ runs, custom, fence, mesh, tools, openId, regular, onChange }: { runs: ChainGateRun[]; custom: Record<string, Gate | null> | undefined; fence: number; mesh: string; tools: ChainGateTools; openId: string; regular: (run: ChainGateRun) => React.ReactNode; onChange: (id: string, g: Gate) => void }) {
   const [opened, setOpened] = useOpened(openId);
   return runs.length ? (
     <>
@@ -91,10 +93,10 @@ export default function ChainGates({ runs, custom, fence, tools, openId, regular
         const isOpen = opened[run.id] ?? !g;
         const z = g ? chainGateSizes(g, run.kind, fence, run.feet) : null;
         const price = tools.priceAt(run.id);
-        const about = !g || !z ? null : z.problems.length ? { text: "Sizes still needed", isLeft: true, isNew: true } : { text: `${sixteenths(z.opening)} opening${g.opener ? ", with an opener" : ""}${price ? `, frame ${money(price)}` : ". No frame price yet"}`, isLeft: !price };
+        const about = !g || !z ? null : z.problems.length ? { text: "Sizes still needed", isLeft: true, isNew: true } : { text: `${sixteenths(z.opening)} opening${g.opener ? ", with an opener" : ""}${price ? `, ${money(price)}` : ". No price yet"}`, isLeft: !price };
         return (
           <GateCard key={run.id} id={run.id} look={look} name={g ? chainGateTitle(g, run.kind) : look.name} run={run} about={about} isOpen={isOpen} toggle={() => setOpened((p) => ({ ...p, [run.id]: !isOpen }))} hasEnd={Boolean(g)}>
-            {g ? <Builder run={run} gate={g} fence={fence} tools={tools} onChange={(next) => onChange(run.id, next)} /> : regular(run)}
+            {g ? <Builder run={run} gate={g} fence={fence} mesh={mesh} tools={tools} onChange={(next) => onChange(run.id, next)} /> : regular(run)}
           </GateCard>
         );
       })}

@@ -6,7 +6,7 @@ import ChainDrawing from "@/components/ChainDrawing";
 import { Section, Tile } from "@/components/OptionTile";
 import { Select } from "@/components/ui";
 import { Stepper } from "@/components/VinylOptions";
-import { CHAIN_POSTS, CHAIN_PRICES_DATE, chainFt, chainGauges, chainPick, chainSize, chainStyle, DOUBLE_WIDTHS, gateFt, SLAT_COLORS, WALK_WIDTHS, type ChainBottom, type ChainPick, type ChainTakeoff } from "@/lib/chainLink";
+import { CHAIN_POSTS, CHAIN_PRICES_DATE, chainFt, chainGauges, chainMesh, chainPick, chainSize, chainStyle, DOUBLE_WIDTHS, gateFt, SLAT_COLORS, WALK_WIDTHS, type ChainBottom, type ChainPick, type ChainTakeoff } from "@/lib/chainLink";
 
 const Choice = ({ isOn, onPick, children }: React.PropsWithChildren<{ isOn: boolean; onPick: () => void }>) => (
   <button type="button" data-no-swipe="true" aria-pressed={isOn} onClick={onPick} className={"min-h-11 rounded-xl border-2 px-2 text-[15px] font-extrabold " + (isOn ? "border-[rgba(255,214,10,.65)] bg-[rgba(255,214,10,.24)]" : "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.06)]")}>{children}</button>
@@ -80,7 +80,7 @@ export default function ChainOptions({ style, pick, gates, takeoff, unpriced, ha
         </>
       ) : null}
 
-      <ChainGates runs={gates} custom={p.custom} fence={p.height} tools={tools} openId={openGate} onChange={(id, g) => set({ custom: { ...p.custom, [id]: g } })} regular={(g) => (
+      <ChainGates runs={gates} custom={p.custom} fence={p.height} mesh={chainMesh(style, p)} tools={tools} openId={openGate} onChange={(id, g) => set({ custom: { ...p.custom, [id]: g } })} regular={(g) => (
         <label className="mt-2 grid gap-1 text-[13px] font-extrabold">Opening
           <Select aria-label={`Segment ${g.label} gate width`} value={String(gateFt(p, g.id, g.kind))} onChange={(e) => set({ gateWidths: { ...p.gateWidths, [g.id]: Number(e.target.value) } })}>
             {(g.kind === "double" ? DOUBLE_WIDTHS : WALK_WIDTHS).map((w) => <option key={w} value={String(w)}>{w}&apos;</option>)}

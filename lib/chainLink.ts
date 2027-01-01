@@ -306,7 +306,9 @@ export function chainTakeoff(name: string, saved: Partial<ChainPick> | null | un
   const atOwn = ends.filter((e) => e === "own").length;
   for (let i = ownEnds.length; i < atOwn; i++) ownEnds.push(customs[0]?.z.post ?? "4");
   const atEnd = nEnds - atGate - atOwn;
-  const meshFt = customs.reduce((n, c) => n + (c.z.mesh * c.z.sides) / 12, 0);
+  // Only when the fabricator is given ours to put on.
+  const meshed = customs.filter((c) => c.g.isOurMesh);
+  const meshFt = meshed.reduce((n, c) => n + (c.z.mesh * c.z.sides) / 12, 0);
   const bands = bandsPerEnd(p.height);
   const braces = rails + (p.bottom === "wire" ? 1 : 0);
   const rolls = up((fenceFt * WASTE + meshFt) / ROLL_FT);
@@ -322,7 +324,7 @@ export function chainTakeoff(name: string, saved: Partial<ChainPick> | null | un
     post("terminal", p.terminalPost, holes.terminal, terminal),
     post("gate", p.gatePost, holes.gate, gate),
     { name: names.rail(rail, p.color), qty: sum((l) => up(l / 20.5)) * rails, unit: "ea" },
-    { name: names.bar(p.height, p.color), qty: nEnds + customs.reduce((n, c) => n + c.z.sides * 2, 0), unit: "ea" },
+    { name: names.bar(p.height, p.color), qty: nEnds + meshed.reduce((n, c) => n + c.z.sides * 2, 0), unit: "ea" },
     ...joined((x) => names.band(x, p.color), atEnd * bands, atGate * bands),
     ...ownEnds.map((x): ChainLine => ({ name: names.band(x as ChainPost, p.color), qty: bands, unit: "ea" })),
     ...joined((x) => names.brace(x, p.color), atEnd * braces, atGate * braces),
@@ -357,6 +359,13 @@ export function chainTakeoff(name: string, saved: Partial<ChainPick> | null | un
   const concrete = line * feet(holes.line) + terminal * feet(holes.terminal) + gate * feet(holes.gate) + customs.reduce((n, c) => n + chainGatePosts(c.g, c.z).reduce((m, x) => m + x.qty * feet(x.hole), 0), 0);
   // 10% extra, at 0.6 cubic feet a bag.
   return { lines: [...merged.values()], concrete80: up((concrete * 1.1) / 0.6), posts: { line, terminal, gate: gate + customs.reduce((n, c) => n + chainGatePosts(c.g, c.z).reduce((m, x) => m + x.qty, 0), 0) }, fenceFt, rolls };
+}
+
+// The fence's mesh, for the fabricator to match on a gate.
+export function chainMesh(name: unknown, saved: Partial<ChainPick> | null | undefined) {
+  const s = chainStyle(name) ?? CHAIN_STYLES[0];
+  const p = chainPick(name, saved);
+  return [`${p.gauge} gauge`, `${weaveText(s.weave)} weave`, low(p.color), p.slats ? `${low(p.slats)} slats` : "", s.hasScreen ? "windscreen" : ""].filter(Boolean).join(", ");
 }
 
 export { ft as chainFt, size as chainSize, weaveText };

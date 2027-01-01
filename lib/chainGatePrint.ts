@@ -92,7 +92,7 @@ export function chainGatePicture(g: ChainGate, kind: ChainGateKind, fence: numbe
 
 const HEAD = (g: ChainGate) => (g.type === "roll" ? "ROLLING GATE" : "SWING GATE");
 
-function firstPage(g: ChainGate, kind: ChainGateKind, z: ChainGateSizes, job: PrintJob) {
+function firstPage(g: ChainGate, kind: ChainGateKind, z: ChainGateSizes, job: PrintJob, mesh: string) {
   const isRoll = g.type === "roll";
   const p0 = plan(g, z);
   const s = Math.min(620 / p0.wide, 290 / z.postLength);
@@ -167,7 +167,7 @@ function firstPage(g: ChainGate, kind: ChainGateKind, z: ChainGateSizes, job: Pr
     ...chainGatePosts(g, z).map((p): [string, string] => [`${p.what} (${p.qty})`, `${postName(p.post)}, ${sixteenths(p.length)} long. Hole ${p.hole[0]}" x ${p.hole[1]}"`]),
     ["Hardware", chainHardware(g, z).map((h) => `(${h.qty}) ${h.name.replace(/^Cantilever gate |^Chain link /, "")}`).join("; ")],
     ...(opener ? ([["Opener", `${opener.name}, by Vasseur Fencing. Wired by an electrician${opener.mount === "pad" ? ". On a concrete pad, not by fabricator" : ""}`]] as Array<[string, string]>) : []),
-    ["Mesh", "By Vasseur Fencing. Not by fabricator"],
+    ["Mesh", `Installed by fabricator${g.isOurMesh ? ". Vasseur Fencing supplies it" : ""}. ${mesh}`],
     ["Run", job.run || "-"]
   ];
   const t = table(facts, planEnd + 12);
@@ -202,7 +202,7 @@ function rollerPicture(z: ChainGateSizes, x: number, y: number, high: number) {
   ].join("");
 }
 
-function secondPage(g: ChainGate, kind: ChainGateKind, z: ChainGateSizes, job: PrintJob) {
+function secondPage(g: ChainGate, kind: ChainGateKind, z: ChainGateSizes, job: PrintJob, mesh: string) {
   const isRoll = g.type === "roll";
   const s = Math.min(690 / z.long, (isRoll ? 190 : 270) / z.frameHigh);
   const isLeft = isRoll ? z.sides === 1 && g.rolls === "left" : z.sides === 1 && g.hinge === "right";
@@ -230,6 +230,7 @@ function secondPage(g: ChainGate, kind: ChainGateKind, z: ChainGateSizes, job: P
     "Weld every joint all the way around. Coat the welds with cold galvanizing. Upright spacing is to centers.",
     isRoll && z.long > STOCK_IN ? `The rails are longer than a 21' pipe. Splice each with a sleeve inside, welded and ground smooth so the rollers pass over it. Put the top and bottom splices in different bays, and not in the ${sixteenths(z.opening / z.sides / 4)} in front of the first roller post.` : "",
     isRoll ? `Weld a stop near each end of ${z.sides === 2 ? "each frame" : "the frame"} so it can't roll off. Mark them at the job, fully open and fully closed.` : z.mid !== null && g.opener ? `The opener arm bolts to the middle rail. Its bracket goes on the post at the same height. The maker wants the arm's pivot 7" over and 7" back from the middle of the hinge.` : "",
+    `Mesh: ${mesh}. Put it on after the welds are coated, stretched tight with a tension bar at each end and tied to the rails, uprights and braces. It covers ${sixteenths(z.mesh)} x ${sixteenths(z.frameHigh)}${z.sides === 2 ? " on each side" : ""}${isRoll && z.mesh < z.long ? ", from the front to the red line" : ""}. ${g.isOurMesh ? "Vasseur Fencing supplies the mesh." : "Include it in the price."}${isRoll ? " Keep ties and bar ends off the top of the top rail and the bottom of the bottom rail, where the rollers run." : ""}`,
     `Pipe to buy: ${z.steel.map((x) => `${x.size}, ${Math.ceil(x.feet)} feet (${x.sticks} of 21')`).join("; ")}. Posts are on page 1.`,
     `${z.sides === 2 ? "Each side" : "The gate"} weighs about ${Math.round(z.weight)} lb with its mesh.${z.loads ? ` Closed, the front bottom roller carries about ${Math.round(z.loads.front)} lb and the back top roller holds down about ${Math.round(Math.max(0, z.loads.back))} lb. That's without wind, ice or anyone hanging on it.` : " That's before hardware."}`
   ].filter(Boolean);
@@ -241,7 +242,7 @@ function secondPage(g: ChainGate, kind: ChainGateKind, z: ChainGateSizes, job: P
   return frame(job, 2, "Frame and cut list", out.join(""), "", HEAD(g));
 }
 
-export function chainGatePages(g: ChainGate, kind: ChainGateKind, fence: number, job: PrintJob): string[] {
+export function chainGatePages(g: ChainGate, kind: ChainGateKind, fence: number, mesh: string, job: PrintJob): string[] {
   const z = chainGateSizes(g, kind, fence, job.feet);
-  return [firstPage(g, kind, z, job), secondPage(g, kind, z, job)];
+  return [firstPage(g, kind, z, job, mesh), secondPage(g, kind, z, job, mesh)];
 }
