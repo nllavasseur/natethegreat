@@ -146,6 +146,8 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
         <div className="mt-2 text-[13px]">Each post is {feetInches(z.postLength)} long.{isVinyl ? " Both are cut from 20' sticks, and those are on the materials list." : ""}</div>
       </Section>
 
+      {isVinyl ? <Choices<"add" | "included" | "none" | "unset"> label="Powder coating" value={g.coat ?? "unset"} options={[["add", "Add to the price"], ["included", "In fabricator's price"], ["none", "None"]]} onPick={(v) => v !== "unset" && set({ coat: v })} /> : null}
+      {isVinyl && (g.coat === "add" || g.coat === "included") ? <label className="mt-2 grid gap-1 text-[13px] font-extrabold">Color<Input maxLength={40} className="min-h-11" value={g.coatColor ?? "Black"} onChange={(e) => set({ coatColor: e.target.value })} /></label> : null}
       {isVinyl ? null : <Choices label="Does the fabricator's price include the posts?" value={g.postsIncluded ? "yes" : "no"} options={[["yes", "Yes"], ["no", "No, we buy them"]]} onPick={(v) => set({ postsIncluded: v === "yes" })} />}
       <Money value={tools.priceAt(run.id)} onChange={(n) => tools.setPrice(run.id, n)} />
       <label className="mt-3 grid gap-1 text-[13px] font-extrabold">Notes for the fabricator

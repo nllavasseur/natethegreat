@@ -201,6 +201,7 @@ function firstPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob) 
     ["Posts (2)", isVinyl || g.postsIncluded ? post : `${post}. Not by fabricator`],
     ...(isVinyl ? [["Steel to steel", `${sixteenths(z.steelOpening)} between the steel posts. 5" vinyl sleeves slide over them`] as [string, string]] : []),
     ["Hinges", g.hinges === "weld" ? `Welded${isVinyl ? "" : ", pin style"}. Centers ${sixteenths(z.hingeTop)} from the top and ${sixteenths(z.hingeBottom)} from the bottom of each side` : "Bolt-on, by Vasseur Fencing. Do not weld. Shown for reference"],
+    ...(isVinyl && g.coat ? [["Finish", g.coat !== "none" ? `Powder coat${g.coatColor?.trim() ? `, ${g.coatColor.trim().toLowerCase()}` : ""}, after all welding. The removable piece too` : "No powder coat"] as [string, string]] : []),
     ["Frame faces", g.frameFaces === "house" ? "The house" : "The street"],
     ["Run", [job.run, job.feet ? `${job.feet}'` : ""].filter(Boolean).join(", ") || "-"]
   ];

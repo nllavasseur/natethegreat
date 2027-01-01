@@ -34,6 +34,9 @@ export type DriveGate = {
   // How far the post stands above the gate.
   postAbove: number | null;
   postsIncluded: boolean;
+  // Vinyl's frame. Missing on ones saved before this was priced, and those keep their price.
+  coat?: "add" | "included" | "none";
+  coatColor?: string;
   notes: string;
 };
 
@@ -57,13 +60,13 @@ export function newDriveGate(build: DriveBuild): DriveGate {
     build, by: "opening", opening: null, leaf: null, height: null, postGap: 1, middleGap: 1, groundGap: null,
     swing: "in", hinge: "left", first: "right", frameFaces: "house", removable: "top",
     hinges: isVinyl ? "weld" : "bolt", hingeTop: isVinyl ? 6 : null, hingeBottom: isVinyl ? 6 : null,
-    midRail: null, slot: 1.625, postWall: 0.1875, frameWall: 0.125, postDepth: 36, postAbove: 2, postsIncluded: true, notes: ""
+    midRail: null, slot: 1.625, postWall: 0.1875, frameWall: 0.125, postDepth: 36, postAbove: 2, postsIncluded: true, coat: isVinyl ? "add" : "none", coatColor: "Black", notes: ""
   };
 }
 // Another build keeps the measurements, with that build's own hinges.
 export const withBuild = (g: DriveGate, build: DriveBuild): DriveGate => {
   const usual = newDriveGate(build);
-  return (g.build === "vinyl") === (build === "vinyl") ? { ...g, build } : { ...g, build, hinges: usual.hinges, hingeTop: usual.hingeTop, hingeBottom: usual.hingeBottom };
+  return (g.build === "vinyl") === (build === "vinyl") ? { ...g, build } : { ...g, build, hinges: usual.hinges, hingeTop: usual.hingeTop, hingeBottom: usual.hingeBottom, coat: usual.coat, coatColor: g.coatColor || usual.coatColor };
 };
 export const usualBuild = (fenceType: string, style: string): DriveBuild => (fenceType === "vinyl" ? "vinyl" : /rail|mesh|hog/i.test(style) ? "rail" : "wood");
 
@@ -237,7 +240,7 @@ export function driveRuns(segments: unknown, cards: Card[]): DriveRun[] {
     if (!kind || s.removed || !own || !takesDriveGates(own.fenceType)) return [];
     const id = String(s.id);
     const gate = driveAt<DriveGate>(cards, own.id, id, "driveGates");
-    return gate ? [{ id, label: String(s.label || ""), feet: Number(s.length) || 0, kind, gate: { ...newDriveGate(gate.build), ...gate }, price: Number(driveAt<number>(cards, own.id, id, "driveGatePrices")) || 0 }] : [];
+    return gate ? [{ id, label: String(s.label || ""), feet: Number(s.length) || 0, kind, gate: { ...newDriveGate(gate.build), coat: undefined, ...gate }, price: Number(driveAt<number>(cards, own.id, id, "driveGatePrices")) || 0 }] : [];
   });
 }
 export const takesDriveGates = (fenceType: unknown) => fenceType === "wood" || fenceType === "vinyl";
@@ -245,6 +248,8 @@ export const driveRunsOf = (draft: any) => driveRuns(draft?.segments, Array.isAr
 
 export const DRIVE_STICK = "Driveway gate steel post, 4x4 x 20' stick";
 export const DRIVE_STICK_PRICE = 400;
+export const DRIVE_COAT = "Driveway gate powder coating, per set";
+export const DRIVE_COAT_PRICE = 800;
 const KEY = "DRIVE_GATE_";
 export const drivePriceKey = (id: string) => `${KEY}${id}`;
 // These go to the fabricator, not a fence supplier.
@@ -267,5 +272,7 @@ export function driveLines(runs: DriveRun[]): DriveLine[] {
     }
   }
   if (posts.length) lines.push({ name: DRIVE_STICK, qty: sticksFor(posts) });
+  const coated = runs.filter((r) => r.gate.build === "vinyl" && r.gate.coat === "add").length;
+  if (coated) lines.push({ name: DRIVE_COAT, qty: coated });
   return [...lines, ...[...galvanized].map(([name, qty]) => ({ name, qty }))];
 }

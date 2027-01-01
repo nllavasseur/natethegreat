@@ -35,7 +35,7 @@ import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs
 import { hasWoodSpec, isHeightLookOnly, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import { CloseX } from "@/components/CloseX";
 import GateRuns, { type DriveTools, type GateRun } from "@/components/DriveGate";
-import { DRIVE_STICK, DRIVE_STICK_PRICE, driveAt, driveLines, drivePriceKey, driveRuns, gateKindOf, type DriveGate } from "@/lib/driveGate";
+import { DRIVE_COAT, DRIVE_COAT_PRICE, DRIVE_STICK, DRIVE_STICK_PRICE, driveAt, driveLines, drivePriceKey, driveRuns, gateKindOf, type DriveGate } from "@/lib/driveGate";
 import DetailsBar from "@/components/DetailsBar";
 import SavePrompt from "@/components/SavePrompt";
 import WxOptions from "@/components/WxOptions";
@@ -4012,7 +4012,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       const drives = driveRuns(segments, comboCards);
       for (const l of driveLines(drives)) {
         const mine = l.price === undefined ? getUnitPriceFromMap({ materialUnitPrices, name: l.name }) : l.price;
-        const unitPrice = mine || (l.name === DRIVE_STICK ? DRIVE_STICK_PRICE : 0);
+        const unitPrice = mine || (l.name === DRIVE_STICK ? DRIVE_STICK_PRICE : l.name === DRIVE_COAT ? DRIVE_COAT_PRICE : 0);
         const from = resolveSegmentCardId(segments.find((s) => s.id === (l.id ?? drives[0].id))!);
         allRows.push({
           section: "materials", name: l.name, qty: l.qty, unit: "ea", unitPrice, lineTotal: Math.round(l.qty * unitPrice * 100) / 100,
