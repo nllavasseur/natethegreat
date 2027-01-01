@@ -101,7 +101,9 @@ export const woodHeights = (name: string) => {
   return !hasWoodSpec(name) || OPEN.includes(kind) ? [] : HEIGHTS[kind] ?? [4, 5, 6];
 };
 // Styles where the height changes nothing the estimate orders or charges.
-const LOOK_ONLY = [...FRAMED.filter((k) => k !== "wood_picture_framed_4ft"), "wood_board_on_board", "wood_shadowbox", "wood_shadowbox_pickets"];
+const LOOK_ONLY = [...FRAMED.filter((k) => k !== "wood_picture_framed_4ft"), "wood_board_on_board"];
+// 2x4x8s in each panel of a shadowbox. Nate: no middle rail at 4', but three 2x4s when it has post caps.
+export const shadowboxRails = (feet: unknown, hasPostCaps: unknown) => (Math.floor(Number(feet) || 6) <= 4 && !hasPostCaps ? 2 : 3);
 export const isHeightLookOnly = (name: string) => hasWoodSpec(name) && LOOK_ONLY.includes(woodStyleKind(name));
 
 // How the style usually comes at another height, with the posts the estimate would pick.
@@ -243,19 +245,19 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     build.pickets = { spacing: 7, width: FOUR_INCH, layout: "shadow" };
     build.hasCap = true;
     build.rails = tall <= 4 ? 2 : 3;
-    shadowRails();
-    panel(build.rails, `2x4x8 rails, ${lower(rail)}`);
+    shadowRails(0);
+    panel(shadowboxRails(tall, caps), `2x4x8 rails, ${lower(rail)}`);
     panel(0.5, `2x4x16 on top, ${lower(rail)}`);
     panel(180 / 7, `1x4 boards, ${lower(d.shadowboxBoardMaterial)}`);
   } else if (kind === "wood_shadowbox_pickets" || kind === "wood_shadowbox_top_cap") {
     const isCapped = kind === "wood_shadowbox_top_cap";
     const long = isCapped ? false : d.shadowboxUse16FtRails;
-    // Nate: no middle rail on a 4' one.
     build.rails = tall <= 4 ? 2 : 3;
     build.pickets = { spacing: 8, width: PICKET_IN, layout: "shadow" };
     build.hasCap = isCapped;
     shadowRails(isCapped ? 0 : PICKET_ENDS);
-    panel(long ? build.rails / 2 : build.rails, `${railSize(long)} rails, ${lower(rail)}`);
+    const count = isCapped ? build.rails : shadowboxRails(tall, caps);
+    panel(long ? count / 2 : count, `${railSize(long)} rails, ${lower(rail)}`);
     if (isCapped) panel(0.5, `2x4x16 top cap, ${lower(d.topCapMaterial || rail)}`);
     panel(22.5, `6' pickets, ${picket}`);
   } else if (kind === "wood_basket_weave") {
@@ -360,7 +362,7 @@ export function woodSpec(name: string, details?: MaterialsDetails): Spec {
   add("Post depth", b.depthIn > 0 && `${inches(b.depthIn)} in the ground`);
   const wanted = DEPTHS[d.postSize] ?? 0;
   add("Check the posts", b.postTopIn > 0 && wanted > 0 && !b.depthIn && `An ${d.postSize}' post is too short for ${inches(b.postTopIn)} up and ${inches(wanted)} down. It would only be ${inches(d.postSize * 12 - b.postTopIn)} in the ground. Ask Nate or Cam.`);
-  if (b.marks[0]?.at === 0) add("Top rail", "Right under the top cap, even with the top of the post and pickets");
+  if (b.marks[0]?.at === 0) add("Top rail", `Right under the top cap, even with the top of the post and ${b.kind === "wood_shadowbox" ? "boards" : "pickets"}`);
   b.marks.filter((m) => m.at > 0).forEach((m, i) => add(i ? "" : b.isFromRail ? "Down from the top of the top rail" : b.isScalloped ? "Down from the top of the tallest picket" : "Down from the top of the post", `${inches(m.at)} to the ${m.what}`));
   if (b.isScalloped) {
     const between = `${inches(BETWEEN_POSTS)} from the ground to the bottom of it`;
@@ -377,6 +379,7 @@ export function woodSpec(name: string, details?: MaterialsDetails): Spec {
   if (b.kind.startsWith("wood_shadowbox")) {
     const one = b.kind === "wood_shadowbox" ? "board" : "picket";
     add(`Bottom of the ${one}s`, `${inches(OFF_GROUND)} off the ground`);
+    add("Third 2x4", b.rails === 2 && b.hasPostCaps && b.kind !== "wood_shadowbox_top_cap" && "Goes on because of the post caps. Ask Nate or Cam where");
     add("Past the rails", b.marks[0]?.at === 0 ? `${inches(PICKET_ENDS)} of ${one} below the bottom rail` : `${inches(PICKET_ENDS)} of ${one} above the top rail, and the same below the bottom one`);
   }
   if (b.kind === "wood_basket_weave") {

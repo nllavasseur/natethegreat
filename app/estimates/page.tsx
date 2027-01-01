@@ -35,7 +35,7 @@ import { withoutDoubledStiffeners } from "@/lib/vinylStiffeners";
 import VinylSheet from "@/components/VinylSheet";
 import WoodSheet from "@/components/WoodSheet";
 import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
-import { canPickMiddle, hasShortMiddle, hasWoodSpec, isHeightLookOnly, weaveBoards, weavePost, woodPhoto, woodTitle } from "@/lib/woodSpecs";
+import { canPickMiddle, hasShortMiddle, hasWoodSpec, isHeightLookOnly, shadowboxRails, weaveBoards, weavePost, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import { CloseX } from "@/components/CloseX";
 import VinylDistributorPicker, { type VinylCost } from "@/components/VinylDistributorPicker";
 import { ASSEMBLY, canAssemble, HOMESTEAD_SHIPPING, HOMESTEAD_STYLES, homesteadStyle, isHomestead, VINYL_DISTRIBUTORS, type VinylDistributor } from "@/lib/homestead";
@@ -2906,10 +2906,10 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         ? segmentLengths.reduce((sum, len) => sum + Math.ceil(len / 7.5), 0)
         : (lf > 0 ? Math.ceil(lf / 7.5) : 0);
 
-      // Rails: sum(ceil(segment/7.5) * 3)
+      const railsPerPanel = shadowboxRails(materialsDetails.vinylPanelHeightFt, materialsDetails.postCaps);
       const rails2x4x8 = segmentLengths.length
-        ? segmentLengths.reduce((sum, len) => sum + Math.ceil((len / 7.5) * 3), 0)
-        : (lf > 0 ? Math.ceil((lf / 7.5) * 3) : 0);
+        ? segmentLengths.reduce((sum, len) => sum + Math.ceil((len / 7.5) * railsPerPanel), 0)
+        : (lf > 0 ? Math.ceil((lf / 7.5) * railsPerPanel) : 0);
       const rails2x4x16 = segmentLengths.length
         ? segmentLengths.reduce((sum, len) => sum + Math.ceil(len / 15), 0)
         : (lf > 0 ? Math.ceil(lf / 15) : 0);
@@ -2986,12 +2986,13 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         ? segmentLengths.reduce((sum, len) => sum + Math.ceil(len / 7.5), 0)
         : (lf > 0 ? Math.ceil(lf / 7.5) : 0);
 
-      // Rails: 3 rails per section. Choose either 8' rails or 16' rails.
-      const rails2x4x8 = use16FtRails ? 0 : panels * 3;
+      // Rails: 3 per section, or 2 at 4' without post caps. Choose either 8' rails or 16' rails.
+      const railsPerPanel = shadowboxRails(materialsDetails.vinylPanelHeightFt, materialsDetails.postCaps);
+      const rails2x4x8 = use16FtRails ? 0 : panels * railsPerPanel;
       const rails2x4x16 = use16FtRails
         ? (segmentLengths.length
-          ? segmentLengths.reduce((sum, len) => sum + Math.ceil(len / 15) * 3, 0)
-          : (lf > 0 ? Math.ceil(lf / 15) * 3 : 0))
+          ? segmentLengths.reduce((sum, len) => sum + Math.ceil(len / 15) * railsPerPanel, 0)
+          : (lf > 0 ? Math.ceil(lf / 15) * railsPerPanel : 0))
         : 0;
 
       // Pickets: use the prior shadowbox math, but output as pickets (not 1x4 boards)
@@ -12650,7 +12651,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                           </Select>
                         </div>
                       ) : null}
-                      {selectedStyleKind === "wood_basket_weave" || selectedStyleKind === "wood_shadowbox_top_cap" ? (
+                      {selectedStyleKind === "wood_basket_weave" || selectedStyleKind.startsWith("wood_shadowbox") ? (
                         <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                           <div className="text-[11px] text-[var(--muted)] mb-2">Height</div>
                           <Select aria-label="Height" value={String(Math.max(4, Math.min(6, Math.floor(Number(materialsDetails.vinylPanelHeightFt) || 6))))} onChange={(e) => {
@@ -12659,7 +12660,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                           }}>
                             {[4, 5, 6].map((h) => <option key={h} value={String(h)}>{h}&apos;</option>)}
                           </Select>
-                          {selectedStyleKind === "wood_basket_weave" ? <div className="mt-2 text-[12px]">Full boards, 2&quot; off the ground: {weaveBoards(materialsDetails.vinylPanelHeightFt)} woven and one flat on top. The height also sets the posts: 8&apos; for 4&apos; and 5&apos;, 10&apos; for 6&apos;.</div> : null}
+                          {selectedStyleKind === "wood_basket_weave" ? <div className="mt-2 text-[12px]">Full boards, 2&quot; off the ground: {weaveBoards(materialsDetails.vinylPanelHeightFt)} woven and one flat on top. The height also sets the posts: 8&apos; for 4&apos; and 5&apos;, 10&apos; for 6&apos;.</div> : <div className="mt-2 text-[12px]">4&apos; has no middle rail.{selectedStyleKind === "wood_shadowbox_top_cap" ? "" : " Post caps add a third 2x4."}</div>}
                         </div>
                       ) : null}
                       {useHorizontalCedarTakeoff || selectedStyleKind === "wood_scalloped" || selectedStyleKind === "wood_standard" ? (
