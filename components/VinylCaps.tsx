@@ -1,6 +1,7 @@
 "use client";
 
 import CapShape from "@/components/CapShape";
+import Fold from "@/components/Fold";
 import { Tile } from "@/components/OptionTile";
 import { isHomestead } from "@/lib/homestead";
 import { money } from "@/lib/money";
@@ -32,8 +33,10 @@ export default function VinylCaps({ style, size, color, want, priceOf, onPick }:
       ))}
     </div>
   );
-  return now ? (
-    <>
+  if (!now) return null;
+  const kind = GROUPS.find(([g]) => g === now.group)![1];
+  return (
+    <Fold title="Post caps" about={`${now.name}${kind ? `, ${kind.toLowerCase().replace(/s$/, "")}` : ""}, ${cost(now)}`}>
       {GROUPS.filter(([group]) => list.some((c) => c.group === group)).map(([group, title, about]) => title ? (
         <details key={group} className="mt-2 border-t border-[rgba(255,255,255,.16)]">
           <summary className="min-h-11 cursor-pointer py-3 text-[13px] font-extrabold">{title}{now.group === group ? `: ${now.name}` : ""}</summary>
@@ -43,6 +46,6 @@ export default function VinylCaps({ style, size, color, want, priceOf, onPick }:
       ) : <div key={group}>{tiles(group)}</div>)}
       {now.pack > 1 ? <div role="status" className="mt-2 text-[13px] font-extrabold text-[rgb(255,225,90)]">These only come in boxes of {now.pack}, so the estimate rounds up to full boxes.</div> : null}
       <a href={capSite(style, now.type)} target="_blank" rel="noreferrer" className="flex min-h-11 items-center text-[13px] font-extrabold underline underline-offset-2">See {isHomestead(style) ? "Homestead's caps" : `a photo of the ${now.type.replace(/ (halo|downward)$/, "")} cap`}</a>
-    </>
-  ) : null;
+    </Fold>
+  );
 }

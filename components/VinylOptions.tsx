@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Fold from "@/components/Fold";
 import { Section, Tile } from "@/components/OptionTile";
 import { openPhotos } from "@/components/PhotoHost";
 import { SpecsButton } from "@/components/Specs";
@@ -16,7 +17,7 @@ import VinylDistributorPicker, { type VinylCost } from "@/components/VinylDistri
 import { ASSEMBLY, canAssemble, HOMESTEAD_DATE, HOMESTEAD_PHONE, isHomestead, isHomesteadRail, type VinylDistributor } from "@/lib/homestead";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { money } from "@/lib/money";
-import { canMix, mixLines } from "@/lib/vinylMix";
+import { canMix, isMixed, mixLines } from "@/lib/vinylMix";
 import { hasVinylSpec, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
 import { isRanchRail, VINYL_PRICES_DATE, vinylCanUse4x4, vinylHasTops, vinylPost, type PriceOf, type VinylTop } from "@/lib/weatherables";
 
@@ -113,8 +114,9 @@ export default function VinylOptions({ style, styleKey, details, allowed, runs, 
         </label>
       </div>
 
-      <Heading>Color</Heading>
-      <VinylColors style={style} styleKey={styleKey} pick={pick} priceOf={priceOf} onPick={(vinylColor) => change({ vinylColor, vinylParts: {} })} />
+      <Fold title="Panel color" about={isMixed(style, pick.color, pick.parts) ? `${pick.color}, with your own mix` : pick.color}>
+        <VinylColors style={style} styleKey={styleKey} pick={pick} priceOf={priceOf} onPick={(vinylColor) => change({ vinylColor, vinylParts: {} })} />
+      </Fold>
       {canMix(style) ? <VinylMixer name={style} pick={pick} isCustomPanel={mix.isCustomPanel} onChange={(vinylParts) => set({ vinylParts })} /> : null}
 
       {vinylHasTops(style) ? (
@@ -144,10 +146,7 @@ export default function VinylOptions({ style, styleKey, details, allowed, runs, 
       ) : null}
 
       {isTheirs || !isRanchRail(styleKey) ? (
-        <>
-          <Heading>Post cap style</Heading>
-          <VinylCaps style={style} size={post.size} color={mix.colors.cap} want={details.vinylCap} priceOf={priceOf} onPick={(vinylCap) => set({ vinylCap })} />
-        </>
+        <VinylCaps style={style} size={post.size} color={mix.colors.cap} want={details.vinylCap} priceOf={priceOf} onPick={(vinylCap) => set({ vinylCap })} />
       ) : null}
 
       <GateRuns runs={runs} tools={tools} openId={openGate} regular={(g) => <VinylGate fence={style} gate={g} pick={pick} details={details} priceOf={priceOf} set={set} />} />
