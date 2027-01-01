@@ -35,7 +35,7 @@ import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs
 import { hasWoodSpec, isHeightLookOnly, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import { CloseX } from "@/components/CloseX";
 import GateRuns, { type DriveTools, type GateRun } from "@/components/DriveGate";
-import { coversGate, driveSizes, DRIVE_COAT, DRIVE_COAT_PRICE, DRIVE_STICK, DRIVE_STICK_PRICE, driveAt, driveGateAt, driveLines, drivePriceKey, driveRuns, fenceAround, gateKindOf, isForPricing, isPictureFramedKind, newDriveGate, takesDriveGates, usualBuild, type Around, type DriveGate } from "@/lib/driveGate";
+import { coversGate, driveSizes, DRIVE_COAT, DRIVE_COAT_PRICE, DRIVE_COAT_SINGLE, DRIVE_STICK, DRIVE_STICK_PRICE, driveAt, driveGateAt, driveLines, drivePriceKey, driveRuns, fenceAround, gateKindOf, hingePriceId, isForPricing, isPictureFramedKind, newDriveGate, takesDriveGates, usualBuild, type Around, type DriveGate } from "@/lib/driveGate";
 import DetailsBar from "@/components/DetailsBar";
 import SavePrompt from "@/components/SavePrompt";
 import WxOptions from "@/components/WxOptions";
@@ -4106,12 +4106,12 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       const drives = driveRuns(segments, comboCards);
       for (const l of driveLines(drives)) {
         const mine = l.price === undefined ? getUnitPriceFromMap({ materialUnitPrices, name: l.name }) : l.price;
-        const unitPrice = mine || (l.name === DRIVE_STICK ? DRIVE_STICK_PRICE : l.name === DRIVE_COAT ? DRIVE_COAT_PRICE : 0);
+        const unitPrice = mine || (l.name === DRIVE_STICK ? DRIVE_STICK_PRICE : l.name === DRIVE_COAT || l.name === DRIVE_COAT_SINGLE ? DRIVE_COAT_PRICE : 0);
         const from = resolveSegmentCardId(segments.find((s) => s.id === (l.id ?? drives[0].id))!);
         allRows.push({
           section: "materials", name: l.name, qty: l.qty, unit: "ea", unitPrice, lineTotal: Math.round(l.qty * unitPrice * 100) / 100,
-          ...(l.id ? { priceKey: drivePriceKey(l.id), __drive: l.id } : {}), __cardId: from, __shared: Boolean((comboCards.find((c) => c.id === from) as any)?.shared),
-          __vinyl: { was: "", base: unitPrice, fromCatalog: !mine && unitPrice > 0 }
+          ...(l.id ? { priceKey: drivePriceKey(l.priceId ?? l.id), __drive: l.id } : {}), __cardId: from, __shared: Boolean((comboCards.find((c) => c.id === from) as any)?.shared),
+          __vinyl: { was: "", base: unitPrice, fromCatalog: !mine && unitPrice > 0, isEstimate: l.name === DRIVE_COAT_SINGLE && Math.abs(unitPrice - DRIVE_COAT_PRICE) < 0.005 }
         } as any);
       }
 
@@ -4382,10 +4382,10 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
 
   // A driveway gate's price typed on the materials list goes with the gate, so both places show the same one.
   useEffect(() => {
-    const typed = segments.flatMap((seg) => {
-      const key = Object.keys(takeoffUnitPriceOverrides).find((k) => k.startsWith(`${drivePriceKey(String(seg.id))}__`));
-      return key ? [{ key, id: String(seg.id), cardId: resolveSegmentCardId(seg), price: Number(takeoffUnitPriceOverrides[key]) || 0 }] : [];
-    });
+    const typed = segments.flatMap((seg) => [String(seg.id), hingePriceId(String(seg.id))].flatMap((id) => {
+      const key = Object.keys(takeoffUnitPriceOverrides).find((k) => k.startsWith(`${drivePriceKey(id)}__`));
+      return key ? [{ key, id, cardId: resolveSegmentCardId(seg), price: Number(takeoffUnitPriceOverrides[key]) || 0 }] : [];
+    }));
     if (!typed.length) return;
     const put = (d: MaterialsDetails, cardId: string | null): MaterialsDetails => ({ ...d, driveGatePrices: { ...d.driveGatePrices, ...Object.fromEntries(typed.filter((t) => t.cardId === cardId).map((t) => [t.id, t.price])) } });
     if (typed.some((t) => t.cardId === activeComboCardId)) setMaterialsDetails((p) => put(p, activeComboCardId));

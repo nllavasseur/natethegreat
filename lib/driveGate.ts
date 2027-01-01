@@ -261,7 +261,7 @@ export function sticksFor(lengths: number[]) {
 
 type Card = { id?: unknown; fenceType?: unknown; selectedStyle?: { name?: string } | null; materialsDetails?: any };
 type Run = { id?: unknown; label?: unknown; length?: unknown; removed?: unknown; gate?: unknown; gateType?: unknown; cardId?: unknown };
-export type DriveRun = { id: string; label: string; feet: number; kind: DriveKind; gate: DriveGate; price: number };
+export type DriveRun = { id: string; label: string; feet: number; kind: DriveKind; gate: DriveGate; price: number; hingePrice?: number };
 export const gateKindOf = (s: Run): DriveKind | null => (s.gateType === "double" ? "double" : s.gateType === "walk" || (s.gateType == null && s.gate) ? "walk" : null);
 
 // From the run's own fence, or whichever one it was on when it was built. Null there: it's a regular gate again.
@@ -287,7 +287,7 @@ export function driveRuns(segments: unknown, cards: Card[]): DriveRun[] {
     if (!kind || s.removed || !own || !takesDriveGates(own.fenceType)) return [];
     const id = String(s.id);
     const gate = driveGateAt(cards, own.id, id);
-    return gate ? [{ id, label: String(s.label || ""), feet: Number(s.length) || 0, kind, gate: { ...newDriveGate(gate.build), coat: undefined, spot: undefined, hingeKind: undefined, ...gate }, price: Number(driveAt<number>(cards, own.id, id, "driveGatePrices")) || 0 }] : [];
+    return gate ? [{ id, label: String(s.label || ""), feet: Number(s.length) || 0, kind, gate: { ...newDriveGate(gate.build), coat: undefined, spot: undefined, hingeKind: undefined, ...gate }, price: Number(driveAt<number>(cards, own.id, id, "driveGatePrices")) || 0, hingePrice: Number(driveAt<number>(cards, own.id, hingePriceId(id), "driveGatePrices")) || 0 }] : [];
   });
 }
 export const takesDriveGates = (fenceType: unknown) => fenceType === "wood" || fenceType === "vinyl";
@@ -297,13 +297,17 @@ export const DRIVE_STICK = "Driveway gate steel post, 4x4 x 20' stick";
 export const DRIVE_STICK_PRICE = 400;
 export const DRIVE_COAT = "Driveway gate powder coating, per set";
 export const DRIVE_COAT_PRICE = 800;
+// Nate only knows what a double costs, so a single starts there and is marked as an estimate.
+export const DRIVE_COAT_SINGLE = "Driveway gate powder coating, single";
 const KEY = "DRIVE_GATE_";
 export const drivePriceKey = (id: string) => `${KEY}${id}`;
+// What he pays for a gate's hinges, kept with the fabricator's price. Zero when they're in it.
+export const hingePriceId = (id: string) => `${id}:hinges`;
 // These go to the fabricator, not a fence supplier.
 export const isDriveLine = (name: unknown) => /^driveway (gate|single gate|double gate)\b/i.test(String(name || ""));
 
 // price: what was typed. Missing on the ones that come from the Price Sheet.
-export type DriveLine = { name: string; qty: number; id?: string; price?: number };
+export type DriveLine = { name: string; qty: number; id?: string; priceId?: string; price?: number };
 export function driveLines(runs: DriveRun[]): DriveLine[] {
   const posts: number[] = [];
   const lines: DriveLine[] = [];
@@ -311,7 +315,8 @@ export function driveLines(runs: DriveRun[]): DriveLine[] {
   for (const r of runs) {
     const s = driveSizes(r.gate, r.kind);
     const wide = (r.gate.by === "opening" ? r.gate.opening : r.gate.leaf) ? `, ${sixteenths(s.opening)} opening` : "";
-    lines.push({ name: `Driveway ${r.kind === "double" ? "double" : "single"} gate, ${BUILDS[r.gate.build].name.toLowerCase()}${wide}${r.label ? `, ${r.label}` : ""}`, qty: 1, id: r.id, price: r.price });
+    lines.push({ name: `Driveway ${r.kind === "double" ? "double" : "single"} gate, ${BUILDS[r.gate.build].name.toLowerCase()}${wide}${r.label ? `, ${r.label}` : ""}`, qty: 1, id: r.id, priceId: r.id, price: r.price });
+    if (r.hingePrice) lines.push({ name: `Driveway gate hinges${r.label ? `, ${r.label}` : ""}`, qty: 1, id: r.id, priceId: hingePriceId(r.id), price: r.hingePrice });
     if (r.gate.build === "vinyl") posts.push(s.postLength, s.postLength);
     else if (!r.gate.postsIncluded) {
       const name = `Driveway gate galvanized post, 4x4 x ${Math.ceil(s.postLength)}"`;
@@ -319,8 +324,10 @@ export function driveLines(runs: DriveRun[]): DriveLine[] {
     }
   }
   if (posts.length) lines.push({ name: DRIVE_STICK, qty: sticksFor(posts) });
-  const coated = runs.filter((r) => r.gate.build === "vinyl" && r.gate.coat === "add").length;
-  if (coated) lines.push({ name: DRIVE_COAT, qty: coated });
+  for (const [name, kind] of [[DRIVE_COAT, "double"], [DRIVE_COAT_SINGLE, "walk"]] as const) {
+    const coated = runs.filter((r) => r.kind === kind && r.gate.build === "vinyl" && r.gate.coat === "add").length;
+    if (coated) lines.push({ name, qty: coated });
+  }
   return [...lines, ...[...galvanized].map(([name, qty]) => ({ name, qty }))];
 }
 

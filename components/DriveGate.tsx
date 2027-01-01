@@ -4,7 +4,7 @@ import React from "react";
 import DriveGatePrint from "@/components/DriveGatePrint";
 import { Section, Tile } from "@/components/OptionTile";
 import { Input, PrimaryButton, Select } from "@/components/ui";
-import { besideGate, BUILDS, driveSizes, isForPricing, toMake, newDriveGate, usualBuild, withBuild, type DriveBuild, type DriveGate, type DriveKind } from "@/lib/driveGate";
+import { besideGate, BUILDS, driveSizes, hingePriceId, isForPricing, toMake, newDriveGate, usualBuild, withBuild, type DriveBuild, type DriveGate, type DriveKind } from "@/lib/driveGate";
 import { openPhotos } from "@/components/PhotoHost";
 import { HINGES, hingeOf, type Hinge } from "@/lib/hinges";
 import { drivePicture, hingePicture } from "@/lib/driveGatePrint";
@@ -84,17 +84,17 @@ function Measure({ label, value, onChange, note }: { label: string; value: numbe
   );
 }
 
-function Money({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+function Money({ label, notes, value, onChange }: { label: string; notes: [string, string]; value: number; onChange: (n: number) => void }) {
   const [text, setText] = React.useState(value ? String(value) : "");
   const shown = (Number(text) || 0) === value ? text : value ? String(value) : "";
   return (
-    <label className="mt-3 grid gap-1 text-[13px] font-extrabold">Fabricator&apos;s price for this gate
+    <label className="mt-3 grid gap-1 text-[13px] font-extrabold">{label}
       <Input type="text" inputMode="decimal" autoComplete="off" placeholder="$" className="min-h-11" value={shown} onChange={(e) => {
         const next = e.target.value.replace(/[^\d.]/g, "");
         setText(next);
         onChange(Math.max(0, Number(next) || 0));
       }} />
-      <span className="text-[12px] font-normal">{value ? "Your normal markup goes on top." : "Until you type it, this gate isn't in the total."}</span>
+      <span className="text-[12px] font-normal">{notes[value ? 0 : 1]}</span>
     </label>
   );
 }
@@ -207,6 +207,7 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
       </Section>
 
       {isVinyl ? <Choices<"add" | "included" | "none" | "unset"> label="Powder coating" value={g.coat ?? "unset"} options={[["add", "Add to the price"], ["included", "In fabricator's price"], ["none", "None"]]} onPick={(v) => v !== "unset" && set({ coat: v })} /> : null}
+      {isVinyl && g.coat === "add" && !isDouble ? <div className="mt-1 text-[12px]">$800 is what a double costs, so it&apos;s only an estimate for a single. Type the real price on the materials list.</div> : null}
       {isVinyl && (g.coat === "add" || g.coat === "included") ? <label className="mt-2 grid gap-1 text-[13px] font-extrabold">Color<Input maxLength={40} className="min-h-11" value={g.coatColor ?? "Black"} onChange={(e) => set({ coatColor: e.target.value })} /></label> : null}
       {g.build === "wood" && tools.fenceType === "wood" ? (
         <>
@@ -220,7 +221,8 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
         </>
       ) : null}
       {isVinyl ? null : <Choices label="Does the fabricator's price include the posts?" value={g.postsIncluded ? "yes" : "no"} options={[["yes", "Yes"], ["no", "No, we buy them"]]} onPick={(v) => set({ postsIncluded: v === "yes" })} />}
-      <Money value={tools.priceAt(run.id)} onChange={(n) => tools.setPrice(run.id, n)} />
+      <Money label="Fabricator's price for this gate" notes={["Your normal markup goes on top.", "Until you type it, this gate isn't in the total."]} value={tools.priceAt(run.id)} onChange={(n) => tools.setPrice(run.id, n)} />
+      <Money label="Hinges for this gate, if you buy them" notes={["Added to the materials, with your normal markup.", "Leave it blank if they're in the fabricator's price."]} value={tools.priceAt(hingePriceId(run.id))} onChange={(n) => tools.setPrice(hingePriceId(run.id), n)} />
       <label className="mt-3 grid gap-1 text-[13px] font-extrabold">Notes for the fabricator
         <textarea rows={3} maxLength={500} value={g.notes} onChange={(e) => set({ notes: e.target.value })} className="w-full rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.08)] px-3 py-2 text-[16px] font-normal outline-none" />
       </label>

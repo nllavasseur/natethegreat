@@ -67,14 +67,14 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - Custom welded gates on any wood or vinyl run (`driveGates`, by segment id). Picked only with the gate button beside the segment length, then built in Details. `lib/driveGate.ts` has the sizes, checks and cut list, `lib/driveGatePrint.ts`
   draws the fabricator's two pages, which are also the PDF. Nate's numbers: 1" gaps at the posts and middle, 3/16" posts, 1/8" frame, vinyl hinges welded 6" from top and bottom
   (to center), galvanized hinges usually bolt-on. The ground gap and the height have to be typed. Nate wants everything about these in inches, never feet, typed as decimals or fractions.
-- Price: what he types for the fabricator (`driveGatePrices`, never sent to the crew), plus vinyl's steel posts at $400 a 20' stick and powder coating at $800 a set (one for each gate). Replaces the regular gate, a wood gate's kit and
+- Price: what he types for the fabricator (`driveGatePrices`, never sent to the crew), plus vinyl's steel posts at $400 a 20' stick and powder coating at $800 for a double. A single's isn't known, so it uses that and is marked estimated. Hinges are only added when he types what he paid. Replaces the regular gate, a wood gate's kit and
   framing, and a vinyl gate's 2 stiffeners. The gate breaks its run (`fenceAround`): each short piece beside it gets its own panels, 2x4s and posts, and pickets
   (or vinyl panels) cover the gate too, and a wood one gets 3 2x4s a side on its steel frame, with picture framing's top cap and trim if he picks them. A wood post goes beside each steel one. Its own 2 posts get concrete like any other. Estimates with no driveway gate never go through that.
 - Vinyl sleeves sit tight to the steel on the gate's side (Nate), so a bare steel measurement only loses both walls, 5/16". Everything else is between the finished posts.
 - He often sets the posts first and measures between them (`postsFirst`, `measured`). That size only goes on the print, never into price or materials, and until it's typed the
   print is stamped for pricing only.
 - Wood's middle steel rail: top edge 22" down from the top on picture framed, to match the fence's middle trim, and centered on the rest (Nate).
-- Galvanized gate hinges are in `lib/hinges.ts` with the sellers' clearances. Not priced. Only Nate's own photos are shown; sellers' are linked.
+- Galvanized gate hinges are in `lib/hinges.ts` with the sellers' clearances. Only Nate's own photos are shown; sellers' are linked.
 - Vinyl's frame corners are all cut at 45°, and the removable side goes on with 3 plates and screws (Nate). Not confirmed: plates 3" from each end and centered, posts 2" above the gate.
 
 ## Chain link
