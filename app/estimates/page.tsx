@@ -35,7 +35,7 @@ import { withoutDoubledStiffeners } from "@/lib/vinylStiffeners";
 import VinylSheet from "@/components/VinylSheet";
 import WoodSheet from "@/components/WoodSheet";
 import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
-import { canPickMiddle, hasWoodSpec, isHeightLookOnly, woodPhoto, woodTitle } from "@/lib/woodSpecs";
+import { canPickMiddle, hasShortMiddle, hasWoodSpec, isHeightLookOnly, weaveBoards, weavePost, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import { CloseX } from "@/components/CloseX";
 import VinylDistributorPicker, { type VinylCost } from "@/components/VinylDistributorPicker";
 import { ASSEMBLY, canAssemble, HOMESTEAD_SHIPPING, HOMESTEAD_STYLES, homesteadStyle, isHomestead, VINYL_DISTRIBUTORS, type VinylDistributor } from "@/lib/homestead";
@@ -3052,7 +3052,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
 
       // Per-panel material rules
       const twoByTwo8 = panels * 3;
-      const oneBySix8 = panels * 14;
+      const oneBySix8 = panels * (weaveBoards(materialsDetails.vinylPanelHeightFt) + 1);
 
       // Fasteners (screws): 6 per board, 350 per box
       const screwPieces = twoByTwo8 + oneBySix8;
@@ -3463,7 +3463,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       const heightMax = selectedStyleKind === "wood_standard" ? 8 : 6;
       const heightFt = Math.max(4, Math.min(heightMax, Math.floor(Number(materialsDetails.vinylPanelHeightFt) || 6)));
       const pictureFramedRailsPerSection = (isFourFootPictureFramedKind
-        ? (materialsDetails.postCaps ? 3 : 2)
+        ? (materialsDetails.postCaps ? 3 : 2) + (hasShortMiddle(materialsDetails) ? 1 : 0)
         : (isNiko
             ? (materialsDetails.postCaps ? 5 : 4)
             : (isAm
@@ -12650,6 +12650,18 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                           </Select>
                         </div>
                       ) : null}
+                      {selectedStyleKind === "wood_basket_weave" || selectedStyleKind === "wood_shadowbox_top_cap" ? (
+                        <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
+                          <div className="text-[11px] text-[var(--muted)] mb-2">Height</div>
+                          <Select aria-label="Height" value={String(Math.max(4, Math.min(6, Math.floor(Number(materialsDetails.vinylPanelHeightFt) || 6))))} onChange={(e) => {
+                            const height = Number(e.target.value);
+                            setMaterialsDetails((p) => ({ ...p, vinylPanelHeightFt: height, ...(selectedStyleKind === "wood_basket_weave" ? { postSize: weavePost(height) } : {}) }));
+                          }}>
+                            {[4, 5, 6].map((h) => <option key={h} value={String(h)}>{h}&apos;</option>)}
+                          </Select>
+                          {selectedStyleKind === "wood_basket_weave" ? <div className="mt-2 text-[12px]">Full boards, 2&quot; off the ground: {weaveBoards(materialsDetails.vinylPanelHeightFt)} woven and one flat on top. The height also sets the posts: 8&apos; for 4&apos; and 5&apos;, 10&apos; for 6&apos;.</div> : null}
+                        </div>
+                      ) : null}
                       {useHorizontalCedarTakeoff || selectedStyleKind === "wood_scalloped" || selectedStyleKind === "wood_standard" ? (
                         <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                           <div className="text-[11px] text-[var(--muted)] mb-2">Height</div>
@@ -13033,7 +13045,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                                     <button
                                       type="button"
                                       data-no-swipe="true"
-                                      onClick={() => setMaterialsDetails((p) => ({ ...p, pictureFrameTrimPieces: 2 }))}
+                                      onClick={() => setMaterialsDetails((p) => ({ ...p, pictureFrameTrimPieces: 2, ...(selectedStyleKind === "wood_picture_framed_4ft" ? { pictureFrameMiddle: undefined } : {}) }))}
                                       className={
                                         "w-full rounded-xl px-3 py-2 text-[16px] md:text-sm border transition-none font-extrabold " +
                                         (materialsDetails.pictureFrameTrimPieces === 2
@@ -13046,7 +13058,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                                     <button
                                       type="button"
                                       data-no-swipe="true"
-                                      onClick={() => setMaterialsDetails((p) => ({ ...p, pictureFrameTrimPieces: 3 }))}
+                                      onClick={() => setMaterialsDetails((p) => ({ ...p, pictureFrameTrimPieces: 3, ...(selectedStyleKind === "wood_picture_framed_4ft" ? { pictureFrameMiddle: "center" as const } : {}) }))}
                                       className={
                                         "w-full rounded-xl px-3 py-2 text-[16px] md:text-sm border transition-none font-extrabold " +
                                         (materialsDetails.pictureFrameTrimPieces === 3
@@ -13059,6 +13071,18 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                                   </div>
                                 </div>
                               </div>
+                              {selectedStyleKind === "wood_picture_framed_4ft" ? (
+                                <div className="mt-3" role="group" aria-label="Middle rail and trim">
+                                  <div className="text-[13px] font-extrabold mb-1">Middle rail and trim</div>
+                                  <div className="grid grid-cols-2 gap-2">
+                                    {([[false, "None"], [true, "Add, centered"]] as const).map(([on, label]) => {
+                                      const isOn = hasShortMiddle(materialsDetails) === on;
+                                      return <button key={label} type="button" data-no-swipe="true" aria-pressed={isOn} onClick={() => setMaterialsDetails((p) => ({ ...p, pictureFrameMiddle: on ? "center" : undefined, pictureFrameTrimPieces: on ? 3 : 2 }))} className={"min-h-11 w-full rounded-xl px-2 text-[15px] border font-extrabold " + (isOn ? "bg-[rgba(255,214,10,.34)] border-[rgba(255,214,10,.65)] text-[rgba(255,244,200,.98)]" : "bg-[rgba(255,255,255,.06)] border-[rgba(255,255,255,.12)]")}>{label}</button>;
+                                    })}
+                                  </div>
+                                  <div className="mt-1 text-[12px]">Adds one 2x4x8 and one piece of trim to each panel, so the price goes up.</div>
+                                </div>
+                              ) : null}
                               {selectedStyle && canPickMiddle(selectedStyle.name, materialsDetails) ? (
                                 <div className="mt-3" role="group" aria-label="Middle rail">
                                   <div className="text-[13px] font-extrabold mb-1">Middle rail</div>

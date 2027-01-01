@@ -44,7 +44,7 @@ export type MaterialsDetails = {
   splitRailCornerPosts: number;
   splitRailEndPosts: number;
   pictureFrameTrimPieces: 2 | 3 | 5;
-  // Where picture framing's middle rail and trim go. Missing: 22" down.
+  // Where picture framing's middle rail and trim go. Missing: 22" down. On 4' picture framed, missing is none.
   pictureFrameMiddle?: "22" | "center";
   pictureFrameTrimMaterial: "Pressure treated" | "Cedar" | "Cedar tone" | "Rough sawn cedar";
   takeoffPreset: "standard" | "horizontal_cedar";

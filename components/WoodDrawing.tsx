@@ -226,7 +226,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
       {b.marks.length ? (
         <>
           <path {...line} d={`M${markX} ${markTop}V${markTop + b.marks.at(-1)!.at}M${markX - 3} ${markTop}h6`} />
-          {b.marks.map((m) => {
+          {b.marks.filter((m) => m.at > 0).map((m) => {
             const label = inches(m.at);
             const w = label.length * size * 0.56 + 4;
             return (

@@ -14,12 +14,14 @@ export default function WoodSheet({ name, details, hasPhoto = false }: { name: s
   const d = details ?? atHeight(name, height);
   const { build } = woodBuild(name, d);
   const spec = woodSpec(name, d);
+  // Basket weave finishes near its height, not right at it.
+  const isPicked = (h: number) => h === Math.floor(Number(d.vinylPanelHeightFt) || 6);
   return (
     <>
       {heights.length ? (
         <div className="mb-2 grid gap-2" style={{ gridTemplateColumns: `repeat(${heights.length}, minmax(0, 1fr))` }} role="group" aria-label="Height">
           {heights.map((h) => (
-            <button key={h} type="button" aria-pressed={h * 12 === build.heightIn} onClick={() => setHeight(h)} className={"min-h-11 rounded-xl border text-[15px] font-extrabold " + (h * 12 === build.heightIn ? "border-[rgb(255,214,10)] bg-[rgba(255,214,10,.25)]" : "border-[rgba(255,255,255,.25)] bg-[rgba(255,255,255,.08)]")}>{h}&apos;</button>
+            <button key={h} type="button" aria-pressed={isPicked(h)} onClick={() => setHeight(h)} className={"min-h-11 rounded-xl border text-[15px] font-extrabold " + (isPicked(h) ? "border-[rgb(255,214,10)] bg-[rgba(255,214,10,.25)]" : "border-[rgba(255,255,255,.25)] bg-[rgba(255,255,255,.08)]")}>{h}&apos;</button>
           ))}
         </div>
       ) : null}
