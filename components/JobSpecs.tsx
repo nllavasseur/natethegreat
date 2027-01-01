@@ -2,10 +2,12 @@
 
 import type React from "react";
 import { Schematic, SpecRows } from "@/components/Specs";
+import ChainSheet from "@/components/ChainSheet";
 import VinylSheet from "@/components/VinylSheet";
 import WoodSheet from "@/components/WoodSheet";
 import { afdStyle, aluminumHeights, isAfdStyle } from "@/lib/aluminumDistributors";
 import { styleSpec } from "@/lib/aluminumSpecs";
+import { chainFt, chainPick } from "@/lib/chainLink";
 import { fencesOf, jobDrawings } from "@/lib/jobPhotos";
 import { woodBuild, woodTitle } from "@/lib/woodSpecs";
 
@@ -32,7 +34,8 @@ function sheetsOf(draft: any): JobSheet[] {
     });
   }
   return [
-    ...jobDrawings(draft).map(({ src, wood, vinyl }): JobSheet => {
+    ...jobDrawings(draft).map(({ src, wood, vinyl, chain }): JobSheet => {
+      if (chain) return { key: src, title: `${chain.name}, ${chainFt(chainPick(chain.name, chain.pick).height)}`, sheet: <ChainSheet {...chain} /> };
       if (!wood) return { key: src, title: `${vinyl!.name}, ${vinyl!.pick.height}'`, sheet: <VinylSheet name={vinyl!.name} pick={vinyl!.pick} /> };
       const { build } = woodBuild(wood.name, wood.details);
       return { key: src, title: `${woodTitle(wood.name)}${build.hasHeight && !build.isFromRail ? `, ${Math.floor(build.heightIn / 12)}'` : ""}`, sheet: <WoodSheet name={wood.name} details={wood.details} /> };

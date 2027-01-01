@@ -15,6 +15,7 @@ import { buildRows } from "@/lib/buildDetails";
 import { woodBuild, woodTitle } from "@/lib/woodSpecs";
 import { fetchCrewJob, fetchCrewJobStamp, readSavedCrewJob, type CrewJob } from "@/lib/crewStore";
 import { addInstallPhoto, fetchInstallPhotos, installPhotoCaption, removeInstallPhoto, type InstallPhoto } from "@/lib/installPhotos";
+import { chainFt, chainPick, gateFt } from "@/lib/chainLink";
 import { buildSlides, inOrder, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 
 const CHECK_MS = 5_000;
@@ -31,7 +32,7 @@ function jobPhotoList(job: CrewJob): JobPhoto[] {
   ].filter((p) => p.src && !seen.has(p.src) && seen.add(p.src));
 }
 
-const drawingName = ({ wood, vinyl }: JobPhoto) => (wood ? `${woodTitle(wood.name)}, ${Math.floor(woodBuild(wood.name, wood.details).build.heightIn / 12)}'` : `${vinyl?.name}, ${vinyl?.pick.height}'`);
+const drawingName = ({ wood, vinyl, chain }: JobPhoto) => (chain ? `${chain.name}, ${chainFt(chainPick(chain.name, chain.pick).height)}` : wood ? `${woodTitle(wood.name)}, ${Math.floor(woodBuild(wood.name, wood.details).build.heightIn / 12)}'` : `${vinyl?.name}, ${vinyl?.pick.height}'`);
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -176,6 +177,8 @@ export default function CrewJobPage() {
     }))
     .filter((b) => b.rows.length);
   const gateText = (s: CrewJob["segments"][number]) => {
+    const chain = buildOf(s)?.fenceType === "chainlink" ? buildOf(s).details.chainLink : null;
+    if (chain && s.id && (s.gate === "walk" || s.gate === "double")) return `${GATES[s.gate]} ${gateFt(chainPick(buildOf(s).style, chain), s.id, s.gate)}' opening`;
     const width = buildOf(s)?.fenceType === "vinyl" && s.id ? Number(buildOf(s).details.vinylGateWidths?.[s.id]) : 0;
     return GATES[s.gate] + (width && s.gate !== "none" ? ` ${width}"${s.gate === "double" ? " each side" : ""}` : "");
   };

@@ -19,6 +19,10 @@ import { NewPrice, OldMark, OldPrice } from "@/components/OldPrice";
 import AfdOptions from "@/components/AfdOptions";
 import { openSpecs, Schematic, SpecsButton } from "@/components/Specs";
 import VinylDrawing from "@/components/VinylDrawing";
+import ChainDrawing from "@/components/ChainDrawing";
+import ChainOptions from "@/components/ChainOptions";
+import ChainSheet from "@/components/ChainSheet";
+import { CHAIN_STYLES, chainPick, chainPrice, chainStyle, chainTakeoff, chainThumb, type ChainSegment } from "@/lib/chainLink";
 import County from "@/components/County";
 import VinylOptions from "@/components/VinylOptions";
 import { withoutDoubledStiffeners } from "@/lib/vinylStiffeners";
@@ -565,6 +569,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   }
 
   const materialStyles: Array<{ type: "wood" | "vinyl" | "aluminum" | "chainlink"; name: string; thumb: string; group?: "privacy" | "semi-privacy" | "pool" | "picket" | "horse" }> = [
+    ...CHAIN_STYLES.map(({ name }) => ({ type: "chainlink" as const, name, thumb: chainThumb(name) })),
     {
       type: "wood",
       name: "standard",
@@ -1458,6 +1463,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       materialsDetails.vinylPostSize === 4 ||
       materialsDetails.vinylTop === "Dogear" ||
       Object.keys(materialsDetails.vinylGateWidths || {}).length > 0 ||
+      Boolean(materialsDetails.chainLink) ||
       (Number(materialsDetails.railEndBracketPacks) || 0) !== 0 ||
       (Number(materialsDetails.heavyDutyDoubleGateFlipLatchQty) || 0) !== 0 ||
       (Number(materialsDetails.heavyDutySlideBoltQty) || 0) !== 0 ||
@@ -3881,9 +3887,47 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   }
 
   // What one fence card takes.
+  // A card's stretches, in groups that connect end to end.
+  function chainRuns(cardId: string) {
+    const runs: ChainSegment[][] = [[]];
+    for (const seg of segments) {
+      const length = Number(seg.length) || 0;
+      if (seg.removed || length <= 0 || resolveSegmentCardId(seg) !== cardId) runs.push([]);
+      else runs.at(-1)!.push({ id: String(seg.id), length, gate: isDoubleGateSegment(seg) ? "double" : isWalkGateSegment(seg) ? "walk" : null });
+    }
+    return runs.filter((r) => r.length);
+  }
+
+  // Figured for the whole fence at once: rolls and bags shouldn't be rounded up for every stretch.
+  function chainRows(card: (typeof comboCards)[number]): QuoteItem[] {
+    const name = String(card.selectedStyle?.name || "");
+    const runs = chainRuns(card.id);
+    if (!chainStyle(name) || !runs.length) return [];
+    const take = chainTakeoff(name, card.materialsDetails.chainLink, runs, Number(card.extraPosts) || 0);
+    const concrete = concreteTakeoffRow({ concrete80Bags: take.concrete80, concreteMix: card.materialsDetails.concreteMix });
+    const tag = { __cardId: card.id, __shared: Boolean((card as any).shared) };
+    return [
+      ...take.lines.map((l) => {
+        const listed = chainPrice(l.priceKey ?? l.name);
+        const mine = Number(sheetPricesRef.current[l.priceKey ?? l.name]) || getUnitPriceFromMap({ materialUnitPrices, name: l.name, priceKey: l.priceKey });
+        const unitPrice = mine || listed.price;
+        return {
+          section: "materials" as const, ...l, unitPrice, lineTotal: Math.round(l.qty * unitPrice * 100) / 100, ...tag,
+          __vinyl: { was: "", base: unitPrice, fromCatalog: !mine && listed.price > 0, isEstimate: listed.isEstimate && Math.abs(unitPrice - listed.price) < 0.005 }
+        };
+      }),
+      ...(concrete ? [concrete].map((c) => {
+        const unitPrice = getUnitPriceFromMap({ materialUnitPrices, name: c.name });
+        return { section: "materials" as const, ...c, unitPrice, lineTotal: Math.round(c.qty * unitPrice * 100) / 100, ...tag };
+      }) : [])
+    ] as QuoteItem[];
+  }
+
   function rowsForCard(card: ComboCard) {
     const rows: QuoteItem[] = [];
     if (!card.selectedStyle) return rows;
+
+    if (card.fenceType === "chainlink") return chainRows(card);
 
     let usedExtraPosts = false;
 
@@ -6735,7 +6779,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     setMaterialsDetails((p) => ({ ...styleDefaults(style.name), ...(selectedFenceType === "aluminum" ? { aluminumDistributor: style.distributor ?? p.aluminumDistributor } : {}) }));
     setStylePickerIdx(false);
     if (selectedFenceType === "vinyl") changeVinyl(style.name, {});
-    if (selectedFenceType === "vinyl") setMaterialsDetailsOpen(true);
+    if (selectedFenceType === "chainlink") setMaterialsDetails((p) => ({ ...p, chainLink: chainPick(style.name) }));
+    if (selectedFenceType === "vinyl" || selectedFenceType === "chainlink") setMaterialsDetailsOpen(true);
   }
 
   // The same fence from the other distributor, under its name there.
@@ -6754,9 +6799,11 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   );
 
 
+  const [chainTab, setChainTab] = useState<"residential" | "commercial">("residential");
   const visibleStyleOptions = useMemo((): StyleOption[] => {
     const filtered: StyleOption[] = materialStyles.filter((st) => {
       if (st.type !== selectedFenceType) return false;
+      if (selectedFenceType === "chainlink") return chainStyle(st.name)?.group === chainTab;
       if (selectedFenceType !== "vinyl") return true;
       return (st as any).group === vinylStyleTab;
     });
@@ -6765,7 +6812,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     const fb = filtered.find((s) => String((s as any).name || "").trim().toLowerCase() === "fence builder");
     if (!fb) return filtered;
     return [fb, ...filtered.filter((s) => s !== fb)];
-  }, [materialStyles, selectedFenceType, vinylStyleTab]);
+  }, [chainTab, materialStyles, selectedFenceType, vinylStyleTab]);
 
   // Swiping stays in the gallery it was opened from.
   const previewOptions = stylePreview?.afd ? afdOptions : visibleStyleOptions;
@@ -8937,7 +8984,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                           <option value="wood">Wood</option>
                           <option value="vinyl">Vinyl</option>
                           <option value="aluminum">Aluminum</option>
-                          <option value="chainlink">Chainlink</option>
+                          <option value="chainlink">Chain link</option>
                         </Select>
                         {selectedFenceType === "aluminum" ? <div className="mt-3"><AluminumDistributorPicker value={!selectedStyle ? materialsDetails.aluminumDistributor : isAfdStyle(selectedStyle.name) ? "afd" : "weatherables"} style={selectedStyle?.name ?? ""} height={aluminumAllowedPanelHeights.includes(Number(materialsDetails.aluminumPanelHeight)) ? Number(materialsDetails.aluminumPanelHeight) : aluminumAllowedPanelHeights[0]} prices={materialUnitPrices} costs={aluminumCosts} onPick={pickDistributor} /></div> : null}
                       </div>
@@ -9482,6 +9529,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                                   {otherAluminum(m) ? <div className="text-[12px] text-[rgba(255,255,255,.8)]">{otherAluminum(m)}</div> : null}
                                   {((m as any).__vinyl || isListedKey(m.priceKey)) && !(Number(m.unitPrice) > 0) ? (
                                     <div role="alert" className="text-[12px] font-extrabold text-[rgb(255,214,10)]">No price. Type one in below.</div>
+                                  ) : (m as any).__vinyl?.isEstimate && Math.abs(Number(m.unitPrice) - (m as any).__vinyl.base) < 0.005 ? (
+                                    <div className="text-[12px] font-extrabold text-[rgb(255,214,10)]">Estimated, confirm the price</div>
                                   ) : isEstimated(m.priceKey, m.unitPrice) ? (
                                     <div className="text-[12px] font-extrabold text-[rgb(255,214,10)]">{ESTIMATED}</div>
                                   ) : null}
@@ -10698,6 +10747,28 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                   </div>
                 ) : null}
 
+                {selectedFenceType === "chainlink" ? (
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    {([["residential", "Residential"], ["commercial", "Commercial"]] as const).map(([tab, label]) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        data-no-swipe="true"
+                        aria-pressed={chainTab === tab}
+                        onClick={() => setChainTab(tab)}
+                        className={
+                          "min-h-11 rounded-xl px-1 text-[15px] border transition-none font-extrabold " +
+                          (chainTab === tab
+                            ? "bg-[rgba(255,214,10,.34)] border-[rgba(255,214,10,.65)] text-[rgba(255,244,200,.98)]"
+                            : "bg-[rgba(255,255,255,.06)] border-[rgba(255,255,255,.12)]")
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+
                 {(() => {
                   const isPicked = (st: StyleOption) => selectedStyle?.name === st.name;
                   const card = (st: StyleOption) => (
@@ -10712,7 +10783,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                           : "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)]")
                       }
                     >
-                      {selectedFenceType === "vinyl" && hasVinylSpec(st.name) ? <div className="grid aspect-[4/3] place-items-center overflow-hidden rounded-xl bg-[#c9d9cf]"><VinylDrawing name={st.name} pick={usualPick(st.name)} isSmall /></div> : (
+                      {selectedFenceType === "vinyl" && hasVinylSpec(st.name) ? <div className="grid aspect-[4/3] place-items-center overflow-hidden rounded-xl bg-[#c9d9cf]"><VinylDrawing name={st.name} pick={usualPick(st.name)} isSmall /></div> : chainStyle(st.name) ? <div className="grid aspect-[4/3] place-items-center overflow-hidden rounded-xl bg-[#dfe8e1]"><ChainDrawing name={st.name} isSmall /></div> : (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={selectedFenceType === "wood" && hasWoodSpec(st.name) ? woodPhoto(st.name) : st.thumb}
@@ -10736,11 +10807,13 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                       />
                       )}
                       <div className="mt-2 text-sm font-extrabold">{st.name}</div>
+                      {chainStyle(st.name) ? <div className="text-[12px]">{chainStyle(st.name)!.about}</div> : null}
                       {st.afd?.ours ? <div className="text-[12px]">Matches our {st.afd.ours}</div> : null}
                       {st.afd?.isSimilar ? <div className="text-[12px] text-[var(--muted)]">Picture is a similar style</div> : null}
                     </button>
                     {selectedFenceType === "wood" && hasWoodSpec(st.name) ? <SpecsButton spec={() => ({ title: woodTitle(st.name), rows: [] })} picture={<WoodSheet name={st.name} hasPhoto />} /> : null}
                     {selectedFenceType === "vinyl" && hasVinylSpec(st.name) ? <SpecsButton spec={() => ({ title: st.name, rows: [] })} picture={<VinylSheet name={st.name} hasPhoto priceOf={vinylPriceOf} />} /> : null}
+                    {chainStyle(st.name) ? <SpecsButton spec={() => ({ title: st.name, rows: [] })} picture={<ChainSheet name={st.name} />} /> : null}
                     {st.distributor ? <SpecsButton spec={() => styleSpec(st.name)} picture={<Schematic style={afdStyle(st.name)!} name={st.name} height={aluminumHeights(st.name).includes(48) ? 48 : aluminumHeights(st.name)[0]} />} /> : null}
                     </div>
                   );
@@ -10775,7 +10848,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                       <div className="absolute inset-0 z-[80]">
                         <SwipeGallery
                           items={previewOptions}
-                          drawn={(name) => (selectedFenceType === "vinyl" && hasVinylSpec(name) ? <VinylDrawing name={name} pick={usualPick(name)} isSmall /> : null)}
+                          drawn={(name) => (chainStyle(name) ? <ChainDrawing name={name} isSmall /> : selectedFenceType === "vinyl" && hasVinylSpec(name) ? <VinylDrawing name={name} pick={usualPick(name)} isSmall /> : null)}
                           index={previewOptions.findIndex((st) => st.name === stylePreview.name)}
                           onIndexChange={(i) => setStylePreview(previewOptions[i])}
                           onTap={() => setStylePreview(null)}
@@ -10857,13 +10930,14 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                     ) : null}
                     {selectedFenceType === "wood" && selectedStyle && hasWoodSpec(selectedStyle.name) ? <SecondaryButton onClick={() => openSpecs({ title: woodTitle(selectedStyle.name), rows: [] }, <WoodSheet name={selectedStyle.name} details={materialsDetails} hasPhoto />)}>Specs</SecondaryButton> : null}
                     {selectedFenceType === "vinyl" && selectedStyle && hasVinylSpec(selectedStyle.name) ? <SecondaryButton onClick={() => openSpecs({ title: selectedStyle.name, rows: [] }, <VinylSheet name={selectedStyle.name} pick={vinylPick(materialsDetails)} hasPhoto />)}>Specs</SecondaryButton> : null}
+                    {selectedFenceType === "chainlink" && selectedStyle && chainStyle(selectedStyle.name) ? <SecondaryButton onClick={() => openSpecs({ title: selectedStyle.name, rows: [] }, <ChainSheet name={selectedStyle.name} pick={materialsDetails.chainLink} />)}>Specs</SecondaryButton> : null}
                     <SecondaryButton onClick={closeDetails}>Close</SecondaryButton>
                   </div>
                 </div>
 
                 <div className="max-h-[80dvh] overflow-y-auto">
                 <div className="mt-3 grid grid-cols-1 lg:grid-cols-2 gap-3">
-                  {(selectedFenceType === "wood" || selectedFenceType === "aluminum") ? (
+                  {(selectedFenceType === "wood" || selectedFenceType === "aluminum" || selectedFenceType === "chainlink") ? (
                     <div className="lg:col-span-2 rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
                       <div className="text-[11px] text-[var(--muted)] mb-2">Concrete mix</div>
                       <div className="grid grid-cols-2 gap-2">
@@ -11671,6 +11745,18 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                         priceOf={vinylPriceOf}
                         change={(patch) => changeVinyl(selectedStyle?.name ?? "", patch)}
                         set={(patch) => setMaterialsDetails((p) => ({ ...p, ...patch }))}
+                      />
+                    </div>
+                  ) : selectedFenceType === "chainlink" ? (
+                    <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
+                      <ChainOptions
+                        style={selectedStyle?.name ?? ""}
+                        pick={materialsDetails.chainLink}
+                        gates={activeCardSegments.filter((s) => isWalkGateSegment(s) || isDoubleGateSegment(s)).map((s) => ({ id: s.id, label: s.label, kind: isDoubleGateSegment(s) ? "double" : "walk" }))}
+                        takeoff={chainTakeoff(selectedStyle?.name ?? "", materialsDetails.chainLink, chainRuns(String(activeComboCardId)), Number(extraPosts) || 0)}
+                        unpriced={vinylUnpriced.map((m) => m.name)}
+                        hasEstimates={vinylRows.some((m) => (m as any).__vinyl.isEstimate)}
+                        onChange={(chainLink) => setMaterialsDetails((p) => ({ ...p, chainLink }))}
                       />
                     </div>
                   ) : null}

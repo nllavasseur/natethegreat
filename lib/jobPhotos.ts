@@ -1,13 +1,14 @@
 import type { DigTicket } from "./dig";
 import type { InstallPhoto } from "./installPhotos";
 import { combinePreInstall } from "./preInstallPhotos";
+import { chainJobs, type ChainJob } from "./chainSpecs";
 import { vinylJobs, type VinylJob } from "./vinylSpecs";
 import { woodJobs, type WoodJob } from "./woodSpecs";
 
 // What a page is, in the order they're swiped through after the contract. Ones without a part were added to the job.
 const PARTS = ["signed", "print", "style", "spec", "oups"] as const;
 export type JobPart = (typeof PARTS)[number];
-export type JobPhoto = { part?: JobPart; src: string; note: string; isStyle?: boolean; isInstall?: boolean; install?: InstallPhoto; isFront?: boolean; dig?: DigTicket; wood?: WoodJob; vinyl?: VinylJob; isPdf?: boolean };
+export type JobPhoto = { part?: JobPart; src: string; note: string; isStyle?: boolean; isInstall?: boolean; install?: InstallPhoto; isFront?: boolean; dig?: DigTicket; wood?: WoodJob; vinyl?: VinylJob; chain?: ChainJob; isPdf?: boolean };
 
 function projectPhoto(d: any): JobPhoto[] {
   const src = String(d?.projectPhotoUrl || d?.projectPhotoDataUrl || "");
@@ -37,7 +38,8 @@ export const inOrder = (photos: JobPhoto[]) => [...photos].sort((a, b) => rankOf
 // How each fence is built, as pages for the swipe.
 export const buildSlides = (builds: Parameters<typeof woodJobs>[0]): JobPhoto[] => [
   ...woodJobs(builds).map((wood, i) => ({ src: `wood:${i}:${wood.name}`, note: "", isFront: true, part: "spec" as const, wood })),
-  ...vinylJobs(builds).map((vinyl, i) => ({ src: `vinyl:${i}:${vinyl.name}`, note: "", isFront: true, part: "spec" as const, vinyl }))
+  ...vinylJobs(builds).map((vinyl, i) => ({ src: `vinyl:${i}:${vinyl.name}`, note: "", isFront: true, part: "spec" as const, vinyl })),
+  ...chainJobs(builds).map((chain, i) => ({ src: `chain:${i}:${chain.name}`, note: "", isFront: true, part: "spec" as const, chain }))
 ];
 // The fences on a job, each with its style and how it's built.
 export function fencesOf(d: any): Array<{ fenceType: string; style: string; details: any }> {

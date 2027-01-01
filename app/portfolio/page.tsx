@@ -22,6 +22,7 @@ import { categorize, checkedText, usePriceChecks, type SheetCat } from "@/lib/pr
 import { AFD_PARTS, ALUMINUM_MATCHES, DISTRIBUTORS, ESTIMATED, isAfdKey, isEstimated, isListedKey, matchOf, SHIPPING, WX_PARTS } from "@/lib/aluminumDistributors";
 import { searchMaterials } from "@/lib/search";
 import { reloadSafely } from "@/lib/supabaseClient";
+import { CHAIN_PRICES_DATE, chainPriceList } from "@/lib/chainLink";
 import { VINYL_PRICES_DATE, vinylPriceList } from "@/lib/weatherables";
 
 // Vinyl alone has thousands of items; drawing them all would freeze a phone.
@@ -55,6 +56,7 @@ const CATS: Array<{ key: SheetCat | "all"; label: string }> = [
   { key: "aluminum", label: "Weatherables aluminum" },
   { key: "afd", label: DISTRIBUTORS.afd },
   { key: "vinyl", label: "Vinyl" },
+  { key: "chainlink", label: "Chain link" },
   { key: "misc", label: "Misc" },
   { key: "all", label: "All" }
 ];
@@ -159,6 +161,7 @@ export default function PriceSheetPage() {
       }
 
       for (const { name, price } of vinylPriceList()) base[name] = { name, price, cat: "vinyl" };
+      for (const { name, price } of chainPriceList()) base[name] = { name, price, cat: "chainlink" };
 
       // Aluminum catalog: keyed rows (ALU_PANEL_...) with display descriptions.
       try {
@@ -557,6 +560,8 @@ export default function PriceSheetPage() {
 
       {CATS[at + heading]?.key === "vinyl" ? (
         <div className="px-1 text-[12px] text-[var(--muted)]">Weatherables retail prices, {VINYL_PRICES_DATE}</div>
+      ) : CATS[at + heading]?.key === "chainlink" ? (
+        <div className="px-1 text-[12px]">What stores publish, {CHAIN_PRICES_DATE}, or the closest to it. Put in your supplier&apos;s prices. $0 means none was found.</div>
       ) : null}
 
       <SectionTitle title={`Items (${lists.get(CATS[at + heading]?.key ?? cat)?.length ?? 0})`} />

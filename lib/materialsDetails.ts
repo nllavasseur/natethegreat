@@ -1,4 +1,5 @@
 import type { AddOns, AluminumDistributor, Cap, Extra, GateShape } from "@/lib/aluminumDistributors";
+import type { ChainPick } from "@/lib/chainLink";
 import type { VinylPostSize, VinylTop } from "@/lib/weatherables";
 
 // How a fence is built, as picked on the estimate. No prices here: the crew app
@@ -89,6 +90,8 @@ export type MaterialsDetails = {
   vinylTop: VinylTop;
   // Chosen gate widths in inches, by segment id.
   vinylGateWidths: Record<string, number>;
+  // Everything about a chain link fence.
+  chainLink: ChainPick | null;
   railEndBracketPacks: number;
   scallopedUse16FtRails: boolean;
   heavyDutyDoubleGateFlipLatchQty: number;
@@ -175,6 +178,7 @@ export const DEFAULT_MATERIALS_DETAILS: MaterialsDetails = {
   vinylPostSize: 5,
   vinylTop: "Spade",
   vinylGateWidths: {},
+  chainLink: null,
   railEndBracketPacks: 0,
   scallopedUse16FtRails: false,
   heavyDutyDoubleGateFlipLatchQty: 0,

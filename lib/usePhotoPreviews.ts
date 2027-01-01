@@ -5,7 +5,7 @@ import type { JobPhoto } from "@/lib/jobPhotos";
 const LONG_SIDE = 900;
 const AT_ONCE = 3;
 
-export const isPicture = (p: JobPhoto) => !p.dig && !p.wood && !p.vinyl && !p.isPdf;
+export const isPicture = (p: JobPhoto) => !p.dig && !p.wood && !p.vinyl && !p.chain && !p.isPdf;
 
 // Draws a small copy of every photo ahead of time, nearest first, so none has to load or
 // unpack while they're moving. Canvases keep their picture; an img off screen may not.

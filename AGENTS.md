@@ -58,6 +58,12 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
   top rail as below the bottom one (5 1/2").
 - Four rail poplar gets a box of 3" nails (`fourRailPoplarNails`, new estimates only). He's checking A & M, and lattice panel.
 
+## Chain link
+- `lib/chainLink.ts` has the styles, takeoff and starting prices, `lib/chainSpecs.ts` the spec sheet, all from the package Nate sent 2026-12-31. The takeoff matches
+  its sample job. It's figured for the whole fence at once, not by stretch like the others. A gate's opening comes out of its stretch, with fence on both sides unless it fills it.
+- Prices are what stores publish, some estimated (`isEstimate`). He still has to put in his supplier's. Three styles he sent (backstop, temporary, cage) need their own quotes, so they aren't in.
+- The photos he sent belong to other companies and aren't cleared for customers, so the app only uses its own drawings (`public/style-thumbs/chainlink`).
+
 ## County
 - `components/County.tsx` shows the county for an address, from `/api/county` (Census Bureau, then OpenStreetMap). It's kept on the phone, not saved with the
   quote, and isn't on the contract.

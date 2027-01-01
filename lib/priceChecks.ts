@@ -6,10 +6,11 @@ const OLD_DAYS = 30;
 const CHANGED = "vf-price-checks-changed";
 
 // aluminum: Weatherables'. afd: Aluminum Fences Direct's.
-export type SheetCat = "aluminum" | "afd" | "vinyl" | "wood" | "misc";
+export type SheetCat = "aluminum" | "afd" | "vinyl" | "chainlink" | "wood" | "misc";
 // Which tab of the Price Sheet something is on.
 export function categorize(name: string): SheetCat {
   const n = String(name || "").toLowerCase();
+  if (/^chain link/.test(n)) return "chainlink";
   if (/mansfield|atlantic|pacific|toledo|terrier|aluminum/.test(n)) return "aluminum";
   if (/vinyl/.test(n)) return "vinyl";
   if (/delivery|disposal|shipping|equipment|fee|labor|permit|deposit/.test(n)) return "misc";

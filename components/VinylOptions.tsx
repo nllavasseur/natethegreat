@@ -28,7 +28,7 @@ const HARDWARE = [
 const POSTS = [["vinylCornerPosts", "Corner"], ["vinylEndPosts", "End"], ["vinylThreeWayPosts", "3-way"], ["vinylBlankPosts", "Blank"]] as const;
 type Count = (typeof POSTS)[number][0] | "vinylPostStiffeners";
 
-function Stepper({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
+export function Stepper({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
   const button = "grid h-11 w-11 place-items-center rounded-xl border border-[rgba(255,255,255,.25)] bg-[rgba(31,77,58,.85)] text-xl font-black leading-none disabled:opacity-40";
   return (
     <div className="flex min-h-12 items-center justify-between gap-3 border-t border-[rgba(255,255,255,.12)] py-1 first:border-t-0">

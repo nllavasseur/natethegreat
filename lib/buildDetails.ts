@@ -1,4 +1,6 @@
 import { has8ftPanels } from "@/lib/aluminumDistributors";
+import { chainStyle } from "@/lib/chainLink";
+import { chainSpec } from "@/lib/chainSpecs";
 import { styleDefaults, woodStyleKind, type MaterialsDetails } from "@/lib/materialsDetails";
 
 export type CrewBuild = {
@@ -132,7 +134,10 @@ export function buildRows(b: CrewBuild, design: CrewDesign | null): BuildRow[] {
       const options = (d as Record<string, unknown>)[`${style}${kind}GateOptions`];
       if (Array.isArray(options)) options.forEach((o, i) => add(options.length > 1 ? `${name} ${i + 1}` : name, aluminumGate(String(o || ""))));
     }
-  } else if (b.fenceType !== "chainlink") {
+  } else if (b.fenceType === "chainlink") {
+    // Before scripts/supabase_crew_chain_link.sql, the crew isn't sent what was picked.
+    if (d.chainLink && chainStyle(b.style)) for (const [label, value] of chainSpec(b.style, d.chainLink).rows) add(label, value);
+  } else {
     rows.push(...woodRows(b, design));
   }
   if (b.extraPosts) add("Extra posts", `${b.extraPosts}${b.extraPostSize && b.fenceType === "wood" ? ` at ${b.extraPostSize}'` : ""}`);
