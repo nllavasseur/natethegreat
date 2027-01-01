@@ -18,7 +18,7 @@ export default function VinylDrawing({ name, pick, isSmall = false, part }: { na
   const [look, rail, posts, cap, topLook] = [paint(colors.picket), paint(colors.rail), paint(colors.post), paint(colors.cap), paint(colors.top)];
   const isRanch = s.kind === "ranch";
   // Weatherables' ranch rail comes with its own.
-  const capType = ((!isRanch || isHomestead(name)) && vinylCap(name, pick)?.type) || "External";
+  const capType = ((!isRanch || s.isCross || isHomestead(name)) && vinylCap(name, pick)?.type) || "External";
   const [left, top] = [12, 14];
   const right = left + across;
   const high = isRanch ? 48 : tall;

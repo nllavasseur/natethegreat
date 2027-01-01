@@ -2,7 +2,7 @@ import { homesteadPostColors, isHomestead, isHomesteadRail, otherMakers, VINYL_D
 import { pickedCap, usualCap } from "@/lib/vinylCaps";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { VINYL_STYLES, vinylTopKind } from "@/lib/vinylSpecs";
-import { isRanchRail, mainColor, nearestVinylSize, trimColor, vinylCapLine, vinylGateLine, vinylGateWidth, vinylGateWidths, vinylOptions, vinylPanelLine, vinylPostLine, vinylStyleKey, type VinylGateKind, type VinylLine, type VinylPart, type VinylParts } from "@/lib/weatherables";
+import { CROSS_BUCK, isRanchRail, mainColor, nearestVinylSize, trimColor, vinylCapLine, vinylGateLine, vinylGateWidth, vinylGateWidths, vinylOptions, vinylPanelLine, vinylPostLine, vinylStyleKey, type VinylGateKind, type VinylLine, type VinylPart, type VinylParts } from "@/lib/weatherables";
 
 // A vinyl fence with its parts in different colors. Posts and caps are sold by the piece in every color, so
 // those are catalog prices. Weatherables makes mixed panels to order (weatherables.com/pages/customs) and
@@ -121,7 +121,7 @@ export function fenceGate(fence: string, d: FenceDetails, { id, kind }: FenceGat
 
 // Every style this gate could be, the fence's own first.
 export function gateChoices(fence: string, d: FenceDetails, gate: FenceGate) {
-  return [fence, ...VINYL_STYLES.filter((s) => !isSameStyle(s, fence) && !isRanchRail(s) && isHomestead(s) === isHomestead(fence) && !isHomesteadRail(s))].flatMap((style) => {
+  return [fence, ...VINYL_STYLES.filter((s) => !isSameStyle(s, fence) && !isRanchRail(s) && s !== CROSS_BUCK && isHomestead(s) === isHomestead(fence) && !isHomesteadRail(s))].flatMap((style) => {
     const g = gateIn(style, fence, d, gate.kind);
     const width = g && vinylGateWidth(g.widths, d.vinylGateWidths?.[gate.id]);
     return g && width ? [{ style, width, line: g.line(width, gate.kind) }] : [];

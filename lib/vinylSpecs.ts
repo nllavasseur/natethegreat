@@ -4,7 +4,7 @@ import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { homesteadTall, isHomestead, isTallKnown } from "@/lib/homestead";
 import { inches } from "@/lib/tape";
 import { colorLabel, isMixed, mixParts, partColors } from "@/lib/vinylMix";
-import { isRanchRail, vinylOptions, vinylPost, vinylStyleKey, type VinylParts, type VinylPostSize, type VinylTop } from "@/lib/weatherables";
+import { CROSS_BUCK, isRanchRail, vinylOptions, vinylPost, vinylStyleKey, type VinylParts, type VinylPostSize, type VinylTop } from "@/lib/weatherables";
 
 // Sizes are from Weatherables' own "Master CAD" pages and install guide, read 2026-12-31. Anything they
 // don't give is left out. Nothing here prices anything. In inches.
@@ -76,6 +76,8 @@ const STYLES: Record<string, Style> = {
   "2 Rail Horse": { kind: "ranch", pickets: [], rails: 2 },
   "3 Rail Horse": { kind: "ranch", pickets: [], rails: 3 },
   "4 Rail Horse": { kind: "ranch", pickets: [], rails: 4 },
+  // They only sell it by custom quote, so there's no price. From their product page: 7' posts, 16' rails and 8.2' diagonals.
+  [CROSS_BUCK]: { kind: "ranch", pickets: [], rails: 2, isCross: true },
   ...homestead()
 };
 // From the style pages on homesteadvinyl.com, read 2027-01-02.
@@ -181,7 +183,7 @@ export function vinylBuild(name: string, p: VinylPick): VinylBuild {
   // At least 30" down; no more than the post has once the panel's 2" up.
   const least = p.height >= 8 ? 40 : 30;
   const most = Math.max(least, Math.min(p.height >= 8 ? 42 : 36, length - tall - OFF_GROUND));
-  return { style, tall, across: p.width * 12, post: post.size, postLength: length, depth: style.kind === "ranch" ? [30, 36] : [least, most], rails, opening };
+  return { style, tall, across: name === CROSS_BUCK ? 96 : p.width * 12, post: post.size, postLength: length, depth: style.kind === "ranch" ? [30, 36] : [least, most], rails, opening };
 }
 
 const TOPS: Record<NonNullable<Style["top"]>, string> = { "straight pickets": `7/8" x 1 1/2" pickets, open`, lattice: `Lattice, 9" opening`, "black spindles": `Black spindles, 9" opening`, spindles: `7/8" x 1 1/2" spindles, 9" opening`, grid: `1 1/4" spindles with two rails across, 13 1/4" opening`, "scalloped spindles": `7/8" x 1 1/2" spindles, scalloped, through the top rail` };
@@ -195,7 +197,7 @@ export function vinylSpec(name: string, p: VinylPick): Spec {
   const rows: Spec["rows"] = [];
   const add = (label: string, value: string | false | undefined) => value && rows.push([label, value]);
   const count = s.counts?.[p.width === 8 ? 1 : 0];
-  add("Panel", isRanch ? `${p.width}' wide, ${s.rails} rails` : `${p.height}' high x ${p.width}' wide${mixed ? "" : `, ${p.color.toLowerCase()}`}`);
+  add("Panel", s.isCross ? `Crossbuck, ${p.color.toLowerCase()}` : isRanch ? `${p.width}' wide, ${s.rails} rails` : `${p.height}' high x ${p.width}' wide${mixed ? "" : `, ${p.color.toLowerCase()}`}`);
   if (mixed) mixParts(name).forEach(([part, label]) => add(colorLabel(label), partColors(p.color, p.parts)[part]));
   if (!isRanch) {
     add("Bottom rail", `${inches(OFF_GROUND)} off the ground`);
@@ -205,9 +207,9 @@ export function vinylSpec(name: string, p: VinylPick): Spec {
   add("Posts", b.postLength > 0 && `${b.post}x${b.post} x ${b.postLength}"`);
   add("Post depth", b.depth[0] === b.depth[1] ? `${inches(b.depth[0])} in the ground` : `${inches(b.depth[0])} to ${inches(b.depth[1])} in the ground`);
   add("Hole", `${b.post === 5 ? 12 : 10}" across. Concrete to 3" below the grass`);
-  add("Post spacing", `${p.width}', center to center`);
+  add("Post spacing", `${b.across / 12}', center to center`);
   if (isRanch) {
-    add("Rails", `1 1/2" x 5 1/2"${s.rails === 3 ? `, 11" apart` : ""}`);
+    add("Rails", s.isCross ? `1 1/2" x 5 1/2": 16' ones along the top and bottom, and two 8.2' ones crossing in each section` : `1 1/2" x 5 1/2"${s.rails === 3 ? `, 11" apart` : ""}`);
   } else {
     const main = s.sideways ? `2" x 6" top and bottom, 1 3/4" x 3 1/2" upright in the middle` : s.kind === "pool" ? `2" x 3 1/2"` : s.kind === "picket" ? `2" x 3 1/2" top, ${s.bottom === 6 ? `2" x 6"` : s.bottom ? `1 1/2" x 5 1/2"` : `2" x 3 1/2"`} bottom` : s.top ? `2" x 3 1/2" top, 1 1/2" x 5 1/2" for the rest` : `1 1/2" x 5 1/2"${s.kind === "semi" ? `, 2" x 3 1/2" middle` : ""}`;
     add("Rails", main);
@@ -222,7 +224,7 @@ export function vinylSpec(name: string, p: VinylPick): Spec {
   add("Slope", s.slope && `Follows up to ${s.slope}`);
   add("Post caps", !isRanch && Boolean(p.cap) && capName(name, p));
   add("Over 6' tall", p.height > 6 && `Fill or stiffen each post to at least 22" above the ground`);
-  return { title: name, rows, note: isRanch ? "How high the bottom rail sits isn't on their sheet, so check that one." : undefined };
+  return { title: name, rows, note: s.isCross ? "Weatherables prices crossbuck by custom quote, so get theirs and type it in. They don't list how high the rails sit." : isRanch ? "How high the bottom rail sits isn't on their sheet, so check that one." : undefined };
 }
 
 // The one that was picked, or the standard one when it doesn't come that way.

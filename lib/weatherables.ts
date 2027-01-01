@@ -57,6 +57,8 @@ export function vinylStyleKey(style: string, top?: VinylTop) {
   return top === "Dogear" && vinylHasTops(s) ? `${s} Dogear` : s;
 }
 
+// Sold by custom quote only, so its panels have no price.
+export const CROSS_BUCK = "Cross Buck";
 export const isRanchRail = (styleKey: string) => /^\d Rail Horse$/.test(styleKey);
 
 const sorted = (list: number[]) => [...new Set(list)].sort((a, b) => a - b);
@@ -123,7 +125,7 @@ export function vinylCanUse4x4(styleKey: string, color: string, height: number) 
 export function vinylPost(styleKey: string, color: string, height: number, wanted: VinylPostSize): { size: VinylPostSize; length: number | undefined } {
   if (isHomestead(styleKey)) return homesteadPost(styleKey, height, color);
   const size: VinylPostSize = wanted === 4 && vinylCanUse4x4(styleKey, color, height) ? 4 : 5;
-  return { size, length: isRanchRail(styleKey) ? 84 : POST_LENGTHS[size][height] };
+  return { size, length: isRanchRail(styleKey) || styleKey === CROSS_BUCK ? 84 : POST_LENGTHS[size][height] };
 }
 
 // Names have no parentheses: the takeoff ignores what's inside them when it
