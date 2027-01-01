@@ -35,7 +35,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
   const isBehind = !b.isFramed && Boolean(b.pickets);
   const hasFrontPosts = !isBehind;
   // How far the posts stand above the fence.
-  const isCapStyle = b.isFramed && b.hasPostCaps;
+  const isCapStyle = (b.isFramed && b.hasPostCaps) || Boolean(b.isFlatCapped);
   const over = isCapStyle ? 3.5 : b.hasPostCaps ? 3 : 0;
   // The part above the pickets on the fancier ones.
   const topBand = b.top === "grid" ? GRID.tall + 1.5 : b.top ? 13 : 0;
@@ -65,7 +65,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
       const ear = isDogEar && w > 3 ? 1.2 : 0;
       return <path key={`${shift}-${i}`} d={`M${x} ${y0 + ear}L${x + ear} ${y0}H${x + w - ear}L${x + w} ${y0 + ear}V${bottom}H${x}Z`} {...look} />;
     };
-    const isEared = !b.isFramed && !b.hasCap && !b.isScalloped;
+    const isEared = !b.isFramed && !b.hasCap && !b.isFlatCapped && !b.isScalloped;
     const list = Array.from({ length: count }, (_, i) => i);
     return layout === "side" ? list.map((i) => one(i, 0, wood, isEared)) : <>{list.map((i) => one(i, 0, back, isEared))}{[-1, ...list].map((i) => (from + i * spacing + spacing / 2 < from ? null : one(i, spacing / 2, wood, isEared)))}</>;
   };
@@ -155,7 +155,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
         </>
       );
     }
-    return <>{railYs.map((f) => board(`r${f}`, left - 3, top + tall * f - 1.75, across + 6, 3.5, back))}{pickets(left - 3, right + 3, bodyTop, ground - 2)}{railYs.map((f) => <path key={f} d={`M${left - 3} ${top + tall * f - 1.75}h${across + 6}m0 3.5h${-(across + 6)}`} stroke={edge} strokeWidth="0.5" strokeDasharray="2 1.6" fill="none" />)}</>;
+    return <>{b.isFlatCapped ? <>{[left, right].map((x) => board(`stub${x}`, x - p / 2, bodyTop - over, p, over))}{board("flat", inside[0], bodyTop - 1.5, inside[1] - inside[0], 1.5)}</> : null}{railYs.map((f) => board(`r${f}`, left - 3, top + tall * f - 1.75, across + 6, 3.5, back))}{pickets(left - 3, right + 3, bodyTop, ground - 2)}{railYs.map((f) => <path key={f} d={`M${left - 3} ${top + tall * f - 1.75}h${across + 6}m0 3.5h${-(across + 6)}`} stroke={edge} strokeWidth="0.5" strokeDasharray="2 1.6" fill="none" />)}</>;
   })();
 
   // Looking straight down on a couple of feet of it.

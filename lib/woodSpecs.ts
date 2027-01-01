@@ -72,6 +72,8 @@ export type WoodBuild = {
   isMiddleBehind: boolean;
   hasCap: boolean;
   hasPostCaps: boolean;
+  // A shadowbox with post caps and a 2x4 laid flat between the posts, over the top rail and pickets.
+  isFlatCapped?: boolean;
   top: "" | "grid" | "spindles" | "lattice";
   mesh: "" | "roll" | "cattle";
   isScalloped: boolean;
@@ -176,7 +178,7 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
   // With a top cap the top rail goes right under it instead, even with the post.
   const shadowRails = (first = PICKET_ENDS) => {
     build.isFlush = true;
-    build.postTopIn = build.heightIn + OFF_GROUND;
+    build.postTopIn = build.heightIn + OFF_GROUND + (build.isFlatCapped ? CAP_POST : 0);
     const bottom = build.postTopIn - BOTTOM_RAIL;
     const step = (bottom - first) / (build.rails - 1);
     build.marks = Array.from({ length: build.rails }, (_, i) => ({ at: first + i * step, what: i === 0 ? "top of the top rail" : i === build.rails - 1 ? "top of the bottom rail" : "top of the middle rail, centered" }));
@@ -255,7 +257,8 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     build.rails = tall <= 4 ? 2 : 3;
     build.pickets = { spacing: 8, width: PICKET_IN, layout: "shadow" };
     build.hasCap = isCapped;
-    shadowRails(isCapped ? 0 : PICKET_ENDS);
+    build.isFlatCapped = !isCapped && caps && tall <= 4;
+    shadowRails(isCapped ? 0 : build.isFlatCapped ? CAP_POST : PICKET_ENDS);
     const count = isCapped ? build.rails : shadowboxRails(tall, caps);
     panel(long ? count / 2 : count, `${railSize(long)} rails, ${lower(rail)}`);
     if (isCapped) panel(0.5, `2x4x16 top cap, ${lower(d.topCapMaterial || rail)}`);
@@ -358,7 +361,7 @@ export function woodSpec(name: string, details?: MaterialsDetails): Spec {
   const add = (label: string, value: string | false | undefined) => value && rows.push([label, value]);
   if (b.isFromRail) add("Top rail", `${inches(b.heightIn)} from the ground to the top of it`);
   else add("Height", b.hasHeight ? (b.kind === "wood_basket_weave" ? `${inches(b.heightIn)} finished, from the ground to the top of the flat board` : feet(b.heightIn)) : "");
-  add(b.kind === "wood_horizontal" ? "Top of the top board" : "Top of post", b.postTopIn > 0 && `${inches(b.postTopIn)} off the ground${(b.isFramed || b.isFlush) && b.hasCap ? (b.kind === "wood_basket_weave" ? ", even with the top of the stack. The flat board goes over it" : ", with the top cap above that") : ""}${b.kind.startsWith("wood_shadowbox") ? `. Even with the top of the ${b.kind === "wood_shadowbox" ? "boards" : "pickets"}` : ""}`);
+  add(b.kind === "wood_horizontal" ? "Top of the top board" : "Top of post", b.postTopIn > 0 && `${inches(b.postTopIn)} off the ground${(b.isFramed || b.isFlush) && b.hasCap ? (b.kind === "wood_basket_weave" ? ", even with the top of the stack. The flat board goes over it" : ", with the top cap above that") : ""}${b.kind.startsWith("wood_shadowbox") && !b.isFlatCapped ? `. Even with the top of the ${b.kind === "wood_shadowbox" ? "boards" : "pickets"}` : ""}`);
   add("Post depth", b.depthIn > 0 && `${inches(b.depthIn)} in the ground`);
   const wanted = DEPTHS[d.postSize] ?? 0;
   add("Check the posts", b.postTopIn > 0 && wanted > 0 && !b.depthIn && `An ${d.postSize}' post is too short for ${inches(b.postTopIn)} up and ${inches(wanted)} down. It would only be ${inches(d.postSize * 12 - b.postTopIn)} in the ground. Ask Nate or Cam.`);
@@ -379,8 +382,8 @@ export function woodSpec(name: string, details?: MaterialsDetails): Spec {
   if (b.kind.startsWith("wood_shadowbox")) {
     const one = b.kind === "wood_shadowbox" ? "board" : "picket";
     add(`Bottom of the ${one}s`, `${inches(OFF_GROUND)} off the ground`);
-    add("Third 2x4", b.rails === 2 && b.hasPostCaps && b.kind !== "wood_shadowbox_top_cap" && "Goes on because of the post caps. Ask Nate or Cam where");
-    add("Past the rails", b.marks[0]?.at === 0 ? `${inches(PICKET_ENDS)} of ${one} below the bottom rail` : `${inches(PICKET_ENDS)} of ${one} above the top rail, and the same below the bottom one`);
+    add("Third 2x4", b.rails === 2 && b.hasPostCaps && b.kind !== "wood_shadowbox_top_cap" && `Laid flat to cap the top 2x4 and the ${one}s`);
+    add("Past the rails", b.marks[0]?.at === 0 || b.isFlatCapped ? `${inches(PICKET_ENDS)} of ${one} below the bottom rail` : `${inches(PICKET_ENDS)} of ${one} above the top rail, and the same below the bottom one`);
   }
   if (b.kind === "wood_basket_weave") {
     add("Rails", "None");
