@@ -58,6 +58,10 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
   top rail as below the bottom one (5 1/2").
 - Four rail poplar gets a box of 3" nails (`fourRailPoplarNails`, new estimates only). He's checking A & M, and lattice panel.
 
+## Vinyl color mixes
+- `lib/vinylMix.ts`: each part can be its own color (`vinylParts`), on styles sold in more than one. Posts and caps are catalog prices. Mixed panels are made to order by
+  Weatherables (614-771-4805) with no published price, so those and their gates are estimates: the dearest color in the mix. The drawing is saved as the job's style picture.
+
 ## Chain link
 - `lib/chainLink.ts` has the styles, takeoff and starting prices, `lib/chainSpecs.ts` the spec sheet, all from the package Nate sent 2026-12-31. The takeoff matches
   its sample job. It's figured for the whole fence at once, not by stretch like the others. A gate's opening comes out of its stretch, with fence on both sides unless it fills it.

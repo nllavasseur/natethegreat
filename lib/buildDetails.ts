@@ -1,6 +1,7 @@
 import { has8ftPanels } from "@/lib/aluminumDistributors";
 import { chainStyle } from "@/lib/chainLink";
 import { chainSpec } from "@/lib/chainSpecs";
+import { colorLabel, isMixed, mixParts, partColors } from "@/lib/vinylMix";
 import { styleDefaults, woodStyleKind, type MaterialsDetails } from "@/lib/materialsDetails";
 
 export type CrewBuild = {
@@ -122,7 +123,10 @@ export function buildRows(b: CrewBuild, design: CrewDesign | null): BuildRow[] {
   const rows: BuildRow[] = [];
   const add = (label: string, value: string | null | undefined) => value && rows.push({ label, value });
   if (b.fenceType === "vinyl") {
-    add("Color", d.vinylColor);
+    if (isMixed(b.style, String(d.vinylColor || "White"), d.vinylParts)) {
+      const colors = partColors(String(d.vinylColor || "White"), d.vinylParts);
+      for (const [part, label] of mixParts(b.style)) add(colorLabel(label), colors[part]);
+    } else add("Color", d.vinylColor);
     if (d.vinylPanelHeightFt) add("Panels", [`${d.vinylPanelHeightFt}' high`, d.vinylPanelWidthFt && `${d.vinylPanelWidthFt}' wide`].filter(Boolean).join(" x "));
     if (d.vinylTop === "Dogear") add("Picket top", "Dogear");
     if (d.vinylPostSize) add("Posts", `${d.vinylPostSize}x${d.vinylPostSize}`);

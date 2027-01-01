@@ -1,6 +1,6 @@
 import type { AddOns, AluminumDistributor, Cap, Extra, GateShape } from "@/lib/aluminumDistributors";
 import type { ChainPick } from "@/lib/chainLink";
-import type { VinylPostSize, VinylTop } from "@/lib/weatherables";
+import type { VinylParts, VinylPostSize, VinylTop } from "@/lib/weatherables";
 
 // How a fence is built, as picked on the estimate. No prices here: the crew app
 // uses this file too.
@@ -77,6 +77,8 @@ export type MaterialsDetails = {
   toledoWalkGateOptions: string[];
   toledoDoubleGateOptions: string[];
   vinylColor: string;
+  // Parts in a color of their own. See lib/vinylMix.ts.
+  vinylParts: VinylParts;
   vinylPanelWidthFt: number;
   vinylPanelHeightFt: number;
   vinylCornerPosts: number;
@@ -167,6 +169,7 @@ export const DEFAULT_MATERIALS_DETAILS: MaterialsDetails = {
   toledoWalkGateOptions: [] as string[],
   toledoDoubleGateOptions: [] as string[],
   vinylColor: "White",
+  vinylParts: {},
   vinylPanelWidthFt: 6,
   vinylPanelHeightFt: 6,
   vinylCornerPosts: 0,

@@ -1,18 +1,18 @@
 import { feetInches, inches } from "@/lib/tape";
+import { VINYL_COLORS } from "@/lib/vinylColors";
+import { partColors } from "@/lib/vinylMix";
 import { OFF_GROUND, vinylBuild, type VinylPick } from "@/lib/vinylSpecs";
-
-const COLORS: Record<string, [string, string]> = {
-  White: ["#fbfbf8", "#9aa19c"], Tan: ["#e6d3ab", "#98825a"], Khaki: ["#cdb890", "#84714c"], Gray: ["#a9b0b5", "#697075"], Black: ["#26282b", "#5c6166"],
-  "Cedar woodgrain": ["#a8703f", "#5f3b1c"], "Cedar with black": ["#a8703f", "#5f3b1c"], "Coastal gray woodgrain": ["#8b8d88", "#565853"]
-};
 
 // One panel from the front, to scale. isSmall: just the fence, for a button.
 export default function VinylDrawing({ name, pick, isSmall = false }: { name: string; pick: VinylPick; isSmall?: boolean }) {
   const b = vinylBuild(name, pick);
   const { style: s, tall, across, post: p } = b;
-  const [fill, edge] = COLORS[pick.color] ?? COLORS.White;
-  const rail = pick.color === "Cedar with black" ? { fill: COLORS.Black[0], stroke: COLORS.Black[1], strokeWidth: 0.5 } : { fill, stroke: edge, strokeWidth: 0.5 };
-  const look = { fill, stroke: edge, strokeWidth: 0.5 };
+  const colors = partColors(pick.color, pick.parts);
+  const paint = (color: string) => {
+    const [fill, stroke] = VINYL_COLORS[color] ?? VINYL_COLORS.White;
+    return { fill, stroke, strokeWidth: 0.5 };
+  };
+  const [look, rail, posts, cap, topLook] = [paint(colors.picket), paint(colors.rail), paint(colors.post), paint(colors.cap), paint(colors.top)];
   const isRanch = s.kind === "ranch";
   const [left, top] = [12, 14];
   const right = left + across;
@@ -65,7 +65,7 @@ export default function VinylDrawing({ name, pick, isSmall = false }: { name: st
     const n = pick.width === 8 ? (s.top === "grid" ? 18 : 17) : 13;
     if (s.top === "lattice") {
       const h = y1 - y0;
-      return <g stroke={fill} strokeWidth="1.5">{Array.from({ length: Math.ceil(room / 4) }, (_, i) => {
+      return <g stroke={topLook.fill} strokeWidth="1.5">{Array.from({ length: Math.ceil(room / 4) }, (_, i) => {
         const x = inside[0] + i * 4;
         const [a, c] = [Math.min(h, inside[1] - x), Math.min(h, Math.min(inside[1], x + 4) - inside[0])];
         return <path key={i} d={`M${x} ${y0}l${a} ${a}M${Math.min(inside[1], x + 4)} ${y0}l${-c} ${c}`} style={{ filter: "drop-shadow(0 0 .25px #555)" }} />;
@@ -80,9 +80,9 @@ export default function VinylDrawing({ name, pick, isSmall = false }: { name: st
         {Array.from({ length: count }, (_, i) => {
           const x = inside[0] + gap + i * (w + gap);
           const y = isCurved ? top + 6.5 * dip(x + w / 2) : y0 - 1;
-          return isCurved ? <path key={i} d={`M${x} ${y + 1.4}l${w / 2} -1.4l${w / 2} 1.4V${y1}h${-w}Z`} {...look} /> : box(i, x, y, w, y1 - y, s.top === "black spindles" ? { fill: "#1c1d1f" } : look);
+          return isCurved ? <path key={i} d={`M${x} ${y + 1.4}l${w / 2} -1.4l${w / 2} 1.4V${y1}h${-w}Z`} {...topLook} /> : box(i, x, y, w, y1 - y, s.top === "black spindles" ? { fill: "#1c1d1f" } : topLook);
         })}
-        {s.top === "grid" ? [1, 2].map((k) => box(`g${k}`, inside[0], y0 + (k * (y1 - y0 - 3)) / 3 + (k - 1) * 1.5, room, 1.5)) : null}
+        {s.top === "grid" ? [1, 2].map((k) => box(`g${k}`, inside[0], y0 + (k * (y1 - y0 - 3)) / 3 + (k - 1) * 1.5, room, 1.5, topLook)) : null}
       </>
     );
   })();
@@ -98,9 +98,9 @@ export default function VinylDrawing({ name, pick, isSmall = false }: { name: st
       {b.rails.map((r, i) => box(`r${i}`, inside[0], top + r.at, room, r.high, rail))}
       {[left, right].map((x) => (
         <g key={x}>
-          {isSmall ? null : box("d", x - p / 2, ground, p, depth, { ...rail, opacity: 0.75 })}
-          {box("p", x - p / 2, top - 2, p, ground - top + 2, rail)}
-          <path d={`M${x - p / 2 - 0.8} ${top - 2}h${p + 1.6}v-1.2l${-(p / 2 + 0.8)} -2.2l${-(p / 2 + 0.8)} 2.2Z`} {...rail} />
+          {isSmall ? null : box("d", x - p / 2, ground, p, depth, { ...posts, opacity: 0.75 })}
+          {box("p", x - p / 2, top - 2, p, ground - top + 2, posts)}
+          <path d={`M${x - p / 2 - 0.8} ${top - 2}h${p + 1.6}v-1.2l${-(p / 2 + 0.8)} -2.2l${-(p / 2 + 0.8)} 2.2Z`} {...cap} />
         </g>
       ))}
       {isSmall ? null : (

@@ -21,6 +21,9 @@ export const VINYL_PRICES_DATE = new Date(catalog.date + "T12:00:00").toLocaleDa
 
 export type VinylTop = "Spade" | "Dogear";
 export type VinylPostSize = 4 | 5;
+export type VinylPart = "picket" | "rail" | "top" | "post" | "cap";
+// Only the parts that were picked.
+export type VinylParts = Partial<Record<VinylPart, string>>;
 export type VinylPostKind = "line" | "corner" | "end" | "blank" | "3-way" | "gate";
 export type VinylGateKind = "walk" | "double";
 
@@ -33,7 +36,7 @@ const CATALOG_COLORS: Record<string, string> = {
 const APP_COLORS = Object.fromEntries(Object.entries(CATALOG_COLORS).map(([app, theirs]) => [theirs, app]));
 const toCatalog = (color: string) => CATALOG_COLORS[color] ?? color;
 // Posts and caps for the two-color fence match its black rails.
-const trimColor = (color: string) => (color === "Cedar with black" ? "Black" : color);
+export const trimColor = (color: string) => (color === "Cedar with black" ? "Black" : color);
 
 // Older drafts have this one misspelled.
 const fixStyle = (style: string) => (style === "Agusta" ? "Augusta" : style);

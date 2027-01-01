@@ -7,11 +7,13 @@ import { SpecsButton } from "@/components/Specs";
 import { Select } from "@/components/ui";
 import VinylColors from "@/components/VinylColors";
 import VinylDrawing from "@/components/VinylDrawing";
+import VinylMixer from "@/components/VinylMixer";
 import VinylSheet from "@/components/VinylSheet";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { money } from "@/lib/money";
+import { canMix, mixLines } from "@/lib/vinylMix";
 import { hasVinylSpec, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
-import { isRanchRail, VINYL_PRICES_DATE, vinylCanUse4x4, vinylGateLine, vinylGateWidth, vinylGateWidths, vinylHasTops, vinylPost, type PriceOf, type VinylGateKind, type VinylTop } from "@/lib/weatherables";
+import { isRanchRail, VINYL_PRICES_DATE, vinylCanUse4x4, vinylGateWidth, vinylGateWidths, vinylHasTops, vinylPost, type PriceOf, type VinylGateKind, type VinylTop } from "@/lib/weatherables";
 
 const HARDWARE = [
   [`1.5" x 5.5" U-mount`, "AXBR!UMOUNT!1.5X5.5"],
@@ -66,7 +68,8 @@ export default function VinylOptions({ style, styleKey, details, allowed, gates,
   const sheet = <VinylSheet name={style} pick={pick} hasPhoto />;
   const spec = () => ({ title: style, rows: [] });
   const count = (key: Count) => Math.max(0, Math.floor(Number(details[key]) || 0));
-  const post = vinylPost(styleKey, pick.color, pick.height, pick.postSize);
+  const mix = mixLines(style, details);
+  const post = vinylPost(styleKey, mix.colors.post, pick.height, pick.postSize);
   const picked = POSTS.filter(([key]) => count(key)).map(([key, label]) => `${count(key)} ${label.toLowerCase()}`).join(", ");
   return (
     <>
@@ -98,7 +101,8 @@ export default function VinylOptions({ style, styleKey, details, allowed, gates,
       </div>
 
       <Heading>Color</Heading>
-      <VinylColors style={style} styleKey={styleKey} pick={pick} priceOf={priceOf} onPick={(vinylColor) => change({ vinylColor })} />
+      <VinylColors style={style} styleKey={styleKey} pick={pick} priceOf={priceOf} onPick={(vinylColor) => change({ vinylColor, vinylParts: {} })} />
+      {canMix(style) ? <VinylMixer name={style} pick={pick} isCustomPanel={mix.isCustomPanel} onChange={(vinylParts) => set({ vinylParts })} /> : null}
 
       {vinylHasTops(style) ? (
         <>
@@ -118,7 +122,7 @@ export default function VinylOptions({ style, styleKey, details, allowed, gates,
       ) : null}
 
       <Heading>Posts: {post.size}x{post.size}{post.length ? ` x ${post.length}"` : ""}</Heading>
-      {vinylCanUse4x4(styleKey, pick.color, pick.height) ? (
+      {vinylCanUse4x4(styleKey, mix.colors.post, pick.height) ? (
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="Post size">
           {([5, 4] as const).map((n) => (
             <button key={n} type="button" data-no-swipe="true" aria-pressed={pick.postSize === n} onClick={() => set({ vinylPostSize: n })} className={"min-h-11 rounded-xl border-2 text-[15px] font-extrabold " + (pick.postSize === n ? "border-[rgba(255,214,10,.65)] bg-[rgba(255,214,10,.24)]" : "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.06)]")}>{n}x{n}</button>
@@ -133,7 +137,7 @@ export default function VinylOptions({ style, styleKey, details, allowed, gates,
             {g.kind === "double" ? "Double gate" : "Walk gate"} on {g.label}{g.kind === "double" ? ", width of each side" : ""}
             {widths.length ? (
               <Select aria-label={`Segment ${g.label} gate width`} value={String(vinylGateWidth(widths, details.vinylGateWidths?.[g.id]))} onChange={(e) => set({ vinylGateWidths: { ...details.vinylGateWidths, [g.id]: Number(e.target.value) } })}>
-                {widths.map((w) => <option key={w} value={String(w)}>{`${w}" (${money(priceOf(vinylGateLine(styleKey, pick.color, pick.height, w, g.kind)))})`}</option>)}
+                {widths.map((w) => <option key={w} value={String(w)}>{`${w}" (${money(priceOf(mix.gate(w, g.kind)))})`}</option>)}
               </Select>
             ) : <span>Not in the Weatherables price file</span>}
           </label>

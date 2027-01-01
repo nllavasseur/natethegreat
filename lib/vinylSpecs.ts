@@ -1,7 +1,8 @@
 import type { Spec } from "@/lib/aluminumSpecs";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { inches } from "@/lib/tape";
-import { isRanchRail, vinylOptions, vinylPost, vinylStyleKey, type VinylPostSize, type VinylTop } from "@/lib/weatherables";
+import { colorLabel, isMixed, mixParts, partColors } from "@/lib/vinylMix";
+import { isRanchRail, vinylOptions, vinylPost, vinylStyleKey, type VinylParts, type VinylPostSize, type VinylTop } from "@/lib/weatherables";
 
 // Sizes are from Weatherables' own "Master CAD" pages and install guide, read 2026-12-31. Anything they
 // don't give is left out. Nothing here prices anything. In inches.
@@ -67,6 +68,7 @@ const STYLES: Record<string, Style> = {
   "4 Rail Horse": { kind: "ranch", pickets: [], rails: 4 }
 };
 const known = (name: string) => STYLES[name === "Agusta" ? "Augusta" : name];
+export const vinylTopKind = (name: string) => known(name)?.top;
 export const hasVinylSpec = (name: string) => Boolean(known(name));
 
 const PHOTOS = ["savannah", "pembroke", "glenshire", "halifax", "tuscany", "dora", "calgary", "gideon", "ashton", "augusta", "bradford", "mason", "scottsdale"];
@@ -77,8 +79,8 @@ export function vinylPhoto(name: string) {
   return key === "glendale" || key === "3-rail-horse" ? `/style-thumbs/vinyl/brochure/styles/${key}.jpg` : "";
 }
 
-export type VinylPick = { color: string; height: number; width: number; postSize: VinylPostSize; top: VinylTop };
-export const vinylPick = (d: Partial<MaterialsDetails>): VinylPick => ({ color: String(d.vinylColor || "White"), height: Number(d.vinylPanelHeightFt) || 6, width: Number(d.vinylPanelWidthFt) || 6, postSize: d.vinylPostSize === 4 ? 4 : 5, top: d.vinylTop === "Dogear" ? "Dogear" : "Spade" });
+export type VinylPick = { color: string; height: number; width: number; postSize: VinylPostSize; top: VinylTop; parts?: VinylParts };
+export const vinylPick = (d: Partial<MaterialsDetails>): VinylPick => ({ color: String(d.vinylColor || "White"), height: Number(d.vinylPanelHeightFt) || 6, width: Number(d.vinylPanelWidthFt) || 6, postSize: d.vinylPostSize === 4 ? 4 : 5, top: d.vinylTop === "Dogear" ? "Dogear" : "Spade", ...(d.vinylParts && Object.keys(d.vinylParts).length ? { parts: d.vinylParts } : {}) });
 export function usualPick(name: string, height?: number): VinylPick {
   const { heights } = vinylOptions(vinylStyleKey(name), "White", 0);
   const h = height ?? (heights.includes(6) ? 6 : heights.includes(4) ? 4 : heights[0]);
@@ -97,7 +99,7 @@ export type VinylBuild = { style: Style; tall: number; across: number; post: num
 export function vinylBuild(name: string, p: VinylPick): VinylBuild {
   const style = known(name);
   const tall = p.height * 12;
-  const post = vinylPost(vinylStyleKey(name, p.top), p.color, p.height, p.postSize);
+  const post = vinylPost(vinylStyleKey(name, p.top), p.parts?.post || p.color, p.height, p.postSize);
   const length = post.length ?? 0;
   const rails: VinylBuild["rails"] = [];
   let opening = 0;
@@ -134,10 +136,12 @@ export function vinylSpec(name: string, p: VinylPick): Spec {
   const b = vinylBuild(name, p);
   const { style: s } = b;
   const isRanch = s.kind === "ranch";
+  const mixed = isMixed(name, p.color, p.parts);
   const rows: Spec["rows"] = [];
   const add = (label: string, value: string | false | undefined) => value && rows.push([label, value]);
   const count = s.counts?.[p.width === 8 ? 1 : 0];
-  add("Panel", isRanch ? `${p.width}' wide, ${s.rails} rails` : `${p.height}' high x ${p.width}' wide, ${p.color.toLowerCase()}`);
+  add("Panel", isRanch ? `${p.width}' wide, ${s.rails} rails` : `${p.height}' high x ${p.width}' wide${mixed ? "" : `, ${p.color.toLowerCase()}`}`);
+  if (mixed) mixParts(name).forEach(([part, label]) => add(colorLabel(label), partColors(p.color, p.parts)[part]));
   if (!isRanch) {
     add("Bottom rail", `${inches(OFF_GROUND)} off the ground`);
     add("Top of panel", `${inches(b.tall + OFF_GROUND)} off the ground`);

@@ -25,6 +25,7 @@ import ChainOptions from "@/components/ChainOptions";
 import ChainSheet from "@/components/ChainSheet";
 import { CHAIN_STYLES, chainPick, chainPrice, chainStyle, chainTakeoff, chainThumb, type ChainSegment } from "@/lib/chainLink";
 import County from "@/components/County";
+import { isMixed, mixLines, type MixLine } from "@/lib/vinylMix";
 import VinylOptions from "@/components/VinylOptions";
 import { withoutDoubledStiffeners } from "@/lib/vinylStiffeners";
 import VinylSheet from "@/components/VinylSheet";
@@ -53,11 +54,9 @@ import {
   isRanchRail,
   nearestVinylSize,
   vinylCapLine,
-  vinylGateLine,
   vinylGateWidth,
   vinylGateWidths,
   vinylOptions,
-  vinylPanelLine,
   vinylPost,
   vinylPostLine,
   vinylStiffenerLine,
@@ -1466,6 +1465,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       materialsDetails.vinylPostSize === 4 ||
       materialsDetails.vinylTop === "Dogear" ||
       Object.keys(materialsDetails.vinylGateWidths || {}).length > 0 ||
+      Object.keys(materialsDetails.vinylParts || {}).length > 0 ||
       Boolean(materialsDetails.chainLink) ||
       (Number(materialsDetails.railEndBracketPacks) || 0) !== 0 ||
       (Number(materialsDetails.heavyDutyDoubleGateFlipLatchQty) || 0) !== 0 ||
@@ -3529,7 +3529,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       const line = Math.max(0, posts - (corner + end + blank + threeWay + gatePosts));
 
       const style = vinylStyleKey(selectedStyle.name, materialsDetails.vinylTop);
-      const post = vinylPost(style, color, panelH, materialsDetails.vinylPostSize);
+      const mix = mixLines(selectedStyle.name, materialsDetails);
+      const post = vinylPost(style, mix.colors.post, panelH, materialsDetails.vinylPostSize);
       // Each ranch rail panel comes with its own post and cap.
       const postsIncluded = isRanchRail(style) ? panels : 0;
       const concreteRow = concreteTakeoffRow({ concrete80Bags: posts * 2, concreteMix: materialsDetails.concreteMix });
@@ -3539,13 +3540,14 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         .map((s) => {
           const kind: VinylGateKind = isDoubleGateSegment(s) ? "double" : "walk";
           const width = vinylGateWidth(vinylGateWidths(style, color, panelH, kind), materialsDetails.vinylGateWidths?.[s.id]);
-          return { line: vinylGateLine(style, color, panelH, width, kind), qty: 1, was: `Vinyl ${kind} gate` };
+          const line = mix.gate(width, kind);
+          return { line, qty: 1, was: line.isEstimate ? "" : `Vinyl ${kind} gate` };
         });
 
       // was: what the line was called before it had a catalog price, so prices
       // entered under that name still count.
-      const rows: Array<{ line: VinylLine; qty: number; was: string; part?: "panel" | "post" }> = [
-        { line: vinylPanelLine(style, color, panelH, panelW), qty: panels, was: `Vinyl ${selectedStyle.name} panel ${panelH}' x ${panelW}' (${color})`, part: "panel" },
+      const rows: Array<{ line: MixLine; qty: number; was: string; part?: "panel" | "post" }> = [
+        { line: mix.panel, qty: panels, was: mix.panel.isEstimate ? "" : `Vinyl ${selectedStyle.name} panel ${panelH}' x ${panelW}' (${color})`, part: "panel" },
         ...(
           [
             ["line", Math.max(0, line - postsIncluded)],
@@ -3555,8 +3557,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
             ["3-way", threeWay],
             ["gate", gatePosts]
           ] as const
-        ).map(([kind, qty]) => ({ line: vinylPostLine(kind, post.size, post.length, color), qty, was: `Vinyl ${kind} post`, part: "post" as const })),
-        { line: vinylCapLine(post.size, color), qty: posts - postsIncluded, was: "" },
+        ).map(([kind, qty]) => ({ line: vinylPostLine(kind, post.size, post.length, mix.colors.post), qty, was: `Vinyl ${kind} post`, part: "post" as const })),
+        { line: vinylCapLine(post.size, mix.colors.cap), qty: posts - postsIncluded, was: "" },
         { line: vinylStiffenerLine(post.size, post.length), qty: stiffeners, was: "Vinyl post stiffener" },
         ...gateRows
       ];
@@ -3577,7 +3579,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
             unit: "ea",
             unitPrice,
             lineTotal: Math.round(qty * unitPrice * 100) / 100,
-            __vinyl: { was, part, base: unitPrice, fromCatalog: !mine && l.price > 0 }
+            __vinyl: { was, part, base: unitPrice, fromCatalog: !mine && l.price > 0, isEstimate: Boolean(l.isEstimate) && Math.abs(unitPrice - l.price) < 0.005 }
           };
         });
       const concretePrice = concreteRow ? getUnitPriceFromMap({ materialUnitPrices, name: concreteRow.name }) : 0;
@@ -4552,6 +4554,29 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   useEffect(() => {
     if (builtPicture) setSelectedStyle((prev) => (prev && prev.thumb !== builtPicture ? { ...prev, thumb: builtPicture } : prev));
   }, [builtPicture]);
+  // Same for a vinyl fence in mixed colors. Back to one color, it's the style's own picture again.
+  const mixDrawingRef = useRef<HTMLDivElement | null>(null);
+  const isVinylMix = selectedFenceType === "vinyl" && Boolean(selectedStyle) && hasVinylSpec(selectedStyle!.name) && isMixed(selectedStyle!.name, String(materialsDetails.vinylColor || "White"), materialsDetails.vinylParts);
+  const mixLook = isVinylMix ? JSON.stringify([selectedStyle!.name, vinylPick(materialsDetails)]) : "";
+  useEffect(() => {
+    if (selectedFenceType !== "vinyl") return;
+    const svg = mixLook ? (mixDrawingRef.current?.querySelector("svg")?.cloneNode(true) as SVGSVGElement | undefined) : undefined;
+    if (mixLook && !svg) return;
+    let thumb = "";
+    if (svg) {
+      const [, , w, h] = String(svg.getAttribute("viewBox")).split(" ").map(Number);
+      svg.setAttribute("width", String(Math.round(w * 6)));
+      svg.setAttribute("height", String(Math.round(h * 6)));
+      svg.removeAttribute("class");
+      thumb = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+    }
+    setSelectedStyle((prev) => {
+      if (!prev) return prev;
+      const next = thumb || (prev.thumb.startsWith("data:image/svg") ? materialStyles.find((m) => m.type === "vinyl" && m.name === prev.name)?.thumb ?? "" : prev.thumb);
+      return next === prev.thumb ? prev : { ...prev, thumb: next };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mixLook, selectedFenceType]);
   // How the style comes before anything's picked.
   const usualDetails = () => {
     if (!selectedStyle) return;
@@ -7652,6 +7677,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
 
       setMaterialsDetails((prev) => ({
         ...prev,
+        vinylParts: {},
+        chainLink: null,
         ...dd,
         woodType,
         railMaterial,
@@ -9057,9 +9084,9 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                             <IconChevronRight className="w-4 h-4 shrink-0 text-[var(--muted)]" />
                           </div>
                           {selectedStyle?.thumb ? (
-                            <div className={"mt-2 w-full rounded-xl overflow-hidden border border-[rgba(255,255,255,.14)] " + (selectedFenceType === "chainlink" ? "aspect-[4/3] max-w-[420px]" : "h-36")}>
+                            <div className={"mt-2 w-full rounded-xl overflow-hidden border border-[rgba(255,255,255,.14)] " + (selectedFenceType === "chainlink" || isVinylMix ? "aspect-[4/3] max-w-[420px]" : "h-36")}>
                               {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={selectedStyle.thumb} alt="" className={"h-full w-full object-center " + (selectedFenceType === "chainlink" ? "bg-[#dfe8e1] object-contain" : "object-cover")} />
+                              <img src={selectedStyle.thumb} alt="" className={"h-full w-full object-center " + (selectedFenceType === "chainlink" ? "bg-[#dfe8e1] object-contain" : isVinylMix ? "bg-[#c9d9cf] object-contain" : "object-cover")} />
                             </div>
                           ) : null}
                         </button>
@@ -10945,6 +10972,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         )
         : null}
 
+      {isVinylMix ? <div ref={mixDrawingRef} hidden aria-hidden="true"><VinylDrawing name={selectedStyle!.name} pick={vinylPick(materialsDetails)} isSmall /></div> : null}
       {askDetailsSave ? (
         <SavePrompt
           title="Save your changes?"

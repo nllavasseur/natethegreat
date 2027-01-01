@@ -3,6 +3,7 @@
 import { Tile } from "@/components/OptionTile";
 import VinylDrawing from "@/components/VinylDrawing";
 import { money } from "@/lib/money";
+import { isMixed } from "@/lib/vinylMix";
 import { hasVinylSpec, type VinylPick } from "@/lib/vinylSpecs";
 import { isRanchRail, vinylColorPrices, type PriceOf } from "@/lib/weatherables";
 
@@ -16,12 +17,12 @@ export default function VinylColors({ style, styleKey, pick, priceOf, onPick }: 
         {colors.map((c) => (
           <Tile
             key={c.color}
-            isOn={pick.color === c.color}
+            isOn={pick.color === c.color && !isMixed(style, pick.color, pick.parts)}
             onPick={() => onPick(c.color)}
             name={c.color}
             note={[priced(c.panel, "panel"), isRanchRail(styleKey) ? "Post and cap included" : priced(c.post, "post"), c.isOtherSize ? `Only ${c.height}\' high x ${c.width}\' wide` : ""].filter(Boolean).join(". ")}
           >
-            {hasVinylSpec(style) ? <VinylDrawing name={style} pick={{ ...pick, color: c.color, height: c.height, width: c.width }} isSmall /> : null}
+            {hasVinylSpec(style) ? <VinylDrawing name={style} pick={{ ...pick, parts: undefined, color: c.color, height: c.height, width: c.width }} isSmall /> : null}
           </Tile>
         ))}
       </div>
