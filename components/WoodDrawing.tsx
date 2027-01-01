@@ -15,6 +15,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
   const across = b.centersFt * 12;
   const p = b.postIn;
   const isWeave = b.kind === "wood_basket_weave";
+  const weaveUp = b.postTopIn - b.boards * 5.5;
   const capThick = isWeave ? WEAVE_CAP : 1.5;
   const tall = (b.isFramed || b.isFlush) && b.postTopIn ? b.postTopIn + (b.hasCap ? capThick : 0) : b.heightIn + (b.isFromRail && b.hasCap ? 1.5 : 0);
   const [left, top] = [12, 20];
@@ -105,7 +106,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
               return <path key={`${i}-${k}`} d={`M${stops[k]} ${y}Q${(stops[k] + x) / 2} ${y - bow} ${x} ${y}V${y + 5.5}Q${(stops[k] + x) / 2} ${y + 5.5 + bow} ${stops[k]} ${y + 5.5}Z`} {...(isFront ? wood : back)} />;
             });
           })}
-          {[inside[0], inside[1] - 1.5].map((x) => board(`e${x}`, x, bodyTop, 1.5, b.postTopIn, back))}
+          {[inside[0], inside[1] - 1.5].map((x) => board(`e${x}`, x, bodyTop, 1.5, b.boards * 5.5, back))}
           {uprights.map((x, k) => Array.from({ length: b.boards }, (_, i) => ((i + k) % 2 ? board(`u${k}-${i}`, x - 0.75, bodyTop + i * 5.5, 1.5, 5.5, back) : null)))}
         </>
       );
@@ -201,8 +202,8 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
       ) : null}
       {isWeave ? (
         <>
-          <path {...line} d={`M${left + 22} ${bodyTop}V${ground}M${left + 19} ${bodyTop}h6M${left + 19} ${ground}h6`} />
-          {[[`${b.boards} boards, ${inches(b.postTopIn)}`, left + 27, (bodyTop + ground) / 2], [`1 flat on top, ${inches(WEAVE_CAP)}`, left + 27, top - 9]].map(([label, x, y]) => {
+          <path {...line} d={`M${left + 22} ${bodyTop}V${ground}M${left + 19} ${bodyTop}h6M${left + 19} ${ground - weaveUp}h6M${left + 19} ${ground}h6`} />
+          {[[`${b.boards} boards, ${inches(b.boards * 5.5)}`, left + 27, (bodyTop + ground) / 2], [`${inches(weaveUp)} off the ground`, left + 27, ground - 4], [`1 flat on top, ${inches(WEAVE_CAP)}`, left + 27, top - 9]].map(([label, x, y]) => {
             const w = String(label).length * size * 0.54 + 4;
             return <g key={label}><rect x={x} y={Number(y) - 4.5} width={w} height="9" rx="1.5" fill="#eef3ea" stroke="#1b241d" strokeWidth="0.3" /><text {...text} x={Number(x) + w / 2} y={Number(y) + 2.2} textAnchor="middle">{label}</text></g>;
           })}
