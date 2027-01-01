@@ -30,6 +30,8 @@ import VinylSheet from "@/components/VinylSheet";
 import WoodSheet from "@/components/WoodSheet";
 import { hasVinylSpec, usualPick, vinylPick } from "@/lib/vinylSpecs";
 import { hasWoodSpec, isHeightLookOnly, woodPhoto, woodTitle } from "@/lib/woodSpecs";
+import { CloseX } from "@/components/CloseX";
+import DetailsBar from "@/components/DetailsBar";
 import SavePrompt from "@/components/SavePrompt";
 import WxOptions from "@/components/WxOptions";
 import { styleSpec } from "@/lib/aluminumSpecs";
@@ -4525,11 +4527,44 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   // How it was before anything was touched in Details.
   const detailsBeforeRef = useRef<string | null>(null);
   const [askDetailsSave, setAskDetailsSave] = useState(false);
+  // Everything Details can change, for putting it back.
+  const [detailsUndo, setDetailsUndo] = useState<{ materialsDetails: MaterialsDetails; extraPosts: number; extraPostSize: number; takeoffPerPanelAddons: typeof takeoffPerPanelAddons; fenceBuilder: FenceBuilderState; isPostSizePicked: boolean } | null>(null);
   const beforeDetailsTouch = () => {
-    detailsBeforeRef.current ??= onScreen();
+    if (detailsBeforeRef.current !== null) return;
+    detailsBeforeRef.current = onScreen();
+    setDetailsUndo({ materialsDetails, extraPosts, extraPostSize, takeoffPerPanelAddons, fenceBuilder, isPostSizePicked: postSizeTouchedRef.current });
   };
+  const undoDetails = () => {
+    if (!detailsUndo) return;
+    postSizeTouchedRef.current = detailsUndo.isPostSizePicked;
+    setMaterialsDetails(detailsUndo.materialsDetails);
+    setExtraPosts(detailsUndo.extraPosts);
+    setExtraPostSize(detailsUndo.extraPostSize);
+    setTakeoffPerPanelAddons(detailsUndo.takeoffPerPanelAddons);
+    setFenceBuilder(detailsUndo.fenceBuilder);
+  };
+  const isDetailsChanged = Boolean(
+    detailsUndo && JSON.stringify([detailsUndo.materialsDetails, detailsUndo.extraPosts, detailsUndo.extraPostSize, detailsUndo.takeoffPerPanelAddons, detailsUndo.fenceBuilder]) !== JSON.stringify([materialsDetails, extraPosts, extraPostSize, takeoffPerPanelAddons, fenceBuilder])
+  );
+  // How the style comes before anything's picked.
+  const usualDetails = () => {
+    if (!selectedStyle) return;
+    const name = selectedStyle.name;
+    postSizeTouchedRef.current = false;
+    setMaterialsDetails((p) => ({
+      ...styleDefaults(name),
+      ...(selectedFenceType === "aluminum" ? { aluminumDistributor: p.aluminumDistributor } : {}),
+      ...(selectedFenceType === "chainlink" ? { chainLink: chainPick(name) } : {})
+    }));
+    if (selectedFenceType === "vinyl") changeVinyl(name, {});
+    setExtraPosts(0);
+    setExtraPostSize(10);
+    setTakeoffPerPanelAddons([]);
+  };
+  const isBuilderStyle = selectedFenceType === "wood" && String(selectedStyle?.name || "").trim().toLowerCase() === "fence builder";
   const leaveDetails = () => {
     detailsBeforeRef.current = null;
+    setDetailsUndo(null);
     setAskDetailsSave(false);
     setMaterialsDetailsOpen(false);
   };
@@ -4542,6 +4577,20 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     const savedAt = () => Number(draftId && readDraftStore()[draftId]?.updatedAt) || 0;
     const was = savedAt();
     return (await save()) || savedAt() > was;
+  }
+
+  const saveLatestRef = useRef(saveBeforeLeaving);
+  useEffect(() => {
+    saveLatestRef.current = saveBeforeLeaving;
+  });
+  async function saveDetails() {
+    const id = isBuilderStyle ? String((fenceBuilder as any)?.selectedDesignId || fenceBuilderEditingId || "") : "";
+    if (id && id !== (fenceBuilder as any)?.selectedDesignId) {
+      // The fence uses the design that's open. Saved once the page has it.
+      persistFenceBuilder({ ...(fenceBuilder as any), selectedDesignId: id, designs: Array.isArray((fenceBuilder as any)?.designs) ? (fenceBuilder as any).designs : [] });
+      await new Promise((r) => window.setTimeout(r, 80));
+    }
+    return saveLatestRef.current();
   }
 
   // Everything on screen, for picking up where the user left off. Throws while
@@ -10909,33 +10958,18 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
               onClick={closeDetails}
             />
             <div className="relative w-full max-w-[980px]">
-              <GlassCard className="p-4 backdrop-blur-none [-webkit-backdrop-filter:none]">
-                <div className="flex items-center justify-between gap-2">
+              <GlassCard className="flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-32px)] flex-col p-4 backdrop-blur-none [-webkit-backdrop-filter:none]">
+                <div className="flex shrink-0 items-center justify-between gap-2">
                   <div className="text-sm font-extrabold">Materials details</div>
                   <div className="flex items-center gap-2">
-                    {selectedFenceType === "wood" && String(selectedStyle?.name || "").trim().toLowerCase() === "fence builder" ? (
-                      <PrimaryButton
-                        data-no-swipe="true"
-                        onClick={() => {
-                          const id = String((fenceBuilder as any)?.selectedDesignId || fenceBuilderEditingId || "");
-                          if (!id) return;
-                          const designs = Array.isArray((fenceBuilder as any)?.designs) ? (fenceBuilder as any).designs : [];
-                          const next: FenceBuilderState = { ...(fenceBuilder as any), selectedDesignId: id, designs };
-                          persistFenceBuilder(next);
-                          leaveDetails();
-                        }}
-                      >
-                        Save
-                      </PrimaryButton>
-                    ) : null}
                     {selectedFenceType === "wood" && selectedStyle && hasWoodSpec(selectedStyle.name) ? <SecondaryButton onClick={() => openSpecs({ title: woodTitle(selectedStyle.name), rows: [] }, <WoodSheet name={selectedStyle.name} details={materialsDetails} hasPhoto />)}>Specs</SecondaryButton> : null}
                     {selectedFenceType === "vinyl" && selectedStyle && hasVinylSpec(selectedStyle.name) ? <SecondaryButton onClick={() => openSpecs({ title: selectedStyle.name, rows: [] }, <VinylSheet name={selectedStyle.name} pick={vinylPick(materialsDetails)} hasPhoto />)}>Specs</SecondaryButton> : null}
                     {selectedFenceType === "chainlink" && selectedStyle && chainStyle(selectedStyle.name) ? <SecondaryButton onClick={() => openSpecs({ title: selectedStyle.name, rows: [] }, <ChainSheet name={selectedStyle.name} pick={materialsDetails.chainLink} />)}>Specs</SecondaryButton> : null}
-                    <SecondaryButton onClick={closeDetails}>Close</SecondaryButton>
+                    <button type="button" data-no-swipe="true" aria-label="Close details" onClick={closeDetails} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[rgba(255,255,255,.35)] bg-[rgb(20,30,24)] text-white"><CloseX /></button>
                   </div>
                 </div>
 
-                <div className="max-h-[80dvh] overflow-y-auto">
+                <div className="min-h-0 overflow-y-auto overscroll-contain">
                 <div className="mt-3 grid grid-cols-1 lg:grid-cols-2 gap-3">
                   {(selectedFenceType === "wood" || selectedFenceType === "aluminum" || selectedFenceType === "chainlink") ? (
                     <div className="lg:col-span-2 rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3">
@@ -13235,6 +13269,15 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                   ) : null}
                 </div>
                 </div>
+                <DetailsBar
+                  name={estimateName.trim() || "this estimate"}
+                  style={selectedStyle?.name ?? ""}
+                  isSold={loadedStatus === "sold" || loadedStatus === "complete"}
+                  save={saveDetails}
+                  onSaved={leaveDetails}
+                  undo={isDetailsChanged ? undoDetails : undefined}
+                  usual={selectedStyle && !isBuilderStyle ? usualDetails : undefined}
+                />
               </GlassCard>
             </div>
           </div>,
