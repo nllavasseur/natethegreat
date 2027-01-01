@@ -33,6 +33,10 @@ export type DriveGate = {
   postDepth: number | null;
   // How far the post stands above the gate.
   postAbove: number | null;
+  // Where it sits on its run, which decides the short pieces of fence beside it. typed: spotLeft is how
+  // much is on its left. Missing on ones saved before those were counted, and those keep their math.
+  spot?: "middle" | "end" | "typed";
+  spotLeft?: number | null;
   postsIncluded: boolean;
   // Vinyl's frame. Missing on ones saved before this was priced, and those keep their price.
   coat?: "add" | "included" | "none";
@@ -60,7 +64,7 @@ export function newDriveGate(build: DriveBuild): DriveGate {
     build, by: "opening", opening: null, leaf: null, height: null, postGap: 1, middleGap: 1, groundGap: null,
     swing: "in", hinge: "left", first: "right", frameFaces: "house", removable: "top",
     hinges: isVinyl ? "weld" : "bolt", hingeTop: isVinyl ? 6 : null, hingeBottom: isVinyl ? 6 : null,
-    midRail: null, slot: 1.625, postWall: 0.1875, frameWall: 0.125, postDepth: 36, postAbove: 2, postsIncluded: true, coat: isVinyl ? "add" : "none", coatColor: "Black", notes: ""
+    midRail: null, slot: 1.625, postWall: 0.1875, frameWall: 0.125, postDepth: 36, postAbove: 2, spot: "middle", spotLeft: null, postsIncluded: true, coat: isVinyl ? "add" : "none", coatColor: "Black", notes: ""
   };
 }
 // Another build keeps the measurements, with that build's own hinges.
@@ -240,7 +244,7 @@ export function driveRuns(segments: unknown, cards: Card[]): DriveRun[] {
     if (!kind || s.removed || !own || !takesDriveGates(own.fenceType)) return [];
     const id = String(s.id);
     const gate = driveAt<DriveGate>(cards, own.id, id, "driveGates");
-    return gate ? [{ id, label: String(s.label || ""), feet: Number(s.length) || 0, kind, gate: { ...newDriveGate(gate.build), coat: undefined, ...gate }, price: Number(driveAt<number>(cards, own.id, id, "driveGatePrices")) || 0 }] : [];
+    return gate ? [{ id, label: String(s.label || ""), feet: Number(s.length) || 0, kind, gate: { ...newDriveGate(gate.build), coat: undefined, spot: undefined, ...gate }, price: Number(driveAt<number>(cards, own.id, id, "driveGatePrices")) || 0 }] : [];
   });
 }
 export const takesDriveGates = (fenceType: unknown) => fenceType === "wood" || fenceType === "vinyl";
@@ -276,3 +280,58 @@ export function driveLines(runs: DriveRun[]): DriveLine[] {
   if (coated) lines.push({ name: DRIVE_COAT, qty: coated });
   return [...lines, ...[...galvanized].map(([name, qty]) => ({ name, qty }))];
 }
+
+// Feet of fence on each side of a gate. Null until its width is typed, or on one from before this was counted.
+export function besideGate(g: DriveGate, kind: DriveKind, feet: number): { left: number; right: number } | null {
+  if (!g.spot || (g.by === "opening" ? g.opening : g.leaf) === null || !(feet > 0)) return null;
+  const z = driveSizes(g, kind);
+  const over = Math.max(0, feet - (z.opening + z.postWide * 2) / 12);
+  const left = g.spot === "end" ? 0 : g.spot === "typed" && g.spotLeft != null ? Math.min(over, g.spotLeft / 12) : over / 2;
+  return { left, right: over - left };
+}
+
+type Stretch = { id: string; length: number };
+export type Around<T> = {
+  // The fence without the gates, and the same with each gate's width as a stretch of its own.
+  pieces: T[];
+  covered: T[];
+  // Feet of fence between one gate and the next. A gate at the very end leaves a 0.
+  groups: number[];
+  drives: Array<{ gate: DriveGate; kind: DriveKind; leaf: number }>;
+  // How many times fence stops at a gate and starts again past it.
+  breaks: number;
+  // Between the runs themselves, not the short pieces.
+  corners: number;
+};
+// Connected runs, broken at their driveway gates. Null when there aren't any to break at.
+export function fenceAround<T extends Stretch>(runs: T[], gateOf: (run: T) => { gate: DriveGate; kind: DriveKind } | null): Around<T> | null {
+  const out: Around<T> = { pieces: [], covered: [], groups: [0], drives: [], breaks: 0, corners: Math.max(0, runs.length - 1) };
+  const put = (run: T, key: string, length: number, isGate = false) => {
+    if (length < 0.05) return;
+    const piece = { ...run, id: `${run.id}:${key}`, length, gate: false, gateType: "none" as const };
+    out.covered.push(piece);
+    if (isGate) return;
+    out.pieces.push(piece);
+    out.groups[out.groups.length - 1] += length;
+  };
+  for (const run of runs) {
+    const g = gateOf(run);
+    const beside = g && besideGate(g.gate, g.kind, run.length);
+    if (!g || !beside) {
+      out.pieces.push(run);
+      out.covered.push(run);
+      out.groups[out.groups.length - 1] += run.length;
+      continue;
+    }
+    const z = driveSizes(g.gate, g.kind);
+    put(run, "left", beside.left);
+    put(run, "gate", (z.leaf * z.sides) / 12, true);
+    out.groups.push(0);
+    put(run, "right", beside.right);
+    out.drives.push({ ...g, leaf: z.leaf });
+  }
+  out.breaks = Math.max(0, out.groups.filter((n) => n > 0).length - 1);
+  return out.drives.length ? out : null;
+}
+// What covers the gate too. Its frame is steel, so the 2x4s, posts and what goes with them stop at it.
+export const coversGate = (name: string) => !/post|2x4|concrete|fast set|screw|bracket|gate|hinge|arbor|disposal|delivery|equipment|shipping/i.test(name);

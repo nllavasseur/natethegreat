@@ -35,7 +35,7 @@ import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs
 import { hasWoodSpec, isHeightLookOnly, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import { CloseX } from "@/components/CloseX";
 import GateRuns, { type DriveTools, type GateRun } from "@/components/DriveGate";
-import { DRIVE_COAT, DRIVE_COAT_PRICE, DRIVE_STICK, DRIVE_STICK_PRICE, driveAt, driveLines, drivePriceKey, driveRuns, gateKindOf, type DriveGate } from "@/lib/driveGate";
+import { coversGate, driveSizes, DRIVE_COAT, DRIVE_COAT_PRICE, DRIVE_STICK, DRIVE_STICK_PRICE, driveAt, driveLines, drivePriceKey, driveRuns, fenceAround, gateKindOf, newDriveGate, takesDriveGates, usualBuild, type Around, type DriveGate } from "@/lib/driveGate";
 import DetailsBar from "@/components/DetailsBar";
 import SavePrompt from "@/components/SavePrompt";
 import WxOptions from "@/components/WxOptions";
@@ -1282,6 +1282,37 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     return cid === null ? (baseComboCardId || null) : cid;
   }
 
+  // The driveway gate on a run, when it has one.
+  function driveOn(seg: any) {
+    const kind = gateKindOf(seg);
+    const owner = comboCards.find((c) => c.id === resolveSegmentCardId(seg));
+    const gate = kind && owner && takesDriveGates(owner.fenceType) ? driveAt<DriveGate>(comboCards, owner.id, String(seg.id), "driveGates") : null;
+    return gate && kind ? { gate, kind } : null;
+  }
+  // From the gate button beside a run's length: none, walk, double, driveway, and around again.
+  const putAwayDrives = useRef<Record<string, DriveGate>>({});
+  function nextGate(seg: any) {
+    const id = String(seg.id);
+    const now = gateKindOf(seg);
+    const drive = driveOn(seg);
+    const cardId = resolveSegmentCardId(seg);
+    const owner = comboCards.find((c) => c.id === cardId);
+    const set = (gate: DriveGate | null) => {
+      const put = (d: MaterialsDetails): MaterialsDetails => ({ ...d, driveGates: { ...d.driveGates, [id]: gate } });
+      if (cardId === activeComboCardId) setMaterialsDetails(put);
+      else setComboCards((prev) => prev.map((c) => (c.id === cardId ? { ...c, materialsDetails: put(c.materialsDetails) } : c)));
+    };
+    if (drive) {
+      // Tapped past by accident, it comes back the way it was.
+      putAwayDrives.current[id] = drive.gate;
+      set(null);
+      return patchSegment(seg.id, { gateType: "none", gate: false });
+    }
+    if (now === "double" && owner && takesDriveGates(owner.fenceType)) return set(putAwayDrives.current[id] ?? newDriveGate(usualBuild(owner.fenceType, owner.selectedStyle?.name ?? "")));
+    const next = now === "walk" ? "double" : now === "double" ? "none" : "walk";
+    patchSegment(seg.id, { gateType: next, gate: next === "walk" });
+  }
+
   function comboCardAccent(idx: number) {
     if (idx === 0) {
       return { border: "rgba(255,214,10,.55)", bg: "rgba(255,214,10,.10)" };
@@ -1526,15 +1557,19 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     const panels = segmentLengths.length
       ? segmentLengths.reduce((sum, len) => sum + Math.ceil(len / 10), 0)
       : (lf > 0 ? Math.ceil(lf / 10) : 0);
+    const broken = fenceAround(segments.filter((s) => !s.removed && Number(s.length) > 0), driveOn);
+    const brokenGates = broken ? broken.pieces.filter((s) => gateKindOf(s)).length * 2 : gateDerived;
+    const brokenTotal = broken ? broken.pieces.reduce((sum, s) => sum + Math.ceil(s.length / 10), 0) + (broken.pieces.length ? 1 : 0) + broken.breaks + brokenGates : null;
     const postsBase = panels > 0 ? panels + 1 : 0;
-    const total = Math.max(0, postsBase + gateDerived + (Number(extraPosts) || 0));
+    const total = Math.max(0, (brokenTotal ?? postsBase + gateDerived) + (Number(extraPosts) || 0));
 
     const corner = Math.max(0, Math.floor(Number(materialsDetails.splitRailCornerPosts) || 0));
     const end = Math.max(0, Math.floor(Number(materialsDetails.splitRailEndPosts) || 0));
-    const line = Math.max(0, total - (corner + end + gateDerived));
+    const line = Math.max(0, total - (corner + end + brokenGates));
 
-    return { total, line, corner, end, gateDerived };
-  }, [effectiveDoubleGateCount, extraPosts, materialsDetails.splitRailCornerPosts, materialsDetails.splitRailEndPosts, segments, selectedFenceType, selectedStyle?.name]);
+    return { total, line, corner, end, gateDerived: brokenGates };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comboCards, effectiveDoubleGateCount, extraPosts, materialsDetails.splitRailCornerPosts, materialsDetails.splitRailEndPosts, segments, selectedFenceType, selectedStyle?.name]);
 
   const selectedStyleKind = useMemo(() => woodStyleKind(selectedStyle?.name), [selectedStyle?.name]);
 
@@ -2113,7 +2148,10 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     extraPosts: number;
     segments: typeof segments;
     fenceBuilder?: FenceBuilderState;
+    // When a driveway gate breaks it up. The segments are the pieces left.
+    around?: Around<(typeof segments)[number]>;
   }) {
+    const around = ctx.around;
     const selectedStyle = ctx.selectedStyle;
     const selectedFenceType = ctx.selectedFenceType;
     const vinylStyleTab = ctx.vinylStyleTab;
@@ -2221,7 +2259,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         return sum + (len > 0 && len < 8 ? 2 : 1);
       }, 0);
 
-    const gatePostsAdd = walkGatePostsAdd + doubleGates;
+    // Fence on both sides of a driveway gate ends in a post on each side.
+    const gatePostsAdd = walkGatePostsAdd + doubleGates + (around?.breaks ?? 0);
     const gateHingeKitsAdd = walkGates * 1;
     const doubleGateKitsAdd = doubleGates;
     const gateFramingAdd = walkGates * 5 + doubleGates * 10;
@@ -2446,7 +2485,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
           : (lf > 0 ? Math.ceil(lf / 7.5) : 0);
 
         const cornerCount = materialsDetails.fiveQuarterTwoRailMeshCorners
-          ? Math.max(0, segmentLengths.length - 1)
+          ? around?.corners ?? Math.max(0, segmentLengths.length - 1)
           : 0;
 
         // 5/4 rails: (segmentLength/15) * 3
@@ -2543,7 +2582,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         ? segmentLengths.reduce((sum, len) => sum + Math.ceil(len / 5.5), 0)
         : (lf > 0 ? Math.ceil(lf / 5.5) : 0);
 
-      const cornerDefault = Math.max(0, segmentLengths.length - 1);
+      const cornerDefault = around?.corners ?? Math.max(0, segmentLengths.length - 1);
       const cornerOverride = Number(materialsDetails.wireMeshCornerBoardsOverride);
       const cornerCount = Number.isFinite(cornerOverride) && cornerOverride >= 0 ? Math.floor(cornerOverride) : cornerDefault;
 
@@ -3031,7 +3070,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       const posts = Math.max(0, postsBase + gatePostsAdd + (Number(extraPosts) || 0));
 
       const panels = segmentLengths.length
-      const cornerCount = Math.max(0, segmentLengths.length - 1);
+      const cornerCount = around?.corners ?? Math.max(0, segmentLengths.length - 1);
 
       // Rails: ceil((segment/15)*railCount)
       const railCount = materialsDetails.fourRailPoplarThreeRail ? 3 : 4;
@@ -3096,7 +3135,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         : (lf > 0 ? Math.max(2, Math.ceil(lf / 5.5) + 1) : 0);
       const posts = Math.max(0, postsBase + gatePostsAdd + (Number(extraPosts) || 0));
 
-      const cornerCount = Math.max(0, segmentLengths.length - 1);
+      const cornerCount = around?.corners ?? Math.max(0, segmentLengths.length - 1);
 
       // Rails: ceil((segment/11) * railCount)
       const railCount = materialsDetails.fourRailWireMeshThreeRail ? 3 : 4;
@@ -3164,7 +3203,10 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       const walkGates = Number(walkGateCount) || 0;
       const doubleGates = Number(doubleGateCount) || 0;
       const gatePostsDerived = (walkGates + doubleGates) * 2;
-      const posts = Math.max(0, postsBase + gatePostsDerived + (Number(extraPosts) || 0));
+      const posts = Math.max(0, postsBase + gatePostsDerived + (around?.breaks ?? 0) + (Number(extraPosts) || 0));
+      const postKinds = around
+        ? { corner: splitRailPostsSummary.corner, end: splitRailPostsSummary.end, gateDerived: gatePostsDerived, line: Math.max(0, posts - splitRailPostsSummary.corner - splitRailPostsSummary.end - gatePostsDerived) }
+        : splitRailPostsSummary;
 
       // Rails: ceil((segmentLength/10) * railCount)
       const railCount = materialsDetails.splitRailRails === 2 ? 2 : 3;
@@ -3207,10 +3249,10 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         : "Pressure treated split rail rails";
 
       const rows: Array<{ name: string; qty: number; unit: string; priceKey?: string }> = [
-        ...(splitRailPostsSummary.line > 0 ? [{ name: splitRailLinePostName, qty: splitRailPostsSummary.line, unit: "ea", priceKey: splitRailPostsPriceKey ?? splitRailLinePostName }] : []),
-        ...(splitRailPostsSummary.corner > 0 ? [{ name: splitRailCornerPostName, qty: splitRailPostsSummary.corner, unit: "ea", priceKey: splitRailPostsPriceKey ?? splitRailCornerPostName }] : []),
-        ...(splitRailPostsSummary.end > 0 ? [{ name: splitRailEndPostName, qty: splitRailPostsSummary.end, unit: "ea", priceKey: splitRailPostsPriceKey ?? splitRailEndPostName }] : []),
-        ...(splitRailPostsSummary.gateDerived > 0 ? [{ name: splitRailGatePostName, qty: splitRailPostsSummary.gateDerived, unit: "ea", priceKey: splitRailPostsPriceKey ?? splitRailGatePostName }] : []),
+        ...(postKinds.line > 0 ? [{ name: splitRailLinePostName, qty: postKinds.line, unit: "ea", priceKey: splitRailPostsPriceKey ?? splitRailLinePostName }] : []),
+        ...(postKinds.corner > 0 ? [{ name: splitRailCornerPostName, qty: postKinds.corner, unit: "ea", priceKey: splitRailPostsPriceKey ?? splitRailCornerPostName }] : []),
+        ...(postKinds.end > 0 ? [{ name: splitRailEndPostName, qty: postKinds.end, unit: "ea", priceKey: splitRailPostsPriceKey ?? splitRailEndPostName }] : []),
+        ...(postKinds.gateDerived > 0 ? [{ name: splitRailGatePostName, qty: postKinds.gateDerived, unit: "ea", priceKey: splitRailPostsPriceKey ?? splitRailGatePostName }] : []),
         { name: splitRailName, qty: rails, unit: "ea", priceKey: splitRailRailsPriceKey },
         ...(meshRolls > 0 ? [{ name: "Wire mesh roll", qty: meshRolls, unit: "ea" }] : []),
         ...(staplesBoxes > 0 ? [{ name: "Staples", qty: staplesBoxes, unit: "box" }] : []),
@@ -3518,9 +3560,14 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       const panelH = Math.max(1, Number(materialsDetails.vinylPanelHeightFt) || 6);
       const color = String(materialsDetails.vinylColor || "White");
 
-      const panels = lf > 0 ? Math.ceil(lf / panelW) : 0;
-      const postsBase = panels > 0 ? panels + 1 : 0;
-      const gatePosts = walkGatePostsAdd + doubleGates * 2;
+      // Each piece beside a driveway gate takes its own panels, and so does each side of a vinyl gate.
+      const inGates = (around?.drives ?? []).filter((g) => g.gate.build === "vinyl").reduce((n, g) => n + (g.kind === "double" ? 2 : 1) * Math.ceil((g.leaf - 0.5) / 12 / panelW), 0);
+      const groups = around ? around.groups.map((feet) => Math.ceil(feet / panelW - 1e-6)) : [];
+      const panels = around ? groups.reduce((n, p) => n + p, 0) + inGates : lf > 0 ? Math.ceil(lf / panelW) : 0;
+      // The two at a driveway gate are the sleeves over its steel posts.
+      const sleeves = (around?.drives.length ?? 0) * 2;
+      const postsBase = around ? groups.reduce((n, p) => n + p + 1, 0) - sleeves : panels > 0 ? panels + 1 : 0;
+      const gatePosts = walkGatePostsAdd + doubleGates * 2 + sleeves;
       const posts = Math.max(0, postsBase + gatePosts + (Number(extraPosts) || 0));
 
       const corner = Math.max(0, Math.floor(Number(materialsDetails.vinylCornerPosts) || 0));
@@ -3944,15 +3991,39 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     let currentRun: typeof segments = [];
     const flush = () => {
       if (!currentRun.length) return;
-      const generated = generateMaterialsForContext({
+      const figure = (list: typeof segments, around?: Around<(typeof segments)[number]>) => generateMaterialsForContext({
         selectedStyle: card.selectedStyle,
         selectedFenceType: card.fenceType,
         vinylStyleTab: card.vinylStyleTab,
         materialsDetails: card.materialsDetails,
         extraPosts: usedExtraPosts ? 0 : (Number(card.extraPosts) || 0),
-        segments: currentRun,
-        fenceBuilder
+        segments: list,
+        fenceBuilder,
+        around
       });
+      const around = takesDriveGates(card.fenceType) ? fenceAround(currentRun, driveOn) : null;
+      let generated: QuoteItem[];
+      if (!around) generated = figure(currentRun);
+      else if (card.fenceType === "vinyl") generated = figure(around.pieces, around);
+      else {
+        generated = around.pieces.length ? figure(around.pieces, around) : [];
+        // Pickets and the like go across the gate too, when it's built like the fence.
+        if (around.drives.every((g) => g.gate.build === usualBuild("wood", card.selectedStyle!.name))) {
+          for (const r of figure(around.covered, around).filter((x) => coversGate(x.name))) {
+            const same = generated.findIndex((x) => x.name === r.name && x.unit === r.unit);
+            if (same < 0) generated.push(r);
+            else generated[same] = r;
+          }
+        }
+        // Two 80s for each of the gate's own posts, like any other. Vinyl's are counted with its sleeves.
+        const at = generated.findIndex((x) => /^(concrete|fast set) \d/i.test(x.name));
+        const poured = Number(generated[at]?.name.match(/≈ (\d+) 80lb/)?.[1]) || 0;
+        const concrete = concreteTakeoffRow({ concrete80Bags: poured + around.drives.length * 4, concreteMix: card.materialsDetails.concreteMix })!;
+        const unitPrice = getUnitPriceFromMap({ materialUnitPrices, name: concrete.name });
+        const row: QuoteItem = { ...generated[at], section: "materials", ...concrete, unitPrice, lineTotal: Math.round(concrete.qty * unitPrice * 100) / 100 };
+        if (at < 0) generated.push(row);
+        else generated[at] = row;
+      }
       rows.push(
         ...generated.map((r) => ({
           ...r,
@@ -8598,57 +8669,24 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                   <SecondaryButton
                     type="button"
                     data-no-swipe="true"
-                    onClick={() => {
-                      const cur = (seg as any).gateType as ("none" | "walk" | "double" | undefined);
-                      const legacy = Boolean((seg as any).gate);
-                      const effective: "none" | "walk" | "double" = cur ?? (legacy ? "walk" : "none");
-                      const next: "none" | "walk" | "double" = effective === "none" ? "walk" : effective === "walk" ? "double" : "none";
-                      patchSegment(seg.id, { gateType: next, gate: next === "walk" });
-                    }}
-                    aria-pressed={
-                      ((seg as any).gateType && (seg as any).gateType !== "none") ||
-                      ((seg as any).gateType == null && Boolean((seg as any).gate))
-                    }
+                    onClick={() => nextGate(seg)}
+                    aria-pressed={Boolean(gateKindOf(seg))}
                     aria-label="Gate"
-                    title={(() => {
-                      const cur = (seg as any).gateType as ("none" | "walk" | "double" | undefined);
-                      const legacy = Boolean((seg as any).gate);
-                      const effective: "none" | "walk" | "double" = cur ?? (legacy ? "walk" : "none");
-                      return effective === "walk" ? "Walk gate" : effective === "double" ? "Double gate" : "No gate";
-                    })()}
-                    style={(() => {
-                      const cur = (seg as any).gateType as ("none" | "walk" | "double" | undefined);
-                      const legacy = Boolean((seg as any).gate);
-                      const effective: "none" | "walk" | "double" = cur ?? (legacy ? "walk" : "none");
-
-                      if (effective === "walk") {
-                        return {
-                          backgroundColor: "rgba(31,200,120,.22)",
-                          borderColor: "rgba(31,200,120,.40)",
-                          color: "rgba(235,255,245,.98)"
-                        };
-                      }
-
-                      if (effective === "double") {
-                        return {
-                          backgroundColor: "rgba(60,140,255,.24)",
-                          borderColor: "rgba(60,140,255,.70)",
-                          color: "rgba(235,245,255,.98)"
-                        };
-                      }
-
-                      return undefined;
-                    })()}
+                    title={driveOn(seg) ? "Driveway gate" : gateKindOf(seg) === "walk" ? "Walk gate" : gateKindOf(seg) ? "Double gate" : "No gate"}
+                    style={
+                      driveOn(seg)
+                        ? { backgroundColor: "rgba(255,140,40,.28)", borderColor: "rgba(255,160,70,.75)", color: "rgba(255,244,232,.98)" }
+                        : gateKindOf(seg) === "walk"
+                          ? { backgroundColor: "rgba(31,200,120,.22)", borderColor: "rgba(31,200,120,.40)", color: "rgba(235,255,245,.98)" }
+                          : gateKindOf(seg)
+                            ? { backgroundColor: "rgba(60,140,255,.24)", borderColor: "rgba(60,140,255,.70)", color: "rgba(235,245,255,.98)" }
+                            : undefined
+                    }
                     className={
                       "w-full min-w-0 h-[42px] !px-0.5 py-0 !text-[12px] text-center whitespace-nowrap leading-none transition-none active:bg-[rgba(31,200,120,.22)] active:border-[rgba(31,200,120,.40)]"
                     }
                   >
-                    {(() => {
-                      const cur = (seg as any).gateType as ("none" | "walk" | "double" | undefined);
-                      const legacy = Boolean((seg as any).gate);
-                      const effective: "none" | "walk" | "double" = cur ?? (legacy ? "walk" : "none");
-                      return effective === "walk" ? "Walk" : effective === "double" ? "Double" : "Gate";
-                    })()}
+                    {driveOn(seg) ? "Drive" : gateKindOf(seg) === "walk" ? "Walk" : gateKindOf(seg) ? "Double" : "Gate"}
                   </SecondaryButton>
                   <SecondaryButton
                     type="button"
@@ -8680,6 +8718,23 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                   </SecondaryButton>
                 </div>
               </div>
+
+              {(() => {
+                const drive = driveOn(seg);
+                if (!drive) return null;
+                const cardId = resolveSegmentCardId(seg);
+                const left = driveSizes(drive.gate, drive.kind, Number(seg.length) || 0).problems.length;
+                const hasStyle = Boolean(comboCards.find((c) => c.id === cardId)?.selectedStyle);
+                return (
+                  <button type="button" data-no-swipe="true" disabled={!hasStyle} onClick={() => {
+                    if (cardId && cardId !== activeComboCardId) setActiveComboCardId(cardId);
+                    setMaterialsDetailsOpen(true);
+                  }} className="mt-2 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-[rgba(255,160,70,.6)] bg-[rgba(255,140,40,.14)] px-3 text-left text-[13px] font-extrabold">
+                    <span>{!hasStyle ? "Driveway gate. Pick a fence style first" : left ? "Driveway gate. Sizes still needed" : "Driveway gate"}</span>
+                    {hasStyle ? <span className="shrink-0 underline underline-offset-2">{left ? "Build it" : "Change"}</span> : null}
+                  </button>
+                );
+              })()}
 
               {splitWithNeighborsEnabled ? (
                 <div className="mt-2 grid gap-2">

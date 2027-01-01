@@ -4,7 +4,7 @@ import React from "react";
 import DriveGatePrint from "@/components/DriveGatePrint";
 import { Section, Tile } from "@/components/OptionTile";
 import { Input, PrimaryButton, Select } from "@/components/ui";
-import { BUILDS, driveSizes, newDriveGate, usualBuild, withBuild, type DriveBuild, type DriveGate, type DriveKind } from "@/lib/driveGate";
+import { besideGate, BUILDS, driveSizes, newDriveGate, usualBuild, withBuild, type DriveBuild, type DriveGate, type DriveKind } from "@/lib/driveGate";
 import { drivePicture } from "@/lib/driveGatePrint";
 import { feetInches, sixteenths } from "@/lib/tape";
 
@@ -94,6 +94,8 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
   const isVinyl = g.build === "vinyl";
   const isDouble = kind === "double";
   const byOpening = g.by === "opening";
+  const beside = besideGate(g, kind, run.feet);
+  const isLikeFence = g.build === usualBuild(tools.fenceType, tools.style);
   return (
     <>
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -117,6 +119,10 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
         <Measure label="Gap at each post" value={g.postGap} hasFeet={false} onChange={(postGap) => set({ postGap })} />
         {isDouble ? <Measure label="Gap in the middle" value={g.middleGap} hasFeet={false} onChange={(middleGap) => set({ middleGap })} /> : null}
       </div>
+
+      <Choices<"middle" | "end" | "typed" | "unset"> label={`Where it sits on this ${run.feet}' run`} value={g.spot ?? "unset"} options={[["middle", "In the middle"], ["end", "At one end"], ["typed", "I'll type it"]]} onPick={(v) => v !== "unset" && set({ spot: v })} />
+      {g.spot === "typed" ? <Measure label="Fence on the left of the gate" value={g.spotLeft ?? null} onChange={(spotLeft) => set({ spotLeft })} /> : null}
+      <div role="status" className="mt-1 text-[13px]">{!g.spot ? "Pick one to count the short pieces of fence beside it." : beside ? <><b>Fence beside it: {feetInches(beside.left * 12)} on the left, {feetInches(beside.right * 12)} on the right.</b> Each piece gets its own materials.{isLikeFence ? "" : " This gate isn't built like the fence, so add what covers it by hand."}</> : "Type the width to count the short pieces of fence beside it."}</div>
 
       <div className="mt-4 text-[14px] font-black">Swing, seen from the street</div>
       <Choices label="Opens" value={g.swing} options={[["in", "In, toward the house"], ["out", "Out, toward the street"]]} onPick={(swing) => set({ swing })} />
