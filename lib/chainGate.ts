@@ -14,6 +14,10 @@ export type ChainGate = {
   // Rolling: at the latch post. Swing: at each post.
   endGap: number | null;
   middleGap: number | null;
+  // A single swing gate's other side. Missing: the same as at the hinges.
+  latchGap?: number | null;
+  // hardware: the hinges and latch set the gaps. Missing on ones saved before that.
+  gapsBy?: "hardware" | "typed";
   // Which way a single rolls.
   rolls: "left" | "right";
   // Between the two roller posts, center to center. Null: figured.
@@ -29,13 +33,17 @@ export type ChainGate = {
   notes: string;
 };
 export const newChainGate = (type: ChainGate["type"], isBig: boolean): ChainGate => ({
-  type, opening: null, top: null, groundGap: type === "roll" ? 6 : 3, endGap: type === "roll" ? 1 : 2, middleGap: 1, rolls: "right", rollerSpan: null,
+  type, opening: null, top: null, groundGap: type === "roll" ? 6 : 3, endGap: type === "roll" ? 1 : 2, middleGap: 1, latchGap: 2, gapsBy: "hardware", rolls: "right", rollerSpan: null,
   swing: "in", hinge: "left", hingeKind: "offset", postDepth: type === "roll" || isBig ? 48 : 42, spot: "middle", opener: null, notes: ""
 });
 export const withType = (g: ChainGate, type: ChainGate["type"]): ChainGate => {
   const usual = newChainGate(type, g.postDepth === 48);
   return g.type === type ? g : { ...g, type, groundGap: usual.groundGap, endGap: usual.endGap };
 };
+
+// Hinges: 2" for both kinds, by ShopChainLink and Fence Supply. Hoover Fence has about 2" for a fork latch, and 2 1/4" to
+// 6" for the double one. Nobody lists one for a rolling gate's latch, and there's no latch with an opener.
+export const chainHardwareGaps = (g: ChainGate, kind: ChainGateKind): { post: number | null; latch: number | null } => (g.type === "roll" ? { post: null, latch: null } : { post: 2, latch: g.opener ? null : kind === "double" ? 2.25 : 2 });
 
 // Outside, wall and pounds a foot, schedule 40.
 export type Pipe = { name: string; out: number; wall: number; lb: number };
@@ -73,6 +81,7 @@ export type ChainGateSizes = {
   groundGap: number;
   endGap: number;
   middleGap: number;
+  latchGap: number;
   // Left edge to left edge of each upright, and the horizontal one's top edge.
   uprights: number[];
   mid: number | null;
@@ -123,8 +132,11 @@ export function chainGateSizes(g: ChainGate, kind: ChainGateKind, fence: number,
   const isRoll = g.type === "roll";
   const opening = need(g.opening, "the opening between the posts", sides === 2 ? 288 : isRoll ? 192 : 144, 36);
   const groundGap = need(g.groundGap, "the gap at the ground", isRoll ? 6 : 3);
-  const endGap = need(g.endGap, isRoll ? "the gap at the latch post" : "the gap at each post", 1);
-  const middleGap = sides === 2 ? need(g.middleGap, "the gap in the middle", 1) : 0;
+  const spec = chainHardwareGaps(g, kind);
+  const isSet = g.gapsBy === "hardware";
+  const endGap = need((isSet ? spec.post : null) ?? g.endGap, isRoll ? "the gap at the latch post" : "the gap at each post", 1);
+  const middleGap = sides === 2 ? need((isSet ? spec.latch : null) ?? g.middleGap, "the gap in the middle", 1) : 0;
+  const latchGap = sides === 1 && !isRoll ? need((isSet ? spec.latch : null) ?? g.latchGap ?? g.endGap, "the gap at the latch", 1) : 0;
   const postDepth = need(g.postDepth, "how deep the posts go", 48, 1);
   const top = g.top ?? fence * 12;
   let frameHigh = top - groundGap;
@@ -191,7 +203,7 @@ export function chainGateSizes(g: ChainGate, kind: ChainGateKind, fence: number,
     }
     for (const { n, length } of lengths.values()) cut("Diagonal braces", upright, n, length, "Coped to the corner");
   } else {
-    const gaps = endGap * 2 + middleGap;
+    const gaps = endGap * sides + middleGap + latchGap;
     long = (opening - gaps) / sides;
     if (long < 24) {
       problems.push(`That makes ${sides === 2 ? "each side" : "the gate"} too narrow. Check the width and gaps.`);
@@ -201,7 +213,8 @@ export function chainGateSizes(g: ChainGate, kind: ChainGateKind, fence: number,
     const size = swingPost(long, top);
     if (!size) warnings.push(`${sixteenths(long)} is wider than the standard goes for a swing gate this tall. Roll it instead, or get it engineered.`);
     post = size ?? "8-5/8";
-    if (endGap < 2 && g.hingeKind === "offset") warnings.push("180° hinges need 2\" between the post and the gate.");
+    if (endGap < 2) warnings.push("These hinges need 2\" between the post and the gate.");
+    if (spec.latch && (sides === 2 ? middleGap < 2.25 || middleGap > 6 : Math.abs(latchGap - 2) > 0.5)) warnings.push(sides === 2 ? "The double latch works with a 2 1/4\" to 6\" gap in the middle." : "The fork latch needs about 2\".");
     if (isPowered && g.hingeKind === "offset") warnings.push("With an opener, use the bulldog hinges. They're the ones listed for it.");
     uprights.push(r, ...between(r, long - r, 96));
     if (top >= 96 || (isPowered && frameHigh >= 36)) mid = frameHigh / 2 - r;
@@ -244,7 +257,7 @@ export function chainGateSizes(g: ChainGate, kind: ChainGateKind, fence: number,
     if (has < room - postOut - 0.5) warnings.push(`It rolls ${side}, and needs ${sixteenths(room)} of straight, level room there. This run only has ${sixteenths(has)} on that side, so check what's past it.`);
   }
   const postLength = postDepth + (isRoll ? top + ROLLER_ABOVE : Math.max(top, fence * 12) + 2);
-  return { sides, opening, long, frameHigh, groundGap, endGap, middleGap, uprights, mid, braces, mesh, rollers, span, tail, room, post, postLength, guideLength: postDepth - 6 + top, cuts, steel, steelEach, weight, loads, problems, warnings };
+  return { sides, opening, long, frameHigh, groundGap, endGap, middleGap, latchGap, uprights, mid, braces, mesh, rollers, span, tail, room, post, postLength, guideLength: postDepth - 6 + top, cuts, steel, steelEach, weight, loads, problems, warnings };
 }
 
 // Feet of fence on each side of the opening and its posts.

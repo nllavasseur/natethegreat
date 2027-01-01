@@ -15,7 +15,7 @@ export function chainGateRuns(segments: unknown, cards: Cards): ChainGateRunOf[]
     const link = (own?.materialsDetails as any)?.chainLink;
     const gate = link?.custom?.[id] as ChainGate | null | undefined;
     if (!kind || s.removed || own?.fenceType !== "chainlink" || !gate) return [];
-    return [{ id, label: String(s.label || ""), feet: Number(s.length) || 0, kind, gate: { ...newChainGate(gate.type, true), ...gate }, fence: chainPick(own.selectedStyle?.name, link).height, mesh: chainMesh(own.selectedStyle?.name, link), price: Number(driveAt<number>(cards, own.id, id, "driveGatePrices")) || 0, wiringPrice: Number(driveAt<number>(cards, own.id, wiringPriceId(id), "driveGatePrices")) || 0 }];
+    return [{ id, label: String(s.label || ""), feet: Number(s.length) || 0, kind, gate: { ...newChainGate(gate.type, true), gapsBy: undefined, latchGap: undefined, ...gate }, fence: chainPick(own.selectedStyle?.name, link).height, mesh: chainMesh(own.selectedStyle?.name, link), price: Number(driveAt<number>(cards, own.id, id, "driveGatePrices")) || 0, wiringPrice: Number(driveAt<number>(cards, own.id, wiringPriceId(id), "driveGatePrices")) || 0 }];
   });
 }
 export const chainGateRunsOf = (draft: any) => chainGateRuns(draft?.segments, Array.isArray(draft?.comboCards) && draft.comboCards.length ? draft.comboCards : [{ fenceType: draft?.selectedFenceType ?? "wood", selectedStyle: draft?.selectedStyle, materialsDetails: draft?.materialsDetails }]);

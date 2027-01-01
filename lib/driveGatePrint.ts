@@ -1,5 +1,5 @@
-import { BUILDS, driveLoad, driveSizes, isForPricing, toMake, PANEL_ROOM, POST, SCREW_IN, SLEEVE_WALL, type Cut, type DriveGate, type DriveKind, type DriveSizes } from "@/lib/driveGate";
-import { hingeOf, type Hinge } from "@/lib/hinges";
+import { BUILDS, driveHinge, driveLoad, latchOf, driveSizes, isForPricing, toMake, PANEL_ROOM, POST, SCREW_IN, SLEEVE_WALL, type Cut, type DriveGate, type DriveKind, type DriveSizes } from "@/lib/driveGate";
+import { gapText, type Hinge } from "@/lib/hinges";
 import { matchOpener } from "@/lib/openers";
 import { NATHAN } from "@/lib/salesperson";
 import { sixteenths } from "@/lib/tape";
@@ -59,7 +59,7 @@ function hingeArt(h: Hinge, gap: number) {
   const mid = gx + (gap * s) / 2;
   const cy = 165;
   const out = [words(px, 20, "From the front", { size: 14, bold: true }), rect(px, 62, post, 226, metal), rect(fx, 76, leafW, 212, metal), words(px + post / 2, 282, "POST", { size: 11, bold: true, at: "middle" }), words(fx + leafW / 2, 282, "GATE", { size: 11, bold: true, at: "middle" })];
-  out.push(line(gx, 40, gx, 62, thin), line(fx, 40, fx, 76, thin), across(gx, fx, 48, ""), words(fx + 10, 47, h.gap ? `${h.gapIs === "exact" ? "" : "at least "}${sixteenths(h.gap)} gap` : `${sixteenths(gap)} gap. Measure to be sure`, { size: 13, bold: true }));
+  out.push(line(gx, 40, gx, 62, thin), line(fx, 40, fx, 76, thin), across(gx, fx, 48, ""), words(fx + 10, 47, h.gap ? `${gapText(h)} gap` : `${sixteenths(gap)} gap. Measure to be sure`, { size: 13, bold: true }));
   // From above: the same post and upright, and the gate swung open.
   const ax = 378;
   const ay = 112;
@@ -84,9 +84,11 @@ function hingeArt(h: Hinge, gap: number) {
     const px2 = ax + post * 0.62;
     plan.push(rect(px2 - 15, face, 30, 6, black), rod(`M${n2(px2)} ${n2(face + 15)}H${n2(afx + leafW + 16)}`), rect(afx, face + 6, leafW, 18, hw));
     pivot = [px2, face + 15];
-  } else if (h.key === "barrel") {
-    out.push(rect(gx, cy - 50, 8, 2 * s, hw), rect(fx - 8, cy + 8, 8, 2 * s, hw), rect(mid - s / 2, cy - 52, s, 2.45 * s, black), rect(mid - s / 2, cy + 1, s, 2.45 * s, black));
-    plan.push(rect(agx, pivot[1] - s / 2, gap * s, s, hw), `<circle cx="${n2(amid)}" cy="${n2(pivot[1])}" r="${s / 2}" fill="#1d2022"/>`);
+  } else if (h.key === "barrel" || h.key === "tight" || h.key === "heavy") {
+    const d = h.key === "heavy" ? 1.375 * s : s;
+    if (h.key !== "tight") out.push(rect(gx, cy - 50, 8, 2 * s, hw), rect(fx - 8, cy + 8, 8, 2 * s, hw));
+    out.push(rect(mid - d / 2, cy - 52, d, 2.45 * s, black), rect(mid - d / 2, cy + 1, d, 2.45 * s, black));
+    plan.push(h.key === "tight" ? "" : rect(agx, pivot[1] - d / 2, gap * s, d, hw), `<circle cx="${n2(amid)}" cy="${n2(pivot[1])}" r="${n2(d / 2)}" fill="#1d2022"/>`);
   } else {
     const bx = gx + 0.375 * s + s / 2;
     out.push(rect(gx, cy - 8, 0.375 * s, 2 * s, hw), rod(`M${n2(bx)} ${cy}V${cy - 32}H${n2(fx + leafW + 24)}`), rect(bx - s / 2, cy - 8, s, 2 * s, black), rect(fx + 1, cy - 42, leafW - 2, 20, metal), rect(fx - 10, cy - 43, 9, 22, `fill="#eef1f2" stroke="#22282b"`), rect(fx + leafW + 1, cy - 43, 9, 22, `fill="#eef1f2" stroke="#22282b"`));
@@ -135,6 +137,8 @@ function leaf(g: DriveGate, z: DriveSizes, x: number, y: number, s: number, mirr
   return out.join("");
 }
 
+// What's between the left post and the gate: its hinges, or a single's latch.
+const startGap = (g: DriveGate, z: DriveSizes) => (z.sides === 1 && g.hinge === "right" ? z.latchGap : z.postGap);
 // The gate hung between its posts, from the street. Where things landed, for measuring beside them.
 function front(g: DriveGate, z: DriveSizes, x: number, y: number, s: number) {
   const [fill, edge] = STEEL[g.build];
@@ -144,7 +148,7 @@ function front(g: DriveGate, z: DriveSizes, x: number, y: number, s: number) {
   const ground = bottom + z.groundGap * s;
   const foot = y + z.postLength * s;
   const end = posts[1] + z.postWide * s;
-  const first = posts[0] + (z.postWide + z.postGap) * s;
+  const first = posts[0] + (z.postWide + startGap(g, z)) * s;
   const starts = z.sides === 2 ? [first, first + (z.leaf + z.middleGap) * s] : [first];
   const isMirror = (i: number) => (z.sides === 2 ? i === 1 : g.hinge === "right");
   const out = [rect(x - 26, ground, end - x + 52, foot - ground + 8, `fill="#e9dfc9"`), line(x - 26, ground, end + 26, ground, `stroke="#5d7a45" stroke-width="3"`)];
@@ -242,7 +246,7 @@ function firstPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob) 
   out.push(words(PAD, y0, "From above", { size: 14, bold: true }), words(PAGE_W / 2, y0 + 12, "HOUSE SIDE", { size: 12, bold: true, at: "middle" }));
   const [fill, edge] = STEEL[g.build];
   for (const p of [px, px + (z.postWide + z.opening) * q]) out.push(rect(p, wallY - (z.postWide * q) / 2, z.postWide * q, z.postWide * q, `fill="${isVinyl ? "#fff" : fill}" stroke="${edge}" stroke-width="1"`));
-  const start = px + (z.postWide + z.postGap) * q;
+  const start = px + (z.postWide + startGap(g, z)) * q;
   (z.sides === 2 ? [0, 1] : [0]).forEach((i) => {
     const at = start + i * (z.leaf + z.middleGap) * q;
     const mirror = z.sides === 2 ? i === 1 : g.hinge === "right";
@@ -254,15 +258,17 @@ function firstPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob) 
   const planEnd = isIn ? wallY + 34 : wallY + z.leaf * q + 20;
   out.push(words(PAGE_W / 2, planEnd, "STREET SIDE", { size: 12, bold: true, at: "middle" }));
 
-  const hinge = isVinyl ? undefined : hingeOf(g.hingeKind);
+  const hinge = driveHinge(g);
+  const latch = latchOf(g, kind);
   const post = `4" x 4" x ${sixteenths(g.postWall ?? 0)} ${isVinyl ? "steel" : "galvanized"}, ${sixteenths(z.postLength)} long${isVinyl ? ". Vinyl sleeves go over them" : ""}`;
   const facts: Array<[string, string]> = [
     ["Build", BUILDS[g.build].name],
     ["Quantity", kind === "double" ? "1 double gate (2 sides)" : "1 single gate"],
     ["Swing", isIn ? "IN, toward the house" : "OUT, toward the street"],
     kind === "double" ? ["Opens first", `${g.first === "left" ? "Left" : "Right"} side, seen from the street`] : ["Hinges on", `${g.hinge === "left" ? "Left" : "Right"}, seen from the street`],
-    ["Gaps", [`${sixteenths(z.postGap)} at each post`, z.sides === 2 ? `${sixteenths(z.middleGap)} in the middle` : "", `${sixteenths(z.groundGap)} at the ground`].filter(Boolean).join(", ")],
+    ["Gaps", [`${sixteenths(z.postGap)} at ${z.sides === 2 ? "each post" : "the hinges"}`, z.sides === 1 ? `${sixteenths(z.latchGap)} at the latch` : "", z.sides === 2 ? `${sixteenths(z.middleGap)} in the middle` : "", `${sixteenths(z.groundGap)} at the ground`].filter(Boolean).join(", ")],
     ["Posts (2)", g.postsFirst ? `Set by Vasseur Fencing. Do not make. ${isForPricing(g) ? "Gate is made to fit them" : "Measured post to post"}` : isVinyl || g.postsIncluded ? post : `${post}. Not by fabricator`],
+    ...(latch ? [["Latch", `${latch.name}, by Vasseur Fencing. Gap: ${latch.gapText}`] as [string, string]] : []),
     ["Hinges", hinge ? `${hinge.name}. ${hinge.fab}${z.hasSpots ? `. Centers ${sixteenths(z.hingeTop)} from the top and ${sixteenths(z.hingeBottom)} from the bottom of each side` : ". Bolt-on, by Vasseur Fencing"}` : g.hinges === "weld" ? `Welded${isVinyl ? "" : ", pin style"}. Centers ${sixteenths(z.hingeTop)} from the top and ${sixteenths(z.hingeBottom)} from the bottom of each side` : "Bolt-on, by Vasseur Fencing. Do not weld. Shown for reference"],
     ...(isVinyl && g.coat ? [["Finish", g.coat !== "none" ? `Powder coat${g.coatColor?.trim() ? `, ${g.coatColor.trim().toLowerCase()}` : ""}, after all welding. The removable piece too` : "No powder coat"] as [string, string]] : []),
     ...(g.opener && matchOpener(g.opener, driveLoad(g, z)).opener ? [["Opener", `${matchOpener(g.opener, driveLoad(g, z)).opener!.name}, by Vasseur Fencing. Wired by an electrician`] as [string, string]] : []),
@@ -397,7 +403,7 @@ function secondPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob)
   const noteLines = notes.flatMap((n) => wrap(n, 12, (PAGE_W - PAD * 2) * 1.2));
   const gap = Math.min(15, (PAGE_H - 54 - y2 - 20) / Math.max(1, noteLines.length));
   noteLines.forEach((l, i) => out.push(words(PAD, y2 + 20 + i * gap, l, { size: gap < 13 ? 11 : 12 })));
-  const hinge = isVinyl ? undefined : hingeOf(g.hingeKind);
+  const hinge = driveHinge(g);
   const hingeY = y2 + 34 + noteLines.length * 15;
   if (hinge && hingeY < 850) {
     const k = Math.min(0.72, (PAGE_H - 62 - hingeY - 22) / 300);

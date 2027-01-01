@@ -79,6 +79,10 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - `lib/openers.ts`: LiftMaster openers matched by weight and length to any made to order gate, wood and vinyl driveway gates too. `gate.opener` has the pick, never a price.
   Nate mounts them; an electrician wires them, so the quote says wiring isn't included unless he types the electrician's price.
 
+## Gate gaps
+- Nate's rule: the hardware picked sets every gap, to the maker's number (`hardwareGaps`, `chainHardwareGaps`, `lib/hinges.ts`). Where nobody publishes one it's
+  typed, and the app says so. Never make one up. Vinyl driveway gates use custom hardware, so Nate always types those. Gates saved without `gapsBy` keep their typed gaps.
+
 ## Driveway gates
 - Custom welded gates on any wood or vinyl run (`driveGates`, by segment id). Picked only with the gate button beside the segment length, then built in Details. `lib/driveGate.ts` has the sizes, checks and cut list, `lib/driveGatePrint.ts`
   draws the fabricator's two pages, which are also the PDF. Nate's numbers: 1" gaps at the posts and middle, 3/16" posts, 1/8" frame, vinyl hinges welded 6" from top and bottom

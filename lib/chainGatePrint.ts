@@ -162,7 +162,7 @@ function firstPage(g: ChainGate, kind: ChainGateKind, z: ChainGateSizes, job: Pr
   const facts: Array<[string, string]> = [
     ["Build", `${chainGateTitle(g, kind)}, chain link`],
     isRoll ? ["Rolls", z.sides === 2 ? "Both ways, from the middle" : `To the ${g.rolls}, seen from the street`] : ["Swing", `${g.swing === "in" ? "IN, toward the house" : "OUT, toward the street"}${z.sides === 2 ? "" : `. Hinges on the ${g.hinge}`}`],
-    ["Gaps", [isRoll ? (z.sides === 2 ? "" : `${sixteenths(z.endGap)} at the latch post`) : `${sixteenths(z.endGap)} at each post`, z.sides === 2 ? `${sixteenths(z.middleGap)} in the middle` : "", `${sixteenths(z.groundGap)} at the ground`].filter(Boolean).join(", ")],
+    ["Gaps", [isRoll ? (z.sides === 2 ? "" : `${sixteenths(z.endGap)} at the latch post`) : `${sixteenths(z.endGap)} at ${z.sides === 2 ? "each post" : "the hinges"}`, !isRoll && z.sides === 1 ? `${sixteenths(z.latchGap)} at the latch` : "", z.sides === 2 ? `${sixteenths(z.middleGap)} in the middle` : "", `${sixteenths(z.groundGap)} at the ground`].filter(Boolean).join(", ")],
     ...(isRoll ? ([["Room to roll", `${sixteenths(z.room)} past the opening${z.sides === 2 ? ", each side" : ""}, straight and level`]] as Array<[string, string]>) : []),
     ...chainGatePosts(g, z).map((p): [string, string] => [`${p.what} (${p.qty})`, `${postName(p.post)}, ${sixteenths(p.length)} long. Hole ${p.hole[0]}" x ${p.hole[1]}"`]),
     ["Hardware", chainHardware(g, z).map((h) => `(${h.qty}) ${h.name.replace(/^Cantilever gate |^Chain link /, "")}`).join("; ")],

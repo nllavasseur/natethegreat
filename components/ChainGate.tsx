@@ -1,11 +1,11 @@
 "use client";
 
 import React from "react";
-import { Choices, GateCard, Measure, Money, useOpened } from "@/components/DriveGate";
+import { Choices, GapRow, GateCard, Measure, Money, useOpened } from "@/components/DriveGate";
 import { ChainGatePrint } from "@/components/DriveGatePrint";
 import OpenerPicker from "@/components/OpenerPicker";
 import { PrimaryButton } from "@/components/ui";
-import { chainGatePosts, chainGateSizes, chainGateTitle, chainHardware, chainLoad, withType, type ChainGate as Gate, type ChainGateKind } from "@/lib/chainGate";
+import { chainGatePosts, chainGateSizes, chainGateTitle, chainHardware, chainHardwareGaps, chainLoad, withType, type ChainGate as Gate, type ChainGateKind } from "@/lib/chainGate";
 import { chainGatePicture } from "@/lib/chainGatePrint";
 import { GATE_LOOKS } from "@/lib/gateColors";
 import { money } from "@/lib/money";
@@ -28,6 +28,8 @@ function Builder({ run, gate: g, fence, mesh, tools, onChange }: { run: ChainGat
   const z = chainGateSizes(g, kind, fence, run.feet);
   const isRoll = g.type === "roll";
   const isPair = kind === "double";
+  const spec = chainHardwareGaps(g, kind);
+  const isSet = g.gapsBy === "hardware";
   const notes = [...new Set([...z.problems, ...z.warnings])];
   return (
     <>
@@ -48,7 +50,9 @@ function Builder({ run, gate: g, fence, mesh, tools, onChange }: { run: ChainGat
           <Choices label="Swings" value={g.swing} options={[["in", "In, toward the house"], ["out", "Out, toward the street"]]} onPick={(swing) => set({ swing })} />
           {isPair ? null : <Choices label="Hinges on the" value={g.hinge} options={[["left", "Left"], ["right", "Right"]]} onPick={(hinge) => set({ hinge })} />}
           <Choices label="Hinges" value={g.hingeKind} options={[["offset", "180°, folds flat back"], ["bulldog", "Bulldog, 90° each way"]]} onPick={(hingeKind) => set({ hingeKind })} />
-          {g.hingeKind === "bulldog" ? <div className="mt-1 text-[12px]">The seller doesn&apos;t list the gap bulldog hinges need, so measure one.</div> : null}
+          <Choices label="Gaps" value={isSet ? "hardware" : "typed"} options={[["hardware", "Set by the hardware"], ["typed", "I'll type them"]]} onPick={(v) => (v === "hardware" ? set({ gapsBy: v }) : isSet && set({ gapsBy: v, endGap: z.endGap, ...(isPair ? { middleGap: z.middleGap } : { latchGap: z.latchGap }) }))} />
+          <GapRow label={isPair ? "Gap at each post" : "Gap at the hinges"} value={z.endGap} typed={g.endGap} from={isSet ? "the hinges" : ""} why="" onChange={(endGap) => set({ endGap })} />
+          <GapRow label={isPair ? "Gap in the middle" : "Gap at the latch"} value={isPair ? z.middleGap : z.latchGap} typed={isPair ? g.middleGap : g.latchGap === undefined ? g.endGap : g.latchGap} from={isSet && spec.latch ? (isPair ? "the double latch, 2 1/4\" to 6\" works" : "the fork latch") : ""} why={isSet ? "The opener holds it shut, so there's no latch to set this." : ""} onChange={(n) => set(isPair ? { middleGap: n } : { latchGap: n })} />
         </>
       )}
       <Choices label={`Where it sits on this ${run.feet}' run`} value={g.spot} options={[["left", "Left end"], ["middle", "Middle"], ["right", "Right end"]]} onPick={(spot) => set({ spot })} />
@@ -57,8 +61,8 @@ function Builder({ run, gate: g, fence, mesh, tools, onChange }: { run: ChainGat
         <summary className="min-h-11 cursor-pointer py-3 text-[13px] font-extrabold">Gaps, height and posts: {sixteenths(z.groundGap)} at the ground, {sixteenths(g.postDepth ?? 0)} deep</summary>
         <Measure label="Top of the gate, up from the ground" note={`The fence is ${fence * 12}".`} value={g.top ?? fence * 12} onChange={(top) => set({ top })} />
         <Measure label="Gap at the ground" note={isRoll ? "The bottom rollers hang under the frame, so 6 is usual." : undefined} value={g.groundGap} onChange={(groundGap) => set({ groundGap })} />
-        {isRoll && isPair ? null : <Measure key={g.type} label={isRoll ? "Gap at the latch post" : "Gap at each post"} value={g.endGap} onChange={(endGap) => set({ endGap })} />}
-        {isPair ? <Measure label="Gap in the middle" value={g.middleGap} onChange={(middleGap) => set({ middleGap })} /> : null}
+        {!isRoll || isPair ? null : <Measure label="Gap at the latch post" note="No latch maker lists this one. Measure with your latch. With an opener, 2 1/4 is the most." value={g.endGap} onChange={(endGap) => set({ endGap })} />}
+        {isRoll && isPair ? <Measure label="Gap in the middle" note="No latch maker lists this one, so measure with your latch." value={g.middleGap} onChange={(middleGap) => set({ middleGap })} /> : null}
         {isRoll ? <Measure label="Between the roller posts, center to center" note="Half the opening is usual. Closer together puts more weight on the rollers." value={g.rollerSpan ?? z.span} onChange={(rollerSpan) => set({ rollerSpan })} /> : null}
         <Measure label="How deep the posts go" value={g.postDepth} onChange={(postDepth) => set({ postDepth })} />
       </details>

@@ -1,4 +1,4 @@
-import { hingeOf, type HingeKey } from "@/lib/hinges";
+import { gapText, hingeOf, LATCHES, type HingeKey, type Latch, type LatchKey } from "@/lib/hinges";
 import { woodStyleKind } from "@/lib/materialsDetails";
 import { openerLines, wiringPriceId, withWiring, type Load, type OpenerPick } from "@/lib/openers";
 import { sixteenths } from "@/lib/tape";
@@ -16,6 +16,11 @@ export type DriveGate = {
   height: number | null;
   postGap: number | null;
   middleGap: number | null;
+  // A single's other side. Missing: the same as at the hinges.
+  latchGap?: number | null;
+  // hardware: the hinges and latch set the gaps, where their makers list one. Missing on ones saved before that.
+  gapsBy?: "hardware" | "typed";
+  latch?: LatchKey;
   groundGap: number | null;
   swing: "in" | "out";
   // A single's hinges, and which side of a double opens first.
@@ -87,7 +92,7 @@ export const isPictureFramedKind = (kind: unknown) => /^wood_(picture_framed|am$
 export function newDriveGate(build: DriveBuild): DriveGate {
   const isVinyl = build === "vinyl";
   return {
-    build, by: "opening", opening: null, leaf: null, height: null, postGap: 1, middleGap: 1, groundGap: null,
+    build, by: "opening", opening: null, leaf: null, height: null, postGap: 1, middleGap: 1, latchGap: 1, gapsBy: isVinyl ? "typed" : "hardware", latch: isVinyl ? undefined : "lokk", groundGap: null,
     swing: "in", hinge: "left", first: "right", frameFaces: "house", removable: "top",
     hinges: isVinyl ? "weld" : "bolt", hingeKind: isVinyl ? undefined : build === "rail" ? "plate" : "strap", hingeTop: isVinyl ? 6 : null, hingeBottom: isVinyl ? 6 : null,
     midRail: null, slot: 1.625, postWall: 0.1875, frameWall: 0.125, postDepth: 36, postAbove: 2, spot: "middle", spotLeft: null, woodRails: 3, topCap: false, trim: false, postsIncluded: true, coat: isVinyl ? "add" : "none", coatColor: "Black", notes: ""
@@ -96,8 +101,14 @@ export function newDriveGate(build: DriveBuild): DriveGate {
 // Another build keeps the measurements, with that build's own hinges.
 export const withBuild = (g: DriveGate, build: DriveBuild): DriveGate => {
   const usual = newDriveGate(build);
-  return (g.build === "vinyl") === (build === "vinyl") ? { ...g, build } : { ...g, build, hinges: usual.hinges, hingeKind: usual.hingeKind, hingeTop: usual.hingeTop, hingeBottom: usual.hingeBottom, coat: usual.coat, coatColor: g.coatColor || usual.coatColor };
+  return (g.build === "vinyl") === (build === "vinyl") ? { ...g, build } : { ...g, build, hinges: usual.hinges, hingeKind: usual.hingeKind, hingeTop: usual.hingeTop, hingeBottom: usual.hingeBottom, gapsBy: usual.gapsBy, latch: usual.latch, coat: usual.coat, coatColor: g.coatColor || usual.coatColor };
 };
+export const latchesFor = (kind: DriveKind) => LATCHES.filter((l) => kind === "double" || !l.isDoubleOnly);
+// What's picked. Nothing with an opener: that holds the gate shut. Vinyl's hinges and latch are custom, so Nate types its gaps.
+export const latchOf = (g: DriveGate, kind: DriveKind): Latch | null => (g.build === "vinyl" || g.opener || !g.latch ? null : latchesFor(kind).find((l) => l.key === g.latch) ?? latchesFor(kind)[0]);
+export const driveHinge = (g: DriveGate) => (g.build === "vinyl" ? undefined : hingeOf(g.hingeKind));
+// The gaps its hardware needs. Null where no maker lists one.
+export const hardwareGaps = (g: DriveGate, kind: DriveKind) => ({ post: driveHinge(g)?.gap ?? null, latch: latchOf(g, kind)?.gap ?? null });
 export const usualBuild = (fenceType: string, style: string): DriveBuild => (fenceType === "vinyl" ? "vinyl" : /rail|mesh|hog/i.test(style) ? "rail" : "wood");
 
 export type Box = { x: number; y: number; w: number; h: number };
@@ -110,6 +121,7 @@ export type DriveSizes = {
   height: number;
   postGap: number;
   middleGap: number;
+  latchGap: number;
   groundGap: number;
   // Outside of what's seen: the vinyl sleeve, or the steel.
   postWide: number;
@@ -162,14 +174,17 @@ export function driveSizes(g: DriveGate, kind: DriveKind, feet = 0): DriveSizes 
   const byOpening = g.by === "opening";
   const typed = byOpening ? need(g.opening, "the opening between the posts", sides === 2 ? 144 : 120, 1) : need(g.leaf, sides === 2 ? "the width of each side" : "the gate's width", 70.5, 1);
   const height = need(g.height, "the gate's height", g.build === "rail" ? 48 : 72, 12);
-  const postGap = need(g.postGap, "the gap at each post", 1);
-  const middleGap = sides === 2 ? need(g.middleGap, "the gap in the middle", 1) : 0;
+  const spec = hardwareGaps(g, kind);
+  const isSet = g.gapsBy === "hardware";
+  const postGap = need((isSet ? spec.post : null) ?? g.postGap, "the gap at each post", 1);
+  const middleGap = sides === 2 ? need((isSet ? spec.latch : null) ?? g.middleGap, "the gap in the middle", 1) : 0;
+  const latchGap = sides === 1 ? need((isSet ? spec.latch : null) ?? g.latchGap ?? g.postGap, "the gap at the latch", 1) : 0;
   const groundGap = need(g.groundGap, "the gap at the ground", 3);
   const postDepth = need(g.postDepth, "how deep the posts go", 36, 1);
   const postAbove = need(g.postAbove, "how far the posts stand above the gate", 2);
   const postWall = need(g.postWall, "the post wall", 0.1875, 0.01);
   const frameWall = need(g.frameWall, "the frame wall", 0.125, 0.01);
-  const gaps = postGap * 2 + middleGap;
+  const gaps = postGap * sides + middleGap + latchGap;
   let leaf = byOpening ? (typed - gaps) / sides : typed;
   const opening = byOpening ? typed : typed * sides + gaps;
   if (leaf < 18) {
@@ -177,10 +192,14 @@ export function driveSizes(g: DriveGate, kind: DriveKind, feet = 0): DriveSizes 
     leaf = 70.5;
   }
   const isWelded = g.hinges === "weld";
-  const hinge = g.build === "vinyl" ? undefined : hingeOf(g.hingeKind);
+  const hinge = driveHinge(g);
   const hasSpots = isWelded || Boolean(hinge?.needsSpot);
-  if (hinge?.gap && postGap < hinge.gap - 0.01) warnings.push(`${hinge.name} hinges need ${hinge.gapIs === "exact" ? "" : "at least "}${sixteenths(hinge.gap)} at each post. This has ${sixteenths(postGap)}.`);
-  if (hinge?.key === "strap") warnings.push("The seller doesn't list how much room strap and pin hinges need. Measure yours and check the gap at each post.");
+  if (hinge && spec.post && (hinge.gapIs === "exact" ? Math.abs(postGap - spec.post) > 0.01 : postGap < spec.post - 0.01)) warnings.push(`${hinge.name} hinges need ${gapText(hinge)} at ${sides === 2 ? "each" : "the"} post. This has ${sixteenths(postGap)}.`);
+  if (hinge?.gapIs === "about") warnings.push("The 1 7/8\" for strap and pin hinges is Hoover Fence's, for round ones. Nobody lists it for square ones, so measure yours before he cuts.");
+  if (hinge?.key === "plate") warnings.push("J-bolts on a plate adjust, so no maker lists a gap. Measure yours before he cuts.");
+  const latch = latchOf(g, kind);
+  const atLatch = sides === 2 ? middleGap : latchGap;
+  if (latch && (latch.key === "lokk" ? atLatch < 0.374 || atLatch > 1.501 : latch.key === "strong" ? atLatch < 0.99 : Math.abs(atLatch - latch.gap) > 0.01)) warnings.push(`${latch.name}: ${latch.gapText}. This has ${sixteenths(atLatch)}.`);
   const hingeTop = hasSpots ? need(g.hingeTop, "where the top hinge goes", 6) : 8;
   const hingeBottom = hasSpots ? need(g.hingeBottom, "where the bottom hinge goes", 6) : 8;
   if (hasSpots && hingeTop + hingeBottom >= height) problems.push("The hinges overlap. Check where they go.");
@@ -261,7 +280,7 @@ export function driveSizes(g: DriveGate, kind: DriveKind, feet = 0): DriveSizes 
     bySize.set(c.size, { feet: was.feet + (c.length * c.total) / 12, pounds: was.pounds + pounds * c.total });
   }
   const steel = [...bySize].map(([size, v]) => ({ size, ...v, sticks: sticksFor(cuts.filter((c) => c.size === size).flatMap((c) => Array.from({ length: c.total }, () => c.length))) }));
-  return { steel, steelEach, sides, opening, leaf, height, postGap, middleGap, groundGap, postWide, postLength, midRail, hasSpots, hingeTop, hingeBottom, tubes, brace, panel, overlap, cuts, problems, warnings };
+  return { steel, steelEach, sides, opening, leaf, height, postGap, middleGap, latchGap, groundGap, postWide, postLength, midRail, hasSpots, hingeTop, hingeBottom, tubes, brace, panel, overlap, cuts, problems, warnings };
 }
 
 // The gate to make: to fit the posts once they're measured.
@@ -309,7 +328,7 @@ export function driveRuns(segments: unknown, cards: Card[]): DriveRun[] {
     if (!kind || s.removed || !own || !takesDriveGates(own.fenceType)) return [];
     const id = String(s.id);
     const gate = driveGateAt(cards, own.id, id);
-    return gate ? [{ id, label: String(s.label || ""), feet: Number(s.length) || 0, kind, gate: { ...newDriveGate(gate.build), coat: undefined, spot: undefined, hingeKind: undefined, ...gate }, price: Number(driveAt<number>(cards, own.id, id, "driveGatePrices")) || 0, hingePrice: Number(driveAt<number>(cards, own.id, hingePriceId(id), "driveGatePrices")) || 0, wiringPrice: Number(driveAt<number>(cards, own.id, wiringPriceId(id), "driveGatePrices")) || 0 }] : [];
+    return gate ? [{ id, label: String(s.label || ""), feet: Number(s.length) || 0, kind, gate: { ...newDriveGate(gate.build), coat: undefined, spot: undefined, hingeKind: undefined, gapsBy: undefined, latchGap: undefined, latch: undefined, ...gate }, price: Number(driveAt<number>(cards, own.id, id, "driveGatePrices")) || 0, hingePrice: Number(driveAt<number>(cards, own.id, hingePriceId(id), "driveGatePrices")) || 0, wiringPrice: Number(driveAt<number>(cards, own.id, wiringPriceId(id), "driveGatePrices")) || 0 }] : [];
   });
 }
 export const takesDriveGates = (fenceType: unknown) => fenceType === "wood" || fenceType === "vinyl";

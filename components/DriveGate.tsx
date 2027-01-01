@@ -4,13 +4,13 @@ import React from "react";
 import DriveGatePrint from "@/components/DriveGatePrint";
 import { Section, Tile } from "@/components/OptionTile";
 import { Input, PrimaryButton, Select } from "@/components/ui";
-import { besideGate, BUILDS, driveLoad, driveSizes, hingePriceId, isForPricing, toMake, newDriveGate, usualBuild, withBuild, type DriveBuild, type DriveGate, type DriveKind } from "@/lib/driveGate";
+import { besideGate, BUILDS, driveHinge, hardwareGaps, latchesFor, latchOf, driveLoad, driveSizes, hingePriceId, isForPricing, toMake, newDriveGate, usualBuild, withBuild, type DriveBuild, type DriveGate, type DriveKind } from "@/lib/driveGate";
 import { openPhotos } from "@/components/PhotoHost";
 import OpenerPicker from "@/components/OpenerPicker";
 import { wiringPriceId } from "@/lib/openers";
 import { GATE_LOOKS } from "@/lib/gateColors";
 import { money } from "@/lib/money";
-import { HINGES, hingeOf, type Hinge } from "@/lib/hinges";
+import { gapText, HINGES, type Hinge } from "@/lib/hinges";
 import { drivePicture, hingePicture } from "@/lib/driveGatePrint";
 import { sixteenths } from "@/lib/tape";
 
@@ -89,6 +89,11 @@ export function Measure({ label, value, onChange, note }: { label: string; value
   );
 }
 
+// One gap. from: the hardware that sets it. why: what to know when nothing does.
+export function GapRow({ label, value, typed, from, why, onChange }: { label: string; value: number; typed: number | null; from: string; why: string; onChange: (n: number | null) => void }) {
+  return from ? <div className="mt-3 text-[13px]"><b>{label}: {sixteenths(value)}</b><span className="block">Set by: {from}</span></div> : <Measure label={label} note={why || undefined} value={typed} onChange={onChange} />;
+}
+
 export function Money({ label, notes, value, onChange }: { label: string; notes: [string, string]; value: number; onChange: (n: number) => void }) {
   const [text, setText] = React.useState(value ? String(value) : "");
   const shown = (Number(text) || 0) === value ? text : value ? String(value) : "";
@@ -115,7 +120,7 @@ function HingePicker({ gap, picked, onPick }: { gap: number; picked?: string; on
             <img src={hingePicture(h, gap)} alt={`${h.name} hinge on the post`} className="block w-full rounded-lg bg-white" />
             <span className="mt-2 block text-[15px] font-black">{picked === h.key ? "✓ " : ""}{h.name}</span>
             <span className="block text-[13px]">{h.how}</span>
-            <span className="mt-1 block text-[13px] font-extrabold">Gap at the post: {h.gap ? `${h.gapIs === "exact" ? "" : "at least "}${sixteenths(h.gap)}` : h.key === "plate" ? "adjusts, since it's on the face" : "not listed, so measure one"}</span>
+            <span className="mt-1 block text-[13px] font-extrabold">Gap at the post: {h.gap ? gapText(h) : h.key === "plate" ? "adjusts, since it's on the face" : "not listed, so measure one"}</span>
             <span className="block text-[13px] font-extrabold">Holds: {h.holds}</span>
           </button>
           {h.photo ? (
@@ -137,8 +142,13 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
   const z = driveSizes(g, kind, run.feet);
   const isVinyl = g.build === "vinyl";
   const isDouble = kind === "double";
-  const hinge = isVinyl ? undefined : hingeOf(g.hingeKind);
-  const pickHinge = (h: Hinge) => set({ hingeKind: h.key, hinges: h.isWelded ? "weld" : "bolt", ...(h.gap && (h.gapIs === "exact" || (g.postGap ?? 0) < h.gap) ? { postGap: h.gap } : {}) });
+  const hinge = driveHinge(g);
+  const pickHinge = (h: Hinge) => set({ hingeKind: h.key, hinges: h.isWelded ? "weld" : "bolt", gapsBy: "hardware" });
+  const spec = hardwareGaps(g, kind);
+  const isSet = g.gapsBy === "hardware";
+  const latch = latchOf(g, kind);
+  // Typed: starts from what they were.
+  const typeGaps = () => set({ gapsBy: "typed", postGap: z.postGap, ...(isDouble ? { middleGap: z.middleGap } : { latchGap: z.latchGap }) });
   const byOpening = g.by === "opening";
   const made = driveSizes(toMake(g), kind, run.feet);
   const off = g.measured != null ? made.opening - z.opening : 0;
@@ -163,10 +173,9 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
       {(byOpening ? g.opening : g.leaf) !== null ? <div className="mt-1 text-[13px] font-extrabold">{byOpening ? `${isDouble ? "Each side" : "The gate"} is ${sixteenths(z.leaf)}` : `It needs a ${sixteenths(z.opening)} opening`}.</div> : null}
       <Measure label="Gate height" value={g.height} onChange={(height) => set({ height })} />
       <Measure label="Gap at the ground" value={g.groundGap} onChange={(groundGap) => set({ groundGap })} />
-      <div className={isDouble ? "grid grid-cols-2 gap-3" : ""}>
-        <Measure label="Gap at each post" value={g.postGap} onChange={(postGap) => set({ postGap })} />
-        {isDouble ? <Measure label="Gap in the middle" value={g.middleGap} onChange={(middleGap) => set({ middleGap })} /> : null}
-      </div>
+      {isVinyl ? null : <Choices label="Gaps" value={isSet ? "hardware" : "typed"} options={[["hardware", "Set by the hardware"], ["typed", "I'll type them"]]} onPick={(v) => (v === "hardware" ? set({ gapsBy: v }) : isSet && typeGaps())} />}
+      <GapRow label={isDouble ? "Gap at each post" : "Gap at the hinges"} value={z.postGap} typed={g.postGap} from={isSet && spec.post ? `${driveHinge(g)!.name} hinges` : ""} why={isSet ? "No maker lists this one, so measure yours." : ""} onChange={(postGap) => set({ postGap })} />
+      <GapRow label={isDouble ? "Gap in the middle" : "Gap at the latch"} value={isDouble ? z.middleGap : z.latchGap} typed={isDouble ? g.middleGap : g.latchGap === undefined ? g.postGap : g.latchGap} from={isSet && spec.latch ? latch!.name : ""} why={!isSet ? "" : g.opener ? "The opener holds it shut, so there's no latch to set this." : "Pick a latch under Latch, or type it."} onChange={(n) => set(isDouble ? { middleGap: n } : { latchGap: n })} />
 
       <Choices<"middle" | "end" | "typed" | "unset"> label={`Where it sits on this ${run.feet}' run`} value={g.spot ?? "unset"} options={[["middle", "In the middle"], ["end", "At one end"], ["typed", "I'll type it"]]} onPick={(v) => v !== "unset" && set({ spot: v })} />
       {g.spot === "typed" ? <Measure label="Fence on the left of the gate" value={g.spotLeft ?? null} onChange={(spotLeft) => set({ spotLeft })} /> : null}
@@ -189,8 +198,8 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
       ) : null}
 
       <Section title="Hinges" picked={hinge ? hinge.name : g.hinges === "bolt" ? "Bolt-on" : `Welded, ${sixteenths(z.hingeTop)} from top, ${sixteenths(z.hingeBottom)} from bottom`}>
-        {isVinyl ? null : <HingePicker gap={z.postGap} picked={g.hingeKind} onPick={pickHinge} />}
         {isVinyl ? <Choices label="Hinge type" value={g.hinges} options={[["weld", "Welded"], ["bolt", "Bolt-on"]]} onPick={(hinges) => set({ hinges })} /> : null}
+        {isVinyl ? null : <HingePicker gap={z.postGap} picked={g.hingeKind} onPick={pickHinge} />}
         {z.hasSpots ? (
           <div className="grid grid-cols-2 gap-3">
             <Measure label="Down from the top" value={g.hingeTop} onChange={(hingeTop) => set({ hingeTop })} />
@@ -199,6 +208,23 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
         ) : <div className="mt-2 text-[13px]">The print shows them for reference and says not to weld.</div>}
         {z.hasSpots ? <div className="mt-1 text-[12px]">To the center of each hinge.</div> : null}
       </Section>
+      {g.opener || isVinyl ? null : (
+        <Section title="Latch" picked={latch?.name ?? "Not picked"}>
+          <div className="grid gap-2" role="group" aria-label="Which latch">
+            {latchesFor(kind).map((l) => (
+              <div key={l.key} className={"rounded-xl border-2 p-2 " + (latch?.key === l.key ? ON : OFF)}>
+                <button type="button" data-no-swipe="true" aria-pressed={latch?.key === l.key} onClick={() => set({ latch: l.key, gapsBy: "hardware" })} className="block min-h-11 w-full text-left">
+                  <span className="block text-[15px] font-black">{latch?.key === l.key ? "✓ " : ""}{l.name}</span>
+                  <span className="block text-[13px]">{l.about}</span>
+                  <span className="block text-[13px] font-extrabold">Gap: {l.gapText}</span>
+                </button>
+                <a href={l.url} target="_blank" rel="noreferrer" className="flex min-h-11 items-center text-[13px] font-extrabold underline underline-offset-2">See it</a>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 text-[12px]">The latch isn&apos;t in the price.</div>
+        </Section>
+      )}
       <Section title="Posts and steel" picked={`${sixteenths(g.postWall ?? 0)} posts, ${sixteenths(g.frameWall ?? 0)} frame, ${sixteenths(g.postDepth ?? 0)} deep`}>
         <Measure label="How deep the posts go" value={g.postDepth} onChange={(postDepth) => set({ postDepth })} />
         <Measure label="Posts stand above the gate" value={g.postAbove} onChange={(postAbove) => set({ postAbove })} />
