@@ -5,6 +5,7 @@ import { Section, Tile } from "@/components/OptionTile";
 import { openPhotos } from "@/components/PhotoHost";
 import { SpecsButton } from "@/components/Specs";
 import { Select } from "@/components/ui";
+import VinylCaps from "@/components/VinylCaps";
 import VinylColors from "@/components/VinylColors";
 import VinylDrawing from "@/components/VinylDrawing";
 import GateRuns, { type DriveTools, type GateRun } from "@/components/DriveGate";
@@ -12,7 +13,7 @@ import VinylGate from "@/components/VinylGates";
 import VinylMixer from "@/components/VinylMixer";
 import VinylSheet from "@/components/VinylSheet";
 import VinylDistributorPicker, { type VinylCost } from "@/components/VinylDistributorPicker";
-import { ASSEMBLY, canAssemble, capType, capTypes, HOMESTEAD_DATE, HOMESTEAD_PHONE, homesteadCapLine, isHomestead, isHomesteadRail, type VinylDistributor } from "@/lib/homestead";
+import { ASSEMBLY, canAssemble, HOMESTEAD_DATE, HOMESTEAD_PHONE, isHomestead, isHomesteadRail, type VinylDistributor } from "@/lib/homestead";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { money } from "@/lib/money";
 import { canMix, mixLines } from "@/lib/vinylMix";
@@ -142,15 +143,10 @@ export default function VinylOptions({ style, styleKey, details, allowed, runs, 
         </div>
       ) : null}
 
-      {isTheirs ? (
+      {isTheirs || !isRanchRail(styleKey) ? (
         <>
-          <Heading>Post caps</Heading>
-          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Post caps">
-            {capTypes(post.size, mix.colors.cap).map((t) => {
-              const isOn = capType(post.size, mix.colors.cap, details.vinylCap) === t;
-              return <button key={t} type="button" data-no-swipe="true" aria-pressed={isOn} onClick={() => set({ vinylCap: t })} className={"min-h-11 rounded-xl border-2 px-2 text-left text-[14px] font-extrabold " + (isOn ? "border-[rgba(255,214,10,.65)] bg-[rgba(255,214,10,.24)]" : "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.06)]")}>{isOn ? "✓ " : ""}{t}<span className="block text-[12px] font-normal">{money(priceOf(homesteadCapLine(post.size, mix.colors.cap, t)))} each</span></button>;
-            })}
-          </div>
+          <Heading>Post cap style</Heading>
+          <VinylCaps style={style} size={post.size} color={mix.colors.cap} want={details.vinylCap} priceOf={priceOf} onPick={(vinylCap) => set({ vinylCap })} />
         </>
       ) : null}
 

@@ -12,6 +12,7 @@ const theirs = data as unknown as {
   gates: Prices;
   posts: Prices;
   caps: Prices;
+  capStyles: Prices;
   inserts: Prices;
 };
 const catalog = { ...theirs, panels: { ...theirs.panels, ...HOMESTEAD.panels }, gates: { ...theirs.gates, ...HOMESTEAD.gates } };
@@ -156,9 +157,19 @@ export function vinylPostLine(kind: VinylPostKind, size: VinylPostSize, length: 
   };
 }
 
+// Their other caps in a size and color, after the standard one.
+const CAP_ORDER = ["Internal", "New England", "Gothic", "Ball", "Cape May", "Neptune", "Haven", "Federation", "Coachman", "Horsehead"];
+export function capStylesFor(size: VinylPostSize, color: string): string[] {
+  const start = `${size}|${toCatalog(color)}|`;
+  const rank = (t: string) => (CAP_ORDER.indexOf(t) + 1 || 99);
+  return ["External", ...Object.keys(catalog.capStyles).filter((k) => k.startsWith(start)).map((k) => k.slice(start.length)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))];
+}
+
 export function vinylCapLine(size: VinylPostSize, color: string, styleKey = "", type?: unknown): VinylLine {
   const c = trimColor(color);
   if (isHomestead(styleKey)) return homesteadCapLine(size, c, type);
+  const other = catalog.capStyles[`${size}|${toCatalog(c)}|${type}`];
+  if (other) return { name: `Vinyl ${size}x${size} ${type} post cap ${c}`, price: other };
   return { name: `Vinyl ${size}x${size} post cap ${c}`, price: catalog.caps[`${size}|${toCatalog(c)}`] ?? 0 };
 }
 
@@ -220,6 +231,10 @@ export function vinylPriceList(maker: "weatherables" | "homestead" = "weatherabl
   for (const [key, price] of Object.entries(catalog.caps)) {
     const [size, color] = key.split("|");
     out.push({ name: `Vinyl ${size}x${size} post cap ${label(color)}`, price });
+  }
+  for (const [key, price] of Object.entries(catalog.capStyles)) {
+    const [size, color, type] = key.split("|");
+    if (color) out.push({ name: `Vinyl ${size}x${size} ${type} post cap ${label(color)}`, price });
   }
   for (const [key, price] of Object.entries(catalog.inserts)) {
     const [size, length] = key.split("|");

@@ -1,4 +1,5 @@
 import type { Spec } from "@/lib/aluminumSpecs";
+import { pickedCap } from "@/lib/vinylCaps";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { homesteadTall, isHomestead, isTallKnown } from "@/lib/homestead";
 import { inches } from "@/lib/tape";
@@ -117,8 +118,8 @@ export function vinylPhoto(name: string) {
   return key === "glendale" || key === "3-rail-horse" ? `/style-thumbs/vinyl/brochure/styles/${key}.jpg` : "";
 }
 
-export type VinylPick = { color: string; height: number; width: number; postSize: VinylPostSize; top: VinylTop; parts?: VinylParts };
-export const vinylPick = (d: Partial<MaterialsDetails>): VinylPick => ({ color: String(d.vinylColor || "White"), height: Number(d.vinylPanelHeightFt) || 6, width: Number(d.vinylPanelWidthFt) || 6, postSize: d.vinylPostSize === 4 ? 4 : 5, top: d.vinylTop === "Dogear" ? "Dogear" : "Spade", ...(d.vinylParts && Object.keys(d.vinylParts).length ? { parts: d.vinylParts } : {}) });
+export type VinylPick = { color: string; height: number; width: number; postSize: VinylPostSize; top: VinylTop; parts?: VinylParts; cap?: string };
+export const vinylPick = (d: Partial<MaterialsDetails>): VinylPick => ({ color: String(d.vinylColor || "White"), height: Number(d.vinylPanelHeightFt) || 6, width: Number(d.vinylPanelWidthFt) || 6, postSize: d.vinylPostSize === 4 ? 4 : 5, top: d.vinylTop === "Dogear" ? "Dogear" : "Spade", ...(d.vinylParts && Object.keys(d.vinylParts).length ? { parts: d.vinylParts } : {}), ...(d.vinylCap && d.vinylCap !== "Pyramid" ? { cap: d.vinylCap } : {}) });
 export function usualPick(name: string, height?: number): VinylPick {
   const { heights } = vinylOptions(vinylStyleKey(name), "White", 0);
   const h = height ?? (heights.includes(6) ? 6 : heights.includes(4) ? 4 : heights[0]);
@@ -219,9 +220,14 @@ export function vinylSpec(name: string, p: VinylPick): Spec {
     add("Top section", s.top && TOPS[s.top]);
   }
   add("Slope", s.slope && `Follows up to ${s.slope}`);
+  add("Post caps", !isRanch && Boolean(p.cap) && capName(name, p));
   add("Over 6' tall", p.height > 6 && `Fill or stiffen each post to at least 22" above the ground`);
   return { title: name, rows, note: isRanch ? "How high the bottom rail sits isn't on their sheet, so check that one." : undefined };
 }
+
+// The one that was picked, or the standard one when it doesn't come that way.
+export const vinylCap = (name: string, p: VinylPick) => pickedCap(name, vinylBuild(name, p).post === 4 ? 4 : 5, partColors(p.color, p.parts).cap, p.cap);
+const capName = (name: string, p: VinylPick) => { const c = vinylCap(name, p); return c ? `${c.group === "solar" ? "Solar " : c.group === "wired" ? "Low voltage " : ""}${c.name}` : ""; };
 
 // Only what they publish. What they leave out is said, not filled in.
 function homesteadSpec(name: string, p: VinylPick): Spec {
@@ -234,6 +240,7 @@ function homesteadSpec(name: string, p: VinylPick): Spec {
   const rows: Spec["rows"] = [
     ["Panel", isRanch ? `${s.isCross ? "Crossbuck" : `${s.rails} rails`}, ${p.color.toLowerCase()}` : `${p.height}' high x ${p.width}' wide, ${p.color.toLowerCase()}`],
     ...(isMixed(name, p.color, p.parts) ? ([["Posts and caps", `${colors.post}, ${colors.cap} caps`]] as Spec["rows"]) : []),
+    ...(p.cap ? ([["Post caps", capName(name, p)]] as Spec["rows"]) : []),
     ...(isKnown ? ([["Real height", `${inches(b.tall)}, so the top is ${inches(b.tall + OFF_GROUND)} off the ground`]] as Spec["rows"]) : []),
     ...b.rails.filter((r) => r.exact).map((r): Spec["rows"][number] => ["Down from the top of the panel", `${inches(r.at)} to the ${r.what}`]),
     ["Posts", `${b.post}x${b.post} x ${b.postLength}"`],

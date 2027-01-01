@@ -43,6 +43,8 @@ const panels = {};
 const gates = {};
 const posts = {};
 const caps = {};
+// Every other cap for a 4x4 or 5x5 post. Lit ones that come two ways are two of them.
+const capStyles = {};
 const inserts = {};
 const fourByFour = new Set();
 const skipped = [];
@@ -83,6 +85,13 @@ for (const row of rows) {
     if (name[0] === "4") for (const f of row["Found in configurators"].split(";")) fourByFour.add(clean(f).split(" ")[0]);
   } else if (name === "External Cap" && /^[45] in/.test(row["Variant / dimensions"])) {
     put(caps, [num(row["Variant / dimensions"]), color].join("|"), price, row);
+  } else if (/ Cap$/.test(name) && /^(Vinyl (Post|Fence)|Solar Post|Low Voltage Post) Cap$/.test(type)) {
+    if (row.Availability !== "Available") { skipped.push([row.SKU, "out of stock"]); continue; }
+    const style = name.replace(/ Cap$/, "");
+    // The Galaxy has an adapter, so one fits both.
+    const sizes = style === "Solar Galaxy" ? [4, 5] : [num(byName.Size)];
+    const light = rows.some((r) => clean(r["Product name"]) === name && r["Option 3 value"] === "Downward") ? byName.Lighting : "";
+    for (const size of sizes) if (size === 4 || size === 5) put(capStyles, [size, color, `${style}${light ? ` ${light.toLowerCase()}` : ""}`].join("|"), price, row);
   } else if (name === "Galvanized Post Insert") {
     const [, size, length] = row["Variant / dimensions"].split(" / ");
     put(inserts, [num(size), num(length)].join("|"), price, row);
@@ -91,7 +100,7 @@ for (const row of rows) {
   }
 }
 
-const out = { date, fourByFour: [...fourByFour].filter(Boolean).sort(), panels, gates, posts, caps, inserts };
+const out = { date, fourByFour: [...fourByFour].filter(Boolean).sort(), panels, gates, posts, caps, capStyles, inserts };
 fs.writeFileSync("lib/weatherablesVinyl.json", JSON.stringify(out) + "\n");
 console.log(Object.fromEntries(Object.entries(out).filter(([, v]) => typeof v === "object").map(([k, v]) => [k, Object.keys(v).length])));
 if (skipped.length) console.warn("Skipped", skipped);

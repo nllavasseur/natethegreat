@@ -94,14 +94,17 @@ export function homesteadPostLine(styleKey: string, kind: string, size: number, 
   };
 }
 
-export const HOMESTEAD_CAPS = ["Pyramid", "Classic", "Gothic", "Ball"] as const;
+export const HOMESTEAD_CAPS = ["Pyramid", "Classic", "Gothic", "Ball", "New England", "Cape May", "Haven", "Neptune", "Horsehead", "Solar Cape May", "Solar Neptune", "Solar Galaxy"] as const;
+// Their solar ones only come by the box, and that's what the price is for.
+const PACKS: Record<string, number> = { "Solar Cape May": 6, "Solar Neptune": 6, "Solar Galaxy": 24 };
+export const capPack = (type: string) => PACKS[type] ?? 1;
 export type HomesteadCap = (typeof HOMESTEAD_CAPS)[number];
 export const capTypes = (size: number, color: string) => HOMESTEAD_CAPS.filter((t) => HOMESTEAD.caps[`${size}|${color}|${t}`]);
 // Woodgrain ones only come as a pyramid.
 export const capType = (size: number, color: string, want: unknown): HomesteadCap => capTypes(size, color).find((t) => t === want) ?? "Pyramid";
 export function homesteadCapLine(size: number, color: string, want: unknown) {
   const type = capType(size, color, want);
-  return { name: `Vinyl Homestead ${size}x${size} ${type.toLowerCase()} post cap ${color}`, price: HOMESTEAD.caps[`${size}|${color}|${type}`] ?? 0 };
+  return { name: `Vinyl Homestead ${size}x${size} ${type.toLowerCase()} post cap ${color}${capPack(type) > 1 ? `, box of ${capPack(type)}` : ""}`, price: HOMESTEAD.caps[`${size}|${color}|${type}`] ?? 0 };
 }
 // Aluminum, inside a gate's posts. The longest that fits.
 export function homesteadInsertLine(size: number, postLength: number | undefined) {

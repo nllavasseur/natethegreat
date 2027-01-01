@@ -117,6 +117,15 @@ for (const url of urls) {
     if (type) for (const [color, price] of ofPost(item)) put(out.caps, `${item.name.match(/^(\d)/)[1]}|${color}|${type}`, price);
   }
 }
+// Caps that aren't on any fence's page. Their solar ones come by the box.
+for (const [style, slug, sizes] of [["New England", "newengland", [4, 5]], ["Cape May", "cape-may", [4, 5]], ["Haven", "haven", [4, 5]], ["Neptune", "neptune", [4, 5]], ["Horsehead", "horsehead", [5]], ["Solar Cape May", "cape-may-solar", [4, 5]], ["Solar Neptune", "neptune-solar", [4, 5]], ["Solar Galaxy", "galaxy-solar", [4, 5]]])
+  for (const size of sizes) {
+    const html = await page(`${SITE}${style === "Solar Galaxy" && size === 5 ? "5-x-5-solar-post-cap" : `${size}-x-${size}-post-${slug}-cap`}.html`);
+    const price = Number(html.match(/itemprop="price" content="([\d.]+)"/)?.[1] ?? html.match(/data-price-amount="([\d.]+)"/)?.[1]);
+    put(out.caps, `${size}|White|${style}`, price);
+    const tan = plain(html.match(/<option[^>]*>\s*(Tan[^<]*)/)?.[1] ?? "").match(/\$([\d.,]+)/)?.[1];
+    if (tan) put(out.caps, `${size}|Tan|${style}`, price + Number(tan.replace(/,/g, "")));
+  }
 // Their 4' lattice page lists caps where its posts should be. Every other 4' style on a 5x5 post has the same ones at the same price.
 for (const [key, price] of Object.entries(out.posts)) if (key.startsWith("Homestead Straight Picket Privacy|4|")) { const mine = key.replace("Straight Picket", "Lattice"); if (!out.posts[mine]) { out.posts[mine] = price; out.check.push(mine); } }
 // A shorter panel that costs more than a taller or longer one of the same style is likely an old price on their site.

@@ -1,7 +1,9 @@
+import CapShape from "@/components/CapShape";
 import { feetInches, inches } from "@/lib/tape";
+import { isHomestead } from "@/lib/homestead";
 import { VINYL_COLORS } from "@/lib/vinylColors";
 import { partColors } from "@/lib/vinylMix";
-import { OFF_GROUND, vinylBuild, type VinylPick } from "@/lib/vinylSpecs";
+import { OFF_GROUND, vinylBuild, vinylCap, type VinylPick } from "@/lib/vinylSpecs";
 
 // One panel from the front, to scale. isSmall: just the fence, for a button.
 // part: one piece of a longer drawing, starting at x, without the post on one side or the other.
@@ -15,6 +17,8 @@ export default function VinylDrawing({ name, pick, isSmall = false, part }: { na
   };
   const [look, rail, posts, cap, topLook] = [paint(colors.picket), paint(colors.rail), paint(colors.post), paint(colors.cap), paint(colors.top)];
   const isRanch = s.kind === "ranch";
+  // Weatherables' ranch rail comes with its own.
+  const capType = ((!isRanch || isHomestead(name)) && vinylCap(name, pick)?.type) || "External";
   const [left, top] = [12, 14];
   const right = left + across;
   const high = isRanch ? 48 : tall;
@@ -126,7 +130,7 @@ export default function VinylDrawing({ name, pick, isSmall = false, part }: { na
         <g key={x}>
           {isSmall ? null : box("d", x - p / 2, ground, p, depth, { ...posts, opacity: 0.75 })}
           {box("p", x - p / 2, top - 2, p, ground - top + 2, posts)}
-          <path d={`M${x - p / 2 - 0.8} ${top - 2}h${p + 1.6}v-1.2l${-(p / 2 + 0.8)} -2.2l${-(p / 2 + 0.8)} 2.2Z`} {...cap} />
+          <CapShape type={capType} x={x} y={top - 2} w={p} look={cap} />
         </g>
       ))}
       {isSmall ? null : (

@@ -34,6 +34,7 @@ import VinylOptions from "@/components/VinylOptions";
 import { withoutDoubledStiffeners } from "@/lib/vinylStiffeners";
 import VinylSheet from "@/components/VinylSheet";
 import WoodSheet from "@/components/WoodSheet";
+import { capsToBuy, pickedCap } from "@/lib/vinylCaps";
 import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
 import { canPickMiddle, hasShortMiddle, hasWoodSpec, isFlatCapped, isHeightLookOnly, shadowboxRails, weaveBoards, weavePost, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import { CloseX } from "@/components/CloseX";
@@ -3633,6 +3634,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
 
       // was: what the line was called before it had a catalog price, so prices
       // entered under that name still count.
+      // Weatherables' ranch rail comes with its own.
+      const capWanted = isRanchRail(style) && !isTheirs ? undefined : materialsDetails.vinylCap;
       const rows: Array<{ line: MixLine; qty: number; was: string; part?: "panel" | "post" }> = [
         { line: mix.panel, qty: panels, was: mix.panel.isEstimate || isTheirs ? "" : `Vinyl ${selectedStyle.name} panel ${panelH}' x ${panelW}' (${color})`, part: "panel" },
         ...(
@@ -3645,7 +3648,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
             ["gate", gatePosts]
           ] as const
         ).map(([kind, qty]) => ({ line: vinylPostLine(kind, post.size, post.length, mix.colors.post, style), qty, was: isTheirs ? "" : `Vinyl ${kind} post`, part: "post" as const })),
-        { line: vinylCapLine(post.size, mix.colors.cap, style, materialsDetails.vinylCap), qty: posts - postsIncluded, was: "" },
+        { line: vinylCapLine(post.size, mix.colors.cap, style, capWanted), qty: capsToBuy(pickedCap(style, post.size, mix.colors.cap, capWanted)?.pack, posts - postsIncluded), was: "" },
         { line: vinylStiffenerLine(post.size, post.length, style), qty: stiffeners, was: isTheirs ? "" : "Vinyl post stiffener" },
         ...(isTheirs && materialsDetails.vinylGatesAssembled && canAssemble(style, panelH) ? [{ line: ASSEMBLY, qty: gateRows.length, was: "" }] : []),
         ...gateRows

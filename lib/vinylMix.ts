@@ -1,4 +1,5 @@
 import { homesteadPostColors, isHomestead, isHomesteadRail, otherMakers, VINYL_DISTRIBUTORS, vinylMaker, type VinylDistributor } from "@/lib/homestead";
+import { pickedCap, usualCap } from "@/lib/vinylCaps";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { VINYL_STYLES, vinylTopKind } from "@/lib/vinylSpecs";
 import { isRanchRail, mainColor, nearestVinylSize, trimColor, vinylCapLine, vinylGateLine, vinylGateWidth, vinylGateWidths, vinylOptions, vinylPanelLine, vinylPostLine, vinylStyleKey, type VinylGateKind, type VinylLine, type VinylPart, type VinylParts } from "@/lib/weatherables";
@@ -139,6 +140,8 @@ export function switchVinyl<D extends Partial<MaterialsDetails>>(name: string, d
   // Posts and caps come loose from both. Mixed panels only come from Weatherables.
   const parts = Object.fromEntries(Object.entries(d.vinylParts ?? {}).filter(([p, c]) => (p === "post" || p === "cap") && has.includes(c!))) as VinylParts;
   if (Object.keys(d.vinylParts ?? {}).length > Object.keys(parts).length) lost.push("those mixed colors");
+  const capAt = (maker: string, c: string) => pickedCap(maker, d.vinylPostSize === 4 ? 4 : 5, parts.cap || parts.post || c, d.vinylCap)?.type;
+  if (d.vinylCap && capAt(name, want.color) === d.vinylCap && d.vinylCap !== usualCap(name) && capAt(next, size.color) !== d.vinylCap) lost.push("those post caps");
   // Each gate in the closest style to what it was, at the usual width: they don't measure gates the same way.
   const gates = Object.fromEntries(Object.entries(d.vinylGateStyles ?? {}).flatMap(([id, s]) => (otherMakers(s) ? [[id, otherMakers(s)!]] : [])));
   return { name: next, lost, details: { ...d, vinylDistributor: to, vinylColor: size.color, vinylPanelHeightFt: size.height, vinylPanelWidthFt: size.width, vinylParts: parts, vinylGateStyles: gates, vinylGateWidths: {} } };
