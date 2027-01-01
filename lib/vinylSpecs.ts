@@ -1,5 +1,6 @@
 import type { Spec } from "@/lib/aluminumSpecs";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
+import { homesteadTall, isHomestead, isTallKnown } from "@/lib/homestead";
 import { inches } from "@/lib/tape";
 import { colorLabel, isMixed, mixParts, partColors } from "@/lib/vinylMix";
 import { isRanchRail, vinylOptions, vinylPost, vinylStyleKey, type VinylParts, type VinylPostSize, type VinylTop } from "@/lib/weatherables";
@@ -14,13 +15,21 @@ type Style = {
   gap?: string;
   square?: boolean;
   bottom?: number;
-  top?: "lattice" | "black spindles" | "spindles" | "grid" | "scalloped spindles";
+  top?: "lattice" | "black spindles" | "spindles" | "grid" | "scalloped spindles" | "straight pickets";
   // A rail through the middle at every height.
   hasMiddle?: boolean;
   shape?: "scalloped" | "stepped";
   sideways?: boolean;
   rails?: number;
   slope?: string;
+  // Homestead's. gapIn: between pickets. rows: rails running sideways, by height. how: for the spec sheet.
+  gapIn?: number;
+  rows?: Record<number, number>;
+  isPlanks?: boolean;
+  isOverlapped?: boolean;
+  isCross?: boolean;
+  noMiddle?: boolean;
+  how?: { rails: string; pickets?: string; metal?: string };
 };
 const six: [number, number] = [11, 15];
 const wide: [number, number] = [6, 8];
@@ -65,8 +74,36 @@ const STYLES: Record<string, Style> = {
   Sarasota: { kind: "pool", pickets: [1.5, 3], counts: [17, 23], gap: `1.7"` },
   "2 Rail Horse": { kind: "ranch", pickets: [], rails: 2 },
   "3 Rail Horse": { kind: "ranch", pickets: [], rails: 3 },
-  "4 Rail Horse": { kind: "ranch", pickets: [], rails: 4 }
+  "4 Rail Horse": { kind: "ranch", pickets: [], rails: 4 },
+  ...homestead()
 };
+// From the style pages on homesteadvinyl.com, read 2027-01-02.
+function homestead(): Record<string, Style> {
+  const pocket = `1 1/2" x 5 1/2" pocket rails`;
+  const topped = `2" x 3 1/2" top, 1 1/2" x 5 1/2" for the rest`;
+  const metal = "In the bottom rail";
+  const picket = (size: number, gapIn: number, more: Partial<Style> = {}): Style => ({ kind: "picket", pickets: [size], gapIn, gap: `${gapIn}"`, noMiddle: true, how: { rails: `2" x 3 1/2" top and bottom`, metal: `${metal}, 4' and 5' tall`, pickets: `7/8" x ${inches(size)}` }, ...more });
+  const closed = (size: number, gapIn: number) => picket(size, gapIn, { kind: "pool" });
+  const rail = (rails: number, more: Partial<Style> = {}): Style => ({ kind: "ranch", pickets: [], rails, how: { rails: `1 1/2" x 5 1/2", ribbed` }, ...more });
+  const board = `7/8" x 6", tongue and groove`;
+  return {
+    "Homestead Premium Privacy": { kind: "privacy", pickets: [6], counts: six, how: { rails: pocket, metal, pickets: board } },
+    "Homestead Classic Privacy": { kind: "privacy", pickets: [11.3], counts: wide, how: { rails: pocket, metal, pickets: `7/8" x 11.3", tongue and groove` } },
+    "Homestead Horizontal Privacy": { kind: "privacy", pickets: [6], isPlanks: true, how: { rails: pocket, metal, pickets: `${board}, running sideways` } },
+    "Homestead Lattice Privacy": { kind: "privacy", pickets: [6], counts: six, top: "lattice", how: { rails: topped, metal, pickets: `7/8", tongue and groove` } },
+    "Homestead Closed Picket Privacy": { kind: "privacy", pickets: [6], counts: six, top: "spindles", how: { rails: topped, metal, pickets: `7/8", tongue and groove` } },
+    "Homestead Straight Picket Privacy": { kind: "privacy", pickets: [6], counts: six, top: "straight pickets", how: { rails: topped, metal, pickets: board } },
+    "Homestead Scalloped Picket Privacy": { kind: "privacy", pickets: [6], counts: six, top: "scalloped spindles", how: { rails: topped, metal, pickets: board } },
+    "Homestead Semi-Privacy": { kind: "semi", pickets: [6], gapIn: 0.5, noMiddle: true, how: { rails: `1 1/2" x 5 1/2" top and bottom`, metal, pickets: `7/8" x 6", 1/2" apart` } },
+    "Homestead Shadowbox": { kind: "semi", pickets: [6], isOverlapped: true, how: { rails: `4" x 4" top and bottom, and a middle one at 6'`, pickets: `7/8" x 6", overlapped on both sides` } },
+    "Homestead Horizontal Semi-Privacy": { kind: "semi", pickets: [], rows: { 4: 7, 5: 9, 6: 11 }, how: { rails: `1 1/2" x 5 1/2", 1" apart` } },
+    "Homestead Pool Picket": picket(1.5, 2.875, { kind: "pool", how: { rails: `2" x 3 1/2" top and bottom`, metal: "In the bottom rail and every picket", pickets: `7/8" x 1 1/2"` } }),
+    "Homestead 2 Rail": rail(2), "Homestead 3 Rail": rail(3), "Homestead 4 Rail": rail(4), "Homestead Crossbuck": rail(2, { isCross: true, how: { rails: `(4) 1 1/2" x 5 1/2", ribbed. Cut to fit at the job` } }),
+    "Homestead Straight Picket 255": picket(1.5, 3.69), "Homestead Straight Picket 260": picket(1.5, 1.7), "Homestead Straight Picket 235": picket(3, 2.94), "Homestead Straight Picket 240": picket(3, 1.7),
+    "Homestead Scalloped Picket 370": picket(1.5, 1.7, { shape: "scalloped" }), "Homestead Scalloped Picket 245": picket(3, 2.94, { shape: "scalloped" }), "Homestead Scalloped Picket 250": picket(3, 1.75, { shape: "scalloped" }),
+    "Homestead Closed Picket 215": closed(1.5, 3.69), "Homestead Closed Picket 220": closed(1.5, 1.7), "Homestead Closed Picket 225": closed(3, 2.94), "Homestead Closed Picket 230": closed(3, 1.75)
+  };
+}
 const known = (name: string) => STYLES[name === "Agusta" ? "Augusta" : name];
 export const VINYL_STYLES = Object.keys(STYLES);
 export const vinylTopKind = (name: string) => known(name)?.top;
@@ -99,16 +136,23 @@ const SMALL_RAIL = 3.5;
 export type VinylBuild = { style: Style; tall: number; across: number; post: number; postLength: number; depth: [number, number]; rails: Array<{ at: number; high: number; exact: boolean; what: string }>; opening: number };
 export function vinylBuild(name: string, p: VinylPick): VinylBuild {
   const style = known(name);
-  const tall = p.height * 12;
+  const isTheirs = isHomestead(name);
+  const tall = isTheirs ? homesteadTall(name, p.height) : p.height * 12;
   const post = vinylPost(vinylStyleKey(name, p.top), p.parts?.post || p.color, p.height, p.postSize);
   const length = post.length ?? 0;
   const rails: VinylBuild["rails"] = [];
   let opening = 0;
-  if (style.kind === "ranch") {
+  if (style.rows) {
+    for (let i = 0; i < style.rows[p.height]; i++) rails.push({ at: i * (RAIL + 1), high: RAIL, exact: false, what: "" });
+  } else if (style.isOverlapped) {
+    for (const at of [0, ...(p.height >= 6 ? [(tall - SMALL_RAIL) / 2] : []), tall - SMALL_RAIL]) rails.push({ at, high: SMALL_RAIL, exact: false, what: "" });
+  } else if (style.isCross) {
+    for (const at of [0, 34]) rails.push({ at, high: RAIL, exact: false, what: "" });
+  } else if (style.kind === "ranch") {
     for (let i = 0; i < style.rails!; i++) rails.push({ at: i * (style.rails === 4 ? 14 : 16.5), high: RAIL, exact: false, what: "" });
   } else if (style.top) {
     opening = style.top === "grid" ? 13.25 : 9;
-    const field = style.top === "scalloped spindles" ? tall - (p.height === 7 ? 31 : p.height === 5 ? 31.5 : 32.5) : style.top === "grid" ? tall - 27.75 : tall - 23.5;
+    const field = style.top === "scalloped spindles" || style.top === "straight pickets" ? tall - (p.height === 7 ? 31 : p.height === 5 ? 31.5 : 32.5) : style.top === "grid" ? tall - 27.75 : tall - 23.5;
     const middle = tall - RAIL - field - RAIL;
     rails.push({ at: middle - opening - SMALL_RAIL, high: SMALL_RAIL, exact: false, what: "top of the top rail" });
     rails.push({ at: middle, high: RAIL, exact: true, what: "top of the rail under the open part" });
@@ -116,14 +160,22 @@ export function vinylBuild(name: string, p: VinylPick): VinylBuild {
     rails.push({ at: tall - RAIL, high: RAIL, exact: true, what: "top of the bottom rail" });
   } else if (style.kind === "privacy" || style.kind === "semi") {
     rails.push({ at: 0, high: RAIL, exact: true, what: "top of the top rail" });
-    if (style.kind === "semi" && !style.sideways) rails.push({ at: tall * 0.27, high: SMALL_RAIL, exact: false, what: "" });
-    if (style.hasMiddle || (name === "Pembroke" && p.height >= 7)) rails.push({ at: (tall - RAIL) / 2, high: RAIL, exact: true, what: "top of the middle rail" });
+    if (style.kind === "semi" && !style.sideways && !style.noMiddle) rails.push({ at: tall * 0.27, high: SMALL_RAIL, exact: false, what: "" });
+    if (style.hasMiddle || ((name === "Pembroke" || name === "Homestead Premium Privacy") && p.height >= 7)) rails.push({ at: (tall - RAIL) / 2, high: RAIL, exact: true, what: "top of the middle rail" });
     rails.push({ at: tall - RAIL, high: RAIL, exact: true, what: "top of the bottom rail" });
   } else {
     const bottom = style.bottom ?? SMALL_RAIL;
     rails.push({ at: style.kind === "pool" ? 0 : style.shape ? 11 : 7, high: SMALL_RAIL, exact: false, what: "" });
-    if (style.kind === "pool" && p.height >= 5) rails.push({ at: tall * 0.45, high: SMALL_RAIL, exact: false, what: "" });
+    if (style.kind === "pool" && p.height >= 5 && !style.noMiddle) rails.push({ at: tall * 0.45, high: SMALL_RAIL, exact: false, what: "" });
     rails.push({ at: tall - bottom - (bottom === SMALL_RAIL ? 2 : 0), high: bottom, exact: false, what: "" });
+  }
+  if (isTheirs) {
+    // Only the bottom rail of a plain panel is sure, where the height is.
+    const isSure = isTallKnown(name, p.height) && style.kind === "privacy" && p.height <= 6;
+    rails.forEach((r, i) => (r.exact = isSure && i > 0 && i === rails.length - 1));
+    // Their sheet has 2" of post above the top rail.
+    const down = style.kind === "ranch" ? (length <= 60 ? 24 : 30) : Math.max(0, length - tall - OFF_GROUND - 2);
+    return { style, tall, across: p.width * 12, post: post.size, postLength: length, depth: [down, down], rails, opening };
   }
   // At least 30" down; no more than the post has once the panel's 2" up.
   const least = p.height >= 8 ? 40 : 30;
@@ -131,9 +183,10 @@ export function vinylBuild(name: string, p: VinylPick): VinylBuild {
   return { style, tall, across: p.width * 12, post: post.size, postLength: length, depth: style.kind === "ranch" ? [30, 36] : [least, most], rails, opening };
 }
 
-const TOPS = { lattice: `Lattice, 9" opening`, "black spindles": `Black spindles, 9" opening`, spindles: `7/8" x 1 1/2" spindles, 9" opening`, grid: `1 1/4" spindles with two rails across, 13 1/4" opening`, "scalloped spindles": `7/8" x 1 1/2" spindles, scalloped, through the top rail` };
+const TOPS: Record<NonNullable<Style["top"]>, string> = { "straight pickets": `7/8" x 1 1/2" pickets, open`, lattice: `Lattice, 9" opening`, "black spindles": `Black spindles, 9" opening`, spindles: `7/8" x 1 1/2" spindles, 9" opening`, grid: `1 1/4" spindles with two rails across, 13 1/4" opening`, "scalloped spindles": `7/8" x 1 1/2" spindles, scalloped, through the top rail` };
 
 export function vinylSpec(name: string, p: VinylPick): Spec {
+  if (isHomestead(name)) return homesteadSpec(name, p);
   const b = vinylBuild(name, p);
   const { style: s } = b;
   const isRanch = s.kind === "ranch";
@@ -168,6 +221,32 @@ export function vinylSpec(name: string, p: VinylPick): Spec {
   add("Slope", s.slope && `Follows up to ${s.slope}`);
   add("Over 6' tall", p.height > 6 && `Fill or stiffen each post to at least 22" above the ground`);
   return { title: name, rows, note: isRanch ? "How high the bottom rail sits isn't on their sheet, so check that one." : undefined };
+}
+
+// Only what they publish. What they leave out is said, not filled in.
+function homesteadSpec(name: string, p: VinylPick): Spec {
+  const b = vinylBuild(name, p);
+  const { style: s } = b;
+  const isRanch = s.kind === "ranch";
+  const isKnown = isTallKnown(name, p.height);
+  const colors = partColors(p.color, p.parts);
+  const isShort = !isRanch && b.depth[0] < 30;
+  const rows: Spec["rows"] = [
+    ["Panel", isRanch ? `${s.isCross ? "Crossbuck" : `${s.rails} rails`}, ${p.color.toLowerCase()}` : `${p.height}' high x ${p.width}' wide, ${p.color.toLowerCase()}`],
+    ...(isMixed(name, p.color, p.parts) ? ([["Posts and caps", `${colors.post}, ${colors.cap} caps`]] as Spec["rows"]) : []),
+    ...(isKnown ? ([["Real height", `${inches(b.tall)}, so the top is ${inches(b.tall + OFF_GROUND)} off the ground`]] as Spec["rows"]) : []),
+    ...b.rails.filter((r) => r.exact).map((r): Spec["rows"][number] => ["Down from the top of the panel", `${inches(r.at)} to the ${r.what}`]),
+    ["Posts", `${b.post}x${b.post} x ${b.postLength}"`],
+    ...(isRanch ? [] : ([["Post depth", `About ${inches(b.depth[0])} in the ground${isShort ? `. That's the longest they list for this one, so ask for longer if you want 30" or more` : ""}`]] as Spec["rows"])),
+    ["Hole", `${b.post === 5 ? 10 : 8}" across`],
+    ["Post spacing", s.isCross ? `93", center to center` : `About ${p.width}', center to center`],
+    ["Rails", s.how!.rails],
+    ...(s.how!.metal ? ([["Metal", s.how!.metal]] as Spec["rows"]) : []),
+    ...(s.how!.pickets ? ([["Pickets", `${s.how!.pickets}${s.gap ? `, ${s.gap} apart` : ""}`]] as Spec["rows"]) : []),
+    ...(s.kind === "picket" && s.pickets[0] === 3 ? ([["Picket top", p.top === "Dogear" ? "Dogear" : "Spade"]] as Spec["rows"]) : []),
+    ...(s.top ? ([["Top section", s.top === "lattice" ? "Lattice" : s.top === "scalloped spindles" ? `1 1/2" pickets, scalloped` : s.top === "spindles" ? `1 1/2" pickets under a rail` : `1 1/2" pickets, open`]] as Spec["rows"]) : [])
+  ];
+  return { title: name, rows, note: isRanch ? "They don't list how high the rails sit, so check that." : isKnown ? undefined : "They don't list the exact panel height, so measure one before you set posts." };
 }
 
 export type VinylJob = { name: string; pick: VinylPick };

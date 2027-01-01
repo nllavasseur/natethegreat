@@ -124,12 +124,17 @@ export type DriveSizes = {
   panel: { w: number; h: number } | null;
   overlap: number;
   cuts: Cut[];
+  // What to buy of each, and what one side's frame weighs without the wood or vinyl.
+  steel: Array<{ size: string; feet: number; pounds: number; sticks: number }>;
+  steelEach: number;
   // What's blank or can't be built. Nothing's sent with any of these.
   problems: string[];
   warnings: string[];
 };
 
 const wall = (n: number) => sixteenths(n);
+// 1 1/2 as 1.5.
+const inchesOf = (s: string) => s.trim().split(" ").reduce((n, p) => n + (p.includes("/") ? Number(p.split("/")[0]) / Number(p.split("/")[1]) : Number(p)), 0);
 
 // A brace from the bottom left corner of a space to its top right, on center, with each end cut to fit the corner.
 function braceIn(space: Box, thick: number) {
@@ -239,7 +244,22 @@ export function driveSizes(g: DriveGate, kind: DriveKind, feet = 0): DriveSizes 
     }
   }
   cuts.push({ piece: "Posts", size: `4" x 4" x ${wall(postWall)} ${isVinyl ? "steel" : "galvanized"} tube`, each: 0, total: 2, length: postLength, ends: "Square" });
-  return { sides, opening, leaf, height, postGap, middleGap, groundGap, postWide, postLength, midRail, hasSpots, hingeTop, hingeBottom, tubes, brace, panel, overlap, cuts, problems, warnings };
+  // By the steel in each piece: 3.4 lb a foot for every square inch.
+  const area = (size: string) => {
+    const [wide, , t] = size.match(/[\d ]*\d(?:\/\d+)?(?=")/g)?.map(inchesOf) ?? [];
+    return !t ? 0 : / L$/.test(size) ? (wide * 2 - t) * t : wide * wide - (wide - t * 2) ** 2;
+  };
+  const bySize = new Map<string, { feet: number; pounds: number }>();
+  let steelEach = 0;
+  for (const c of cuts) {
+    const pounds = (area(c.size) * 3.4 * c.length) / 12;
+    if (!pounds) continue;
+    if (c.each) steelEach += pounds * c.each;
+    const was = bySize.get(c.size) ?? { feet: 0, pounds: 0 };
+    bySize.set(c.size, { feet: was.feet + (c.length * c.total) / 12, pounds: was.pounds + pounds * c.total });
+  }
+  const steel = [...bySize].map(([size, v]) => ({ size, ...v, sticks: sticksFor(cuts.filter((c) => c.size === size).flatMap((c) => Array.from({ length: c.total }, () => c.length))) }));
+  return { steel, steelEach, sides, opening, leaf, height, postGap, middleGap, groundGap, postWide, postLength, midRail, hasSpots, hingeTop, hingeBottom, tubes, brace, panel, overlap, cuts, problems, warnings };
 }
 
 // The gate to make: to fit the posts once they're measured.

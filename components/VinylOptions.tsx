@@ -11,6 +11,8 @@ import GateRuns, { type DriveTools, type GateRun } from "@/components/DriveGate"
 import VinylGate from "@/components/VinylGates";
 import VinylMixer from "@/components/VinylMixer";
 import VinylSheet from "@/components/VinylSheet";
+import VinylDistributorPicker, { type VinylCost } from "@/components/VinylDistributorPicker";
+import { ASSEMBLY, canAssemble, capType, capTypes, HOMESTEAD_DATE, HOMESTEAD_PHONE, homesteadCapLine, isHomestead, isHomesteadRail, type VinylDistributor } from "@/lib/homestead";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { money } from "@/lib/money";
 import { canMix, mixLines } from "@/lib/vinylMix";
@@ -49,7 +51,7 @@ export function Stepper({ label, value, onChange }: { label: string; value: numb
 const Heading = ({ children }: React.PropsWithChildren) => <div className="mt-4 mb-1 text-[13px] font-extrabold">{children}</div>;
 
 // Everything about a vinyl fence. change: may move to the nearest size that's sold. set: just this.
-export default function VinylOptions({ style, styleKey, details, allowed, runs, tools, otherGates, panels, posts, unpriced, priceOf, change, set }: {
+export default function VinylOptions({ style, styleKey, details, allowed, runs, tools, otherGates, panels, posts, unpriced, priceOf, costs, onMaker, change, set }: {
   style: string;
   styleKey: string;
   details: MaterialsDetails;
@@ -63,6 +65,8 @@ export default function VinylOptions({ style, styleKey, details, allowed, runs, 
   unpriced: string[];
   // What the estimate charges, which can be a price typed on the Price Sheet.
   priceOf: PriceOf;
+  costs: Record<VinylDistributor, VinylCost> | null;
+  onMaker: (d: VinylDistributor) => void;
   change: (patch: Partial<MaterialsDetails>) => void;
   set: (patch: Partial<MaterialsDetails>) => void;
 }) {
@@ -74,10 +78,12 @@ export default function VinylOptions({ style, styleKey, details, allowed, runs, 
   const spec = () => ({ title: style, rows: [] });
   const count = (key: Count) => Math.max(0, Math.floor(Number(details[key]) || 0));
   const mix = mixLines(style, details);
+  const isTheirs = isHomestead(style);
   const post = vinylPost(styleKey, mix.colors.post, pick.height, pick.postSize);
   const picked = POSTS.filter(([key]) => count(key)).map(([key, label]) => `${count(key)} ${label.toLowerCase()}`).join(", ");
   return (
     <>
+      <div className="mb-3"><VinylDistributorPicker value={isTheirs ? "homestead" : "weatherables"} style={style} costs={costs} onPick={onMaker} /></div>
       <div className="text-[15px] font-black">{style}</div>
       {isDrawn ? (
         <div className={"relative mt-2 grid gap-2 " + (photo ? "grid-cols-2" : "")}>
@@ -135,7 +141,27 @@ export default function VinylOptions({ style, styleKey, details, allowed, runs, 
         </div>
       ) : null}
 
+      {isTheirs ? (
+        <>
+          <Heading>Post caps</Heading>
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Post caps">
+            {capTypes(post.size, mix.colors.cap).map((t) => {
+              const isOn = capType(post.size, mix.colors.cap, details.vinylCap) === t;
+              return <button key={t} type="button" data-no-swipe="true" aria-pressed={isOn} onClick={() => set({ vinylCap: t })} className={"min-h-11 rounded-xl border-2 px-2 text-left text-[14px] font-extrabold " + (isOn ? "border-[rgba(255,214,10,.65)] bg-[rgba(255,214,10,.24)]" : "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.06)]")}>{isOn ? "✓ " : ""}{t}<span className="block text-[12px] font-normal">{money(priceOf(homesteadCapLine(post.size, mix.colors.cap, t)))} each</span></button>;
+            })}
+          </div>
+        </>
+      ) : null}
+
       <GateRuns runs={runs} tools={tools} regular={(g) => <VinylGate fence={style} gate={g} pick={pick} details={details} priceOf={priceOf} set={set} />} />
+      {isTheirs && canAssemble(styleKey, pick.height) && runs.some((r) => r.kind && !tools.gateAt(r.id)) ? (
+        <div className="mt-3">
+          <div className="text-[13px] font-extrabold">Put the gates together?</div>
+          <div className="mt-1 grid grid-cols-2 gap-2" role="group" aria-label="Gate assembly">
+            {([[false, "We do it"], [true, `They do, ${money(priceOf(ASSEMBLY))} each`]] as const).map(([v, label]) => <button key={label} type="button" data-no-swipe="true" aria-pressed={Boolean(details.vinylGatesAssembled) === v} onClick={() => set({ vinylGatesAssembled: v })} className={"min-h-11 rounded-xl border-2 px-2 text-[14px] font-extrabold " + (Boolean(details.vinylGatesAssembled) === v ? "border-[rgba(255,214,10,.65)] bg-[rgba(255,214,10,.24)]" : "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.06)]")}>{label}</button>)}
+          </div>
+        </div>
+      ) : null}
       {otherGates.length ? <div role="status" className="mt-3 rounded-xl border border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)] px-3 py-2 text-[13px] font-extrabold">{otherGates.join(" and ")} {otherGates.length === 1 ? "is" : "are"} on a different combo card. Open that card to change {otherGates.length === 1 ? "it" : "them"}.</div> : null}
 
       {unpriced.length ? <div role="alert" className="mt-3 rounded-xl border border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)] px-3 py-2 text-[13px] font-extrabold">No price for {unpriced.join("; ")}. Type one in on the materials list.</div> : null}
@@ -146,10 +172,10 @@ export default function VinylOptions({ style, styleKey, details, allowed, runs, 
         {POSTS.map(([key, label]) => <Stepper key={key} label={`${label} posts`} value={count(key)} onChange={(n) => set({ [key]: n })} />)}
       </Section>
       <Section title="Extra post stiffeners" picked={String(count("vinylPostStiffeners") || "None")}>
-        <div className="text-[13px]">Every gate already comes with 2. Weatherables wants posts over 6&apos; tall filled or stiffened too.</div>
+        <div className="text-[13px]">Every gate already comes with 2.{isTheirs ? "" : " Weatherables wants posts over 6' tall filled or stiffened too."}</div>
         <Stepper label="Extra stiffeners" value={count("vinylPostStiffeners")} onChange={(n) => set({ vinylPostStiffeners: n })} />
       </Section>
-      <Section title="Hardware part numbers" picked={String(HARDWARE.length)}>
+      {isTheirs ? null : <Section title="Hardware part numbers" picked={String(HARDWARE.length)}>
         <dl>
           {HARDWARE.map(([name, code]) => (
             <div key={code} className="border-t border-[rgba(255,255,255,.12)] py-2 text-[14px]">
@@ -158,8 +184,10 @@ export default function VinylOptions({ style, styleKey, details, allowed, runs, 
             </div>
           ))}
         </dl>
-      </Section>
-      <div className="mt-2 text-[12px]">Weatherables retail prices, {VINYL_PRICES_DATE}</div>
+      </Section>}
+      {isTheirs ? (
+        <div className="mt-2 text-[12px]">Homestead&apos;s regular retail prices, {HOMESTEAD_DATE}, without their sales. Shipping changes with each order, so type it on the materials list, or leave it at zero if you pick up. Questions: <a href={`tel:${HOMESTEAD_PHONE}`} className="underline">{HOMESTEAD_PHONE}</a>.{pick.height > 6 && !isHomesteadRail(style) ? " They only sell this height for pickup, or with a custom shipping quote." : ""}</div>
+      ) : <div className="mt-2 text-[12px]">Weatherables retail prices, {VINYL_PRICES_DATE}</div>}
     </>
   );
 }

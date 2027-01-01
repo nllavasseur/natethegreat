@@ -26,7 +26,7 @@ import ChainSheet from "@/components/ChainSheet";
 import { CHAIN_STYLES, chainPick, chainPrice, chainStyle, chainTakeoff, chainThumb, type ChainSegment } from "@/lib/chainLink";
 import County from "@/components/County";
 import VinylGateDrawing from "@/components/VinylGateDrawing";
-import { fenceGate, isMixed, mixLines, type MixLine } from "@/lib/vinylMix";
+import { fenceGate, isMixed, mixLines, switchVinyl, type MixLine } from "@/lib/vinylMix";
 import VinylOptions from "@/components/VinylOptions";
 import { withoutDoubledStiffeners } from "@/lib/vinylStiffeners";
 import VinylSheet from "@/components/VinylSheet";
@@ -34,6 +34,8 @@ import WoodSheet from "@/components/WoodSheet";
 import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
 import { hasWoodSpec, isHeightLookOnly, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import { CloseX } from "@/components/CloseX";
+import VinylDistributorPicker, { type VinylCost } from "@/components/VinylDistributorPicker";
+import { ASSEMBLY, canAssemble, HOMESTEAD_SHIPPING, HOMESTEAD_STYLES, homesteadStyle, isHomestead, VINYL_DISTRIBUTORS, type VinylDistributor } from "@/lib/homestead";
 import GateRuns, { type DriveTools, type GateRun } from "@/components/DriveGate";
 import { coversGate, driveSizes, DRIVE_COAT, DRIVE_COAT_PRICE, DRIVE_COAT_SINGLE, DRIVE_STICK, DRIVE_STICK_PRICE, driveAt, driveGateAt, driveLines, drivePriceKey, driveRuns, fenceAround, gateKindOf, hingePriceId, isForPricing, isPictureFramedKind, newDriveGate, takesDriveGates, usualBuild, type Around, type DriveGate } from "@/lib/driveGate";
 import DetailsBar from "@/components/DetailsBar";
@@ -572,6 +574,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   }
 
   const materialStyles: Array<{ type: "wood" | "vinyl" | "aluminum" | "chainlink"; name: string; thumb: string; group?: "privacy" | "semi-privacy" | "pool" | "picket" | "horse" }> = [
+    // Drawn, so there's no picture.
+    ...HOMESTEAD_STYLES.map(({ name, group }) => ({ type: "vinyl" as const, name, group, thumb: "" })),
     ...CHAIN_STYLES.map(({ name }) => ({ type: "chainlink" as const, name, thumb: chainThumb(name) })),
     {
       type: "wood",
@@ -3587,18 +3591,20 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       const postsIncluded = isRanchRail(style) ? panels : 0;
       const concreteRow = concreteTakeoffRow({ concrete80Bags: posts * 2, concreteMix: materialsDetails.concreteMix });
 
+      // Homestead's never had other names, and the old ones have other prices.
+      const isTheirs = isHomestead(selectedStyle.name);
       const gateRows = segments
         .filter((s) => !s.removed && (isWalkGateSegment(s) || isDoubleGateSegment(s)) && !isDriveway(s))
         .map((s) => {
           const kind: VinylGateKind = isDoubleGateSegment(s) ? "double" : "walk";
           const { line, isOther } = fenceGate(selectedStyle.name, materialsDetails, { id: String(s.id), kind });
-          return { line, qty: 1, was: line.isEstimate || isOther ? "" : `Vinyl ${kind} gate` };
+          return { line, qty: 1, was: line.isEstimate || isOther || isTheirs ? "" : `Vinyl ${kind} gate` };
         });
 
       // was: what the line was called before it had a catalog price, so prices
       // entered under that name still count.
       const rows: Array<{ line: MixLine; qty: number; was: string; part?: "panel" | "post" }> = [
-        { line: mix.panel, qty: panels, was: mix.panel.isEstimate ? "" : `Vinyl ${selectedStyle.name} panel ${panelH}' x ${panelW}' (${color})`, part: "panel" },
+        { line: mix.panel, qty: panels, was: mix.panel.isEstimate || isTheirs ? "" : `Vinyl ${selectedStyle.name} panel ${panelH}' x ${panelW}' (${color})`, part: "panel" },
         ...(
           [
             ["line", Math.max(0, line - postsIncluded)],
@@ -3608,9 +3614,10 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
             ["3-way", threeWay],
             ["gate", gatePosts]
           ] as const
-        ).map(([kind, qty]) => ({ line: vinylPostLine(kind, post.size, post.length, mix.colors.post), qty, was: `Vinyl ${kind} post`, part: "post" as const })),
-        { line: vinylCapLine(post.size, mix.colors.cap), qty: posts - postsIncluded, was: "" },
-        { line: vinylStiffenerLine(post.size, post.length), qty: stiffeners, was: "Vinyl post stiffener" },
+        ).map(([kind, qty]) => ({ line: vinylPostLine(kind, post.size, post.length, mix.colors.post, style), qty, was: isTheirs ? "" : `Vinyl ${kind} post`, part: "post" as const })),
+        { line: vinylCapLine(post.size, mix.colors.cap, style, materialsDetails.vinylCap), qty: posts - postsIncluded, was: "" },
+        { line: vinylStiffenerLine(post.size, post.length, style), qty: stiffeners, was: isTheirs ? "" : "Vinyl post stiffener" },
+        ...(isTheirs && materialsDetails.vinylGatesAssembled && canAssemble(style, panelH) ? [{ line: ASSEMBLY, qty: gateRows.length, was: "" }] : []),
         ...gateRows
       ];
 
@@ -4268,10 +4275,11 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       ensureQty("Delivery", "ea", 1);
       // Once, however many of the fences come from there.
       ensureQty(SHIPPING, "ea", [...merged.values()].some((r) => isAfdKey(r.priceKey)) ? 1 : 0);
+      ensureQty(HOMESTEAD_SHIPPING, "ea", comboCards.some((c) => c.fenceType === "vinyl" && isHomestead(c.selectedStyle?.name) && segments.some((s) => !s.removed && Number(s.length) > 0 && resolveSegmentCardId(s) === c.id)) ? 1 : 0);
       ensureQty("Equipment Fees", "ea", 1);
 
       const out = applyTakeoffOverrides(Array.from(merged.values()));
-      const feeOrder: Record<string, number> = { Disposal: 0, Delivery: 1, [SHIPPING]: 2, "Equipment Fees": 3 };
+      const feeOrder: Record<string, number> = { Disposal: 0, Delivery: 1, [SHIPPING]: 2, [HOMESTEAD_SHIPPING]: 2, "Equipment Fees": 3 };
       const indexed = out.map((r, idx) => ({ r, idx }));
       indexed.sort((a, b) => {
         const aName = String((a.r as any).name || "");
@@ -4370,6 +4378,20 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       return { cost: Math.round((cost + shipping) * 100) / 100, shipping, missing, isEstimate, lost };
     };
     return { weatherables: costAt("weatherables"), afd: costAt("afd") };
+  })();
+  // The same for vinyl, as each of them would sell it. Null without a length, or anything like it at the other one.
+  const vinylCosts = ((): Record<VinylDistributor, VinylCost> | null => {
+    const card = comboCards.find((c) => c.id === activeComboCardId);
+    if (!card?.selectedStyle || card.fenceType !== "vinyl") return null;
+    const at = (d: VinylDistributor): VinylCost | null => {
+      const as = switchVinyl(card.selectedStyle!.name, card.materialsDetails, d);
+      if (!as) return null;
+      const lines = rowsForCard({ ...card, selectedStyle: { ...card.selectedStyle!, name: as.name }, materialsDetails: as.details }).filter((r) => (r as any).__vinyl);
+      if (!lines.length) return null;
+      return { name: as.name, lost: as.lost, missing: lines.filter((r) => !(r.unitPrice > 0)).length, isEstimate: lines.some((r) => (r as any).__vinyl.isEstimate), cost: Math.round(lines.reduce((n, r) => n + r.qty * r.unitPrice, 0) * 108) / 100 };
+    };
+    const [weatherables, homestead] = [at("weatherables"), at("homestead")];
+    return weatherables && homestead ? { weatherables, homestead } : null;
   })();
   // The same line at the other distributor.
   const otherAluminum = (m: QuoteItem) => {
@@ -4686,7 +4708,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   const isVinylMix = selectedFenceType === "vinyl" && Boolean(selectedStyle) && hasVinylSpec(selectedStyle!.name) && isMixed(selectedStyle!.name, String(materialsDetails.vinylColor || "White"), materialsDetails.vinylParts);
   // A gate that's another style goes in the picture too.
   const upgradedGate = selectedFenceType === "vinyl" && selectedStyle && hasVinylSpec(selectedStyle.name) ? gatesIn(activeCardSegments).filter((g) => !driveAt(comboCards, activeComboCardId, g.id, "driveGates")).map((g) => ({ kind: g.kind, ...fenceGate(selectedStyle.name, materialsDetails, g) })).find((g) => g.isOther) : undefined;
-  const isVinylDrawn = isVinylMix || Boolean(upgradedGate);
+  // Homestead's pictures are theirs, so the job gets a drawing.
+  const isVinylDrawn = isVinylMix || Boolean(upgradedGate) || (selectedFenceType === "vinyl" && isHomestead(selectedStyle?.name));
   const mixLook = isVinylDrawn ? JSON.stringify([selectedStyle!.name, vinylPick(materialsDetails), upgradedGate?.style, upgradedGate?.kind]) : "";
   useEffect(() => {
     if (selectedFenceType !== "vinyl") return;
@@ -4715,6 +4738,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     setMaterialsDetails((p) => ({
       ...styleDefaults(name),
       ...(selectedFenceType === "aluminum" ? { aluminumDistributor: p.aluminumDistributor } : {}),
+      ...(selectedFenceType === "vinyl" ? { vinylDistributor: p.vinylDistributor } : {}),
       ...(selectedFenceType === "chainlink" ? { chainLink: chainPick(name) } : {})
     }));
     if (selectedFenceType === "vinyl") changeVinyl(name, {});
@@ -7014,7 +7038,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     postSizeTouchedRef.current = false;
     setSelectedStyle({ name: style.name, thumb: style.saveThumb ?? style.thumb });
 
-    setMaterialsDetails((p) => ({ ...styleDefaults(style.name), driveGates: p.driveGates, driveGatePrices: p.driveGatePrices, ...(selectedFenceType === "aluminum" ? { aluminumDistributor: style.distributor ?? p.aluminumDistributor } : {}) }));
+    setMaterialsDetails((p) => ({ ...styleDefaults(style.name), driveGates: p.driveGates, driveGatePrices: p.driveGatePrices, ...(selectedFenceType === "aluminum" ? { aluminumDistributor: style.distributor ?? p.aluminumDistributor } : {}), ...(selectedFenceType === "vinyl" ? { vinylDistributor: p.vinylDistributor } : {}) }));
     setStylePickerIdx(false);
     if (selectedFenceType === "vinyl") changeVinyl(style.name, {});
     if (selectedFenceType === "chainlink") setMaterialsDetails((p) => ({ ...p, chainLink: chainPick(style.name) }));
@@ -7030,6 +7054,24 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     setMaterialsDetails(next.details);
   }
 
+  // Which list is showing. A picked fence's own name says whose it is.
+  const vinylMakerNow: VinylDistributor = selectedFenceType === "vinyl" && selectedStyle ? (isHomestead(selectedStyle.name) ? "homestead" : "weatherables") : materialsDetails.vinylDistributor ?? "weatherables";
+  const [vinylListOf, setVinylListOf] = useState<VinylDistributor | null>(null);
+  const vinylList = vinylListOf ?? vinylMakerNow;
+  function pickVinylMaker(d: VinylDistributor) {
+    setVinylListOf(null);
+    if (!selectedStyle) return setMaterialsDetails((p) => ({ ...p, vinylDistributor: d }));
+    const next = switchVinyl(selectedStyle.name, materialsDetails, d);
+    if (!next) {
+      // Nothing like it there, so their styles to pick from.
+      setVinylListOf(d);
+      return setStylePickerIdx(true);
+    }
+    if (next.lost.length && !window.confirm(`${VINYL_DISTRIBUTORS[d]} doesn't have ${next.lost.join(" or ")} in ${next.name.replace(/^Homestead /, "")}. Switch to the closest they have?`)) return;
+    setSelectedStyle({ name: next.name, thumb: materialStyles.find((m) => m.type === "vinyl" && m.name === next.name)?.thumb ?? "" });
+    setMaterialsDetails(next.details as MaterialsDetails);
+  }
+
   const [stylePreview, setStylePreview] = useState<StyleOption | null>(null);
   const afdOptions = useMemo(
     () => AFD_STYLES.map((s): StyleOption => ({ name: s.name, thumb: afdImage(s), distributor: "afd", afd: s, saveThumb: afdJobPicture(s) })),
@@ -7043,14 +7085,14 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       if (st.type !== selectedFenceType) return false;
       if (selectedFenceType === "chainlink") return chainStyle(st.name)?.group === chainTab;
       if (selectedFenceType !== "vinyl") return true;
-      return (st as any).group === vinylStyleTab;
+      return (st as any).group === vinylStyleTab && isHomestead(st.name) === (vinylList === "homestead");
     });
     if (selectedFenceType === "aluminum") return filtered.map((st) => ({ ...st, distributor: "weatherables" as const }));
     if (selectedFenceType !== "wood") return filtered;
     const fb = filtered.find((s) => String((s as any).name || "").trim().toLowerCase() === "fence builder");
     if (!fb) return filtered;
     return [fb, ...filtered.filter((s) => s !== fb)];
-  }, [chainTab, materialStyles, selectedFenceType, vinylStyleTab]);
+  }, [chainTab, materialStyles, selectedFenceType, vinylList, vinylStyleTab]);
 
   // Swiping stays in the gallery it was opened from.
   const previewOptions = stylePreview?.afd ? afdOptions : visibleStyleOptions;
@@ -7837,6 +7879,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         ...prev,
         vinylParts: {},
         vinylGateStyles: {},
+        vinylCap: "Pyramid",
+        vinylGatesAssembled: false,
         driveGates: {},
         driveGatePrices: {},
         chainLink: null,
@@ -9215,6 +9259,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                           <option value="chainlink">Chain link</option>
                         </Select>
                         {selectedFenceType === "aluminum" ? <div className="mt-3"><AluminumDistributorPicker value={!selectedStyle ? materialsDetails.aluminumDistributor : isAfdStyle(selectedStyle.name) ? "afd" : "weatherables"} style={selectedStyle?.name ?? ""} height={aluminumAllowedPanelHeights.includes(Number(materialsDetails.aluminumPanelHeight)) ? Number(materialsDetails.aluminumPanelHeight) : aluminumAllowedPanelHeights[0]} prices={materialUnitPrices} costs={aluminumCosts} onPick={pickDistributor} /></div> : null}
+                        {selectedFenceType === "vinyl" ? <div className="mt-3"><VinylDistributorPicker value={vinylMakerNow} style={selectedStyle?.name ?? ""} costs={vinylCosts} onPick={pickVinylMaker} /></div> : null}
                       </div>
 
                       <div className="rounded-2xl border border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)] p-3">
@@ -10959,6 +11004,9 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
 
                 {selectedFenceType === "vinyl" ? (
                   <div className="mt-3">
+                    <div className="mb-2 grid grid-cols-2 gap-2" role="group" aria-label="Styles from">
+                      {(Object.keys(VINYL_DISTRIBUTORS) as VinylDistributor[]).map((d) => <button key={d} type="button" data-no-swipe="true" aria-pressed={vinylList === d} onClick={() => setVinylListOf(d)} className={"min-h-11 rounded-xl border px-2 text-[15px] font-extrabold " + (vinylList === d ? "border-[rgba(255,214,10,.65)] bg-[rgba(255,214,10,.34)]" : "border-[rgba(255,255,255,.12)] bg-[rgba(255,255,255,.06)]")}>{VINYL_DISTRIBUTORS[d]}</button>)}
+                    </div>
                     <div className="flex flex-wrap gap-2">
                       {([["privacy", "Privacy"], ["semi-privacy", "Semi-privacy"], ["pool", "Pool"], ["horse", "Horse"], ["picket", "Picket"]] as const).map(([tab, label]) => (
                         <button
@@ -11040,7 +11088,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                         }}
                       />
                       )}
-                      <div className="mt-2 text-sm font-extrabold">{st.name}</div>
+                      <div className="mt-2 text-sm font-extrabold">{st.name.replace(/^Homestead /, "")}</div>
+                      {homesteadStyle(st.name) ? <div className="text-[12px]">{homesteadStyle(st.name)!.about}</div> : null}
                       {chainStyle(st.name) ? <div className="text-[12px]">{chainStyle(st.name)!.about}</div> : null}
                       {st.afd?.ours ? <div className="text-[12px]">Matches our {st.afd.ours}</div> : null}
                       {st.afd?.isSimilar ? <div className="text-[12px] text-[var(--muted)]">Picture is a similar style</div> : null}
@@ -11965,6 +12014,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                         posts={vinylPartCount("post") + (isRanchRail(vinylStyle) ? vinylPartCount("panel") : 0)}
                         unpriced={vinylUnpriced.map((m) => m.name)}
                         priceOf={vinylPriceOf}
+                        costs={vinylCosts}
+                        onMaker={pickVinylMaker}
                         change={(patch) => changeVinyl(selectedStyle?.name ?? "", patch)}
                         set={(patch) => setMaterialsDetails((p) => ({ ...p, ...patch }))}
                       />

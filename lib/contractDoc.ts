@@ -1,3 +1,4 @@
+import { HOMESTEAD_SHIPPING } from "@/lib/homestead";
 import { money } from "@/lib/money";
 import { ratesOf } from "@/lib/rates";
 import { NATHAN } from "@/lib/salesperson";
@@ -505,6 +506,8 @@ export function buildContractFromDraft(draftId: string, draft: any): ContractDat
       ? ([...takeoffMaterialsForRows, ...takeoffManualForRowsItems] as QuoteItem[])
       : ([...items, ...takeoffManualForRowsItems] as QuoteItem[]);
   const materialsRows = materialsRowSource
+    // Picked up, or not typed in yet.
+    .filter((i) => !(i.name === HOMESTEAD_SHIPPING && !(Number(i.lineTotal) > 0)))
     .filter((i) => i.section === "materials" && (Number(i.qty) || 0) > 0)
     .map((i) => ({
       name: String(i.name || ""),

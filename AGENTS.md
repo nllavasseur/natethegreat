@@ -63,6 +63,15 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
   Weatherables (614-771-4805) with no published price, so those and their gates are estimates: the dearest color in the mix. The drawing is saved as the job's style picture.
 - `vinylGateStyles`: a gate can be another style than its fence, in the fence's colors, at catalog prices when that style comes in them.
 
+## Homestead vinyl
+- The second vinyl distributor. `lib/homestead.ts` has the styles, posts, caps, inserts; `lib/homesteadVinyl.json` the prices, from `node scripts/build-homestead-catalog.mjs <YYYY-MM-DD>`
+  (reads their site slowly). Regular retail, white first, standard orders. Nate doesn't want contractor prices or their sales in the app.
+- Every name starts with "Homestead", which is how any code tells whose a fence is. Their panels and gates are merged into the catalog in `lib/weatherables.ts`; posts are priced by style.
+  Gates go by the whole opening, doubles too. A gate hangs on an end post.
+- No photos: their terms say they can't be used. Everything's drawn. Panel heights are only given where their parts add up to one, and the spec sheet says so when it isn't known.
+- `check` in the JSON marks prices on their site that look wrong; those show as estimated. Shipping is a line Nate types, left off the contract at $0.
+- Nobility (Sharon Fence) is wanted next. It needs Sharon's price list and spec sheets.
+
 ## Driveway gates
 - Custom welded gates on any wood or vinyl run (`driveGates`, by segment id). Picked only with the gate button beside the segment length, then built in Details. `lib/driveGate.ts` has the sizes, checks and cut list, `lib/driveGatePrint.ts`
   draws the fabricator's two pages, which are also the PDF. Nate's numbers: 1" gaps at the posts and middle, 3/16" posts, 1/8" frame, vinyl hinges welded 6" from top and bottom

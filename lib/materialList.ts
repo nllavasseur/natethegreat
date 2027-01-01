@@ -6,7 +6,7 @@ import { isDriveLine } from "@/lib/driveGate";
 
 export type MaterialLine = { name: string; qty: number; unit: string };
 
-const FEES = new Set(["disposal", "delivery", "equipment fees", "equipment fee", "shipping"]);
+const FEES = new Set(["disposal", "delivery", "equipment fees", "equipment fee", "shipping", "homestead shipping"]);
 // The gates themselves are still ordered. "Hinged" is a vinyl screw cap.
 const isGateHardware = (name: string) => /\b(hinges?|latch(es)?|drop ?rods?|cane bolts?|slide bolts?|gate hardware|gate handles?|gate kits?)\b/i.test(name);
 

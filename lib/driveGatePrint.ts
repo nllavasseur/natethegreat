@@ -352,7 +352,7 @@ function secondPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob)
     const cy = y + ((a[1] + b[1]) / 2) * s;
     out.push(words(cx, cy + 4, `Brace ${sixteenths(z.brace.length)}`, { size: 12, bold: true, at: "middle", backed: true }));
   }
-  let y2 = Math.max(bottom + 46, isVinyl ? 612 : 0);
+  let y2 = Math.max(bottom + 46, isVinyl ? 586 : 0);
   if (isVinyl) out.push(slotPicture(g, z, 540, 214), removablePicture(g, z, 540, 462, 232));
   else if (!z.hasSpots) out.push(words(PAGE_W / 2, bottom + 36, "Bolt-on hinges go on at the job. Nothing to weld for them.", { size: 12, at: "middle" }));
 
@@ -376,13 +376,16 @@ function secondPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob)
     isVinyl ? "All frame corners are cut at 45°. Those lengths are to the long point, before any weld shrink." : "Rails fit between the uprights. Lengths are finished sizes, before any weld shrink.",
     z.brace ? "Brace length is point to point, on center. It runs from the bottom hinge corner up to the latch side." : "",
     z.panel ? `Vinyl panel by Vasseur Fencing: ${sixteenths(z.panel.w)} x ${sixteenths(z.panel.h)}, ${sixteenths(PANEL_ROOM)} smaller than the gate each way. Keep welds out of the slot.` : g.build === "wood" ? "Wood boards by Vasseur Fencing." : "Wood rails and mesh by Vasseur Fencing.",
+    `Steel to buy: ${z.steel.filter((x) => !(g.postsFirst && /^4"/.test(x.size))).map((x) => `${x.size}, ${Math.ceil(x.feet)} feet (${x.sticks} ${x.sticks === 1 ? "stick" : "sticks"} of 20')`).join("; ")}.`,
+    `Steel in ${z.sides === 2 ? "each side" : "the gate"}: about ${Math.round(z.steelEach)} lb. The ${isVinyl ? "vinyl" : g.build === "wood" ? "wood" : "rails and mesh"} and hardware are on top of that, so pick hinges for the whole weight.`,
     isVinyl && g.hinges === "weld" ? "Weld hinges to the 1x1 frame, never to the piece that comes off." : ""
   ].filter(Boolean);
-  const noteLines = notes.flatMap((n) => wrap(n, 12, PAGE_W - PAD * 2));
+  // Plain words run narrower than the guess wrap goes by.
+  const noteLines = notes.flatMap((n) => wrap(n, 12, (PAGE_W - PAD * 2) * 1.2));
   noteLines.forEach((l, i) => out.push(words(PAD, y2 + 20 + i * 15, l, { size: 12 })));
   const hinge = isVinyl ? undefined : hingeOf(g.hingeKind);
   const hingeY = y2 + 34 + noteLines.length * 15;
-  if (hinge && hingeY < 800) {
+  if (hinge && hingeY < 850) {
     const k = Math.min(0.72, (PAGE_H - 62 - hingeY - 22) / 300);
     out.push(line(PAD, hingeY - 8, PAGE_W - PAD, hingeY - 8, thin), words(PAD, hingeY + 10, `Hinge: ${hinge.name}`, { size: 14, bold: true }), `<g transform="translate(${PAD} ${n2(hingeY + 18)}) scale(${n2(k)})">${hingeArt(hinge, z.postGap)}</g>`);
     wrap(`${hinge.fab}. Holds: ${hinge.holds.charAt(0).toLowerCase()}${hinge.holds.slice(1)}. Not to scale.`, 11.5, PAGE_W - PAD * 2 - 640 * k - 20).forEach((l, i) => out.push(words(PAD + 640 * k + 20, hingeY + 44 + i * 15, l, { size: 11.5, bold: true })));

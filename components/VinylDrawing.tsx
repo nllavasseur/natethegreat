@@ -34,14 +34,31 @@ export default function VinylDrawing({ name, pick, isSmall = false, part }: { na
   const scaled = (n: number | undefined) => (n && pick.width < 6 ? Math.max(2, Math.round((n * across) / 72)) : n);
 
   const pickets = (() => {
-    if (isRanch) return null;
+    if (s.isCross) {
+      // The two in the middle, corner to corner.
+      const [y1, y2] = [top + b.rails[0].high, top + b.rails[1].at];
+      const t = 2.9;
+      return [[inside[0], inside[1]], [inside[1], inside[0]]].map(([from, to]) => <path key={from} d={`M${from} ${y1}L${from + Math.sign(to - from) * t * 2} ${y1}L${to} ${y2 - t}V${y2}H${to - Math.sign(to - from) * t * 2}L${from} ${y1 + t}Z`} {...rail} />);
+    }
+    if (isRanch || s.rows) return null;
+    if (s.isPlanks) {
+      const space = tall - 11;
+      const n = Math.round(space / 6);
+      return Array.from({ length: n }, (_, i) => box(i, inside[0], top + 5.5 + (i * space) / n, room, space / n));
+    }
+    if (s.isOverlapped) {
+      // Every other one is on the far side.
+      const n = Math.round(room / 4.6);
+      const step = (room - 6) / (n - 1);
+      return [1, 0].flatMap((side) => Array.from({ length: n }, (_, i) => i).filter((i) => i % 2 === side).map((i) => box(i, inside[0] + i * step, top, 6, tall, side ? { ...look, opacity: 0.72 } : look)));
+    }
     if (s.sideways) {
       const n = s.counts![0];
       const gap = (tall - 12 - n * 3) / (n + 1);
       return [...Array.from({ length: n }, (_, i) => box(i, inside[0], top + 6 + gap + i * (3 + gap), room, 3)), box("upright", (left + right) / 2 - 1.75, top + 4, 3.5, tall - 8)];
     }
     const isSolid = s.kind === "privacy";
-    const n = scaled(s.counts?.[pick.width === 8 ? 1 : 0]) ?? Math.round((room - 3.7) / 5.2);
+    const n = scaled(s.counts?.[pick.width === 8 ? 1 : 0]) ?? (s.gapIn ? Math.round((room - s.gapIn) / (s.pickets[0] + s.gapIn)) : undefined) ?? Math.round((room - 3.7) / 5.2);
     const widths = Array.from({ length: n }, (_, i) => s.pickets[i % s.pickets.length]);
     const sum = widths.reduce((a, w) => a + w, 0);
     const gap = isSolid ? 0 : (room - sum) / (n + 1);
@@ -75,7 +92,7 @@ export default function VinylDrawing({ name, pick, isSmall = false, part }: { na
         return <path key={i} d={`M${x} ${y0}l${a} ${a}M${Math.min(inside[1], x + 4)} ${y0}l${-c} ${c}`} style={{ filter: "drop-shadow(0 0 .25px #555)" }} />;
       })}</g>;
     }
-    const isCurved = s.top === "scalloped spindles";
+    const isCurved = s.top === "scalloped spindles" || s.top === "straight pickets";
     const count = isCurved ? scaled(pick.width === 8 ? 28 : 20)! : n;
     const w = isCurved || s.top === "spindles" ? 1.5 : s.top === "grid" ? 1.25 : 0.8;
     const gap = (room - count * w) / (count + 1);
@@ -83,7 +100,7 @@ export default function VinylDrawing({ name, pick, isSmall = false, part }: { na
       <>
         {Array.from({ length: count }, (_, i) => {
           const x = inside[0] + gap + i * (w + gap);
-          const y = isCurved ? top + 6.5 * dip(x + w / 2) : y0 - 1;
+          const y = isCurved ? top + (s.top === "straight pickets" ? 0 : 6.5 * dip(x + w / 2)) : y0 - 1;
           return isCurved ? <path key={i} d={`M${x} ${y + 1.4}l${w / 2} -1.4l${w / 2} 1.4V${y1}h${-w}Z`} {...topLook} /> : box(i, x, y, w, y1 - y, s.top === "black spindles" ? { fill: "#1c1d1f" } : topLook);
         })}
         {s.top === "grid" ? [1, 2].map((k) => box(`g${k}`, inside[0], y0 + (k * (y1 - y0 - 3)) / 3 + (k - 1) * 1.5, room, 1.5, topLook)) : null}
@@ -104,7 +121,7 @@ export default function VinylDrawing({ name, pick, isSmall = false, part }: { na
       )}
       {topPart}
       {pickets}
-      {b.rails.map((r, i) => box(`r${i}`, inside[0], top + r.at, room, r.high, rail))}
+      {s.isOverlapped ? null : b.rails.map((r, i) => box(`r${i}`, inside[0], top + r.at, room, r.high, rail))}
       {[...(part?.noLeft ? [] : [left]), ...(part?.noRight ? [] : [right])].map((x) => (
         <g key={x}>
           {isSmall ? null : box("d", x - p / 2, ground, p, depth, { ...posts, opacity: 0.75 })}

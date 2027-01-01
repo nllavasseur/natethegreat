@@ -1,9 +1,11 @@
+import { HOMESTEAD, homesteadCapLine, homesteadGateName, homesteadInsertLine, homesteadPanelName, homesteadPartList, homesteadPost, homesteadPostLine, isHomestead, isPriceOff } from "./homestead";
 import data from "./weatherablesVinyl.json";
 
 // Weatherables' retail vinyl prices. Rebuild the data with
 // scripts/build-weatherables-catalog.mjs when there's a new price file.
 type Prices = Record<string, number>;
-const catalog = data as unknown as {
+// Homestead's panels and gates are in with them, under names of their own. Their posts and caps are in lib/homestead.ts.
+const theirs = data as unknown as {
   date: string;
   fourByFour: string[];
   panels: Prices;
@@ -12,6 +14,7 @@ const catalog = data as unknown as {
   caps: Prices;
   inserts: Prices;
 };
+const catalog = { ...theirs, panels: { ...theirs.panels, ...HOMESTEAD.panels }, gates: { ...theirs.gates, ...HOMESTEAD.gates } };
 
 export const VINYL_PRICES_DATE = new Date(catalog.date + "T12:00:00").toLocaleDateString("en-US", {
   month: "short",
@@ -35,8 +38,10 @@ const CATALOG_COLORS: Record<string, string> = {
 };
 const APP_COLORS = Object.fromEntries(Object.entries(CATALOG_COLORS).map(([app, theirs]) => [theirs, app]));
 const toCatalog = (color: string) => CATALOG_COLORS[color] ?? color;
-// Posts and caps for the two-color fence match its black rails.
-export const trimColor = (color: string) => (color === "Cedar with black" ? "Black" : color);
+// Fences sold in two colors: the boards, then the rails, posts and caps.
+const TWO_TONE: Record<string, [string, string]> = { "Cedar with black": ["Cedar woodgrain", "Black"], "Gray wood with white": ["Gray wood", "White"], "Tan with white": ["Tan", "White"] };
+export const mainColor = (color: string) => TWO_TONE[color]?.[0] ?? color;
+export const trimColor = (color: string) => TWO_TONE[color]?.[1] ?? color;
 
 // Older drafts have this one misspelled.
 const fixStyle = (style: string) => (style === "Agusta" ? "Augusta" : style);
@@ -114,7 +119,8 @@ export function vinylCanUse4x4(styleKey: string, color: string, height: number) 
   return catalog.fourByFour.includes(styleKey.split(" ")[0]) && Boolean(catalog.posts[`4|${toCatalog(color)}|${POST_LENGTHS[4][height]}`]);
 }
 
-export function vinylPost(styleKey: string, color: string, height: number, wanted: VinylPostSize) {
+export function vinylPost(styleKey: string, color: string, height: number, wanted: VinylPostSize): { size: VinylPostSize; length: number | undefined } {
+  if (isHomestead(styleKey)) return homesteadPost(styleKey, height, color);
   const size: VinylPostSize = wanted === 4 && vinylCanUse4x4(styleKey, color, height) ? 4 : 5;
   return { size, length: isRanchRail(styleKey) ? 84 : POST_LENGTHS[size][height] };
 }
@@ -124,17 +130,23 @@ export function vinylPost(styleKey: string, color: string, height: number, wante
 const label = (color: string) => APP_COLORS[color] ?? color;
 const postKey = (size: string | number, length: string | number, color: string) => `Vinyl ${size}x${size} post ${length}" ${color}`;
 
-export type VinylLine = { name: string; priceKey?: string; price: number };
+// isEstimate: their own price for it looks wrong.
+export type VinylLine = { name: string; priceKey?: string; price: number; isEstimate?: boolean };
 
 export function vinylPanelLine(styleKey: string, color: string, height: number, width: number): VinylLine {
+  if (isHomestead(styleKey)) {
+    const key = [styleKey, color, height, width].join("|");
+    return { name: homesteadPanelName(styleKey, color, height, width), price: catalog.panels[key] ?? 0, ...(isPriceOff(key) ? { isEstimate: true } : {}) };
+  }
   return {
     name: isRanchRail(styleKey) ? `Vinyl ${styleKey} panel ${width}' ${color}, post and cap included` : `Vinyl ${styleKey} panel ${height}' x ${width}' ${color}`,
     price: catalog.panels[[styleKey, toCatalog(color), height, width].join("|")] ?? 0
   };
 }
 
-export function vinylPostLine(kind: VinylPostKind, size: VinylPostSize, length: number | undefined, color: string): VinylLine {
+export function vinylPostLine(kind: VinylPostKind, size: VinylPostSize, length: number | undefined, color: string, styleKey = ""): VinylLine {
   const c = trimColor(color);
+  if (isHomestead(styleKey)) return homesteadPostLine(styleKey, kind, size, length, c);
   if (!length) return { name: `Vinyl ${size}x${size} ${kind} post ${c}`, price: 0 };
   return {
     name: `Vinyl ${size}x${size} ${kind} post ${length}" ${c}`,
@@ -144,13 +156,15 @@ export function vinylPostLine(kind: VinylPostKind, size: VinylPostSize, length: 
   };
 }
 
-export function vinylCapLine(size: VinylPostSize, color: string): VinylLine {
+export function vinylCapLine(size: VinylPostSize, color: string, styleKey = "", type?: unknown): VinylLine {
   const c = trimColor(color);
+  if (isHomestead(styleKey)) return homesteadCapLine(size, c, type);
   return { name: `Vinyl ${size}x${size} post cap ${c}`, price: catalog.caps[`${size}|${toCatalog(c)}`] ?? 0 };
 }
 
 // The longest steel insert that fits inside the post.
-export function vinylStiffenerLine(size: VinylPostSize, postLength: number | undefined): VinylLine {
+export function vinylStiffenerLine(size: VinylPostSize, postLength: number | undefined, styleKey = ""): VinylLine {
+  if (isHomestead(styleKey)) return homesteadInsertLine(size, postLength);
   const lengths = Object.keys(catalog.inserts)
     .map((k) => k.split("|").map(Number))
     .filter(([s, l]) => s === size && l <= (postLength ?? 0) && !(s === 5 && l === 78))
@@ -163,39 +177,42 @@ export function vinylStiffenerLine(size: VinylPostSize, postLength: number | und
 export function vinylGateLine(styleKey: string, color: string, height: number, width: number | undefined, kind: VinylGateKind): VinylLine {
   if (!width) return { name: `Vinyl ${styleKey} ${kind} gate ${height}' high ${color}`, price: 0 };
   return {
-    name: `Vinyl ${styleKey} ${kind} gate ${width}" x ${height}' ${color}`,
+    name: isHomestead(styleKey) ? homesteadGateName(styleKey, color, height, width, kind) : `Vinyl ${styleKey} ${kind} gate ${width}" x ${height}' ${color}`,
     price: catalog.gates[[styleKey, toCatalog(color), height, width, kind === "double" ? "D" : "S"].join("|")] ?? 0
   };
 }
 
-const COLOR_ORDER = ["White", "Tan", "Khaki", "Gray", "Black", "Cedar woodgrain", "Cedar with black", "Coastal gray woodgrain"];
+const COLOR_ORDER = ["White", "Tan", "Khaki", "Gray", "Black", "Cedar woodgrain", "Cedar with black", "Coastal gray woodgrain", "Gray wood", "Driftwood", "Dark walnut", "Gray wood with white", "Tan with white"];
 export type PriceOf = (line: VinylLine) => number;
-export type VinylColorPrice = PanelSize & { panel: number; post: number; isOtherSize: boolean };
+export type VinylColorPrice = PanelSize & { panel: number; post: number; isOtherSize: boolean; isEstimate: boolean };
 // Every color a style comes in, with what a panel and a post cost in it. Some only come in one
 // size, so that's the one shown for them. Ranch rail panels come with their posts.
 export function vinylColorPrices(styleKey: string, want: { height: number; width: number; postSize: VinylPostSize }, priceOf: PriceOf = (line) => line.price): VinylColorPrice[] {
   const colors = [...new Set((sizesByStyle.get(styleKey) ?? []).map((s) => s.color))].sort((a, b) => COLOR_ORDER.indexOf(a) - COLOR_ORDER.indexOf(b));
   return colors.map((color) => {
     const size = nearestVinylSize(styleKey, { color, height: want.height, width: want.width });
-    const post = vinylPost(styleKey, color, size.height, want.postSize);
+    const post = vinylPost(styleKey, trimColor(color), size.height, want.postSize);
     return {
       ...size,
       panel: priceOf(vinylPanelLine(styleKey, color, size.height, size.width)),
-      post: isRanchRail(styleKey) ? 0 : priceOf(vinylPostLine("line", post.size, post.length, color)),
+      post: isRanchRail(styleKey) ? 0 : priceOf(vinylPostLine("line", post.size, post.length, color, styleKey)),
+      isEstimate: Boolean(vinylPanelLine(styleKey, color, size.height, size.width).isEstimate),
       isOtherSize: size.height !== want.height || size.width !== want.width
     };
   });
 }
 
 // Everything above under the names the takeoff uses, for the Price Sheet.
-export function vinylPriceList(): Array<{ name: string; price: number }> {
+export function vinylPriceList(maker: "weatherables" | "homestead" = "weatherables"): Array<{ name: string; price: number }> {
+  const isMine = (style: string) => isHomestead(style) === (maker === "homestead");
   const out: Array<{ name: string; price: number }> = [];
   for (const [style, sizes] of sizesByStyle)
-    for (const s of sizes) out.push(vinylPanelLine(style, s.color, s.height, s.width));
+    if (isMine(style)) for (const s of sizes) out.push(vinylPanelLine(style, s.color, s.height, s.width));
   for (const key of Object.keys(catalog.gates)) {
     const [style, color, height, width, kind] = key.split("|");
-    out.push(vinylGateLine(style, label(color), Number(height), Number(width), kind === "D" ? "double" : "walk"));
+    if (isMine(style)) out.push(vinylGateLine(style, label(color), Number(height), Number(width), kind === "D" ? "double" : "walk"));
   }
+  if (maker === "homestead") return [...out.map(({ name, price }) => ({ name, price })), ...homesteadPartList()];
   for (const [key, price] of Object.entries(catalog.posts)) {
     const [size, color, length] = key.split("|");
     out.push({ name: postKey(size, length, label(color)), price });

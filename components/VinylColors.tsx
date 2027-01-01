@@ -2,6 +2,7 @@
 
 import { Tile } from "@/components/OptionTile";
 import VinylDrawing from "@/components/VinylDrawing";
+import { isHomestead, vinylMaker } from "@/lib/homestead";
 import { money } from "@/lib/money";
 import { isMixed } from "@/lib/vinylMix";
 import { hasVinylSpec, type VinylPick } from "@/lib/vinylSpecs";
@@ -20,13 +21,13 @@ export default function VinylColors({ style, styleKey, pick, priceOf, onPick }: 
             isOn={pick.color === c.color && !isMixed(style, pick.color, pick.parts)}
             onPick={() => onPick(c.color)}
             name={c.color}
-            note={[priced(c.panel, "panel"), isRanchRail(styleKey) ? "Post and cap included" : priced(c.post, "post"), c.isOtherSize ? `Only ${c.height}\' high x ${c.width}\' wide` : ""].filter(Boolean).join(". ")}
+            note={[priced(c.panel, "panel"), isRanchRail(styleKey) ? "Post and cap included" : priced(c.post, "post"), c.isOtherSize ? `Only ${c.height}\' high x ${c.width}\' wide` : "", isHomestead(style) && c.isEstimate ? "Confirm this price" : ""].filter(Boolean).join(". ")}
           >
             {hasVinylSpec(style) ? <VinylDrawing name={style} pick={{ ...pick, parts: undefined, color: c.color, height: c.height, width: c.width }} isSmall /> : null}
           </Tile>
         ))}
       </div>
-      {colors.length === 1 ? <div className="mt-1 text-[13px]">Weatherables only sells this style in {colors[0].color.toLowerCase()}.</div> : null}
+      {colors.length === 1 ? <div className="mt-1 text-[13px]">{vinylMaker(style)} only sells this style in {colors[0].color.toLowerCase()}.</div> : null}
     </>
   );
 }

@@ -4,6 +4,7 @@ import React from "react";
 import { SpecRows } from "@/components/Specs";
 import VinylColors from "@/components/VinylColors";
 import VinylDrawing from "@/components/VinylDrawing";
+import { vinylMaker } from "@/lib/homestead";
 import { usualPick, vinylHeights, vinylPhoto, vinylSpec, type VinylJob, type VinylPick } from "@/lib/vinylSpecs";
 import { nearestVinylSize, vinylStyleKey, type PriceOf } from "@/lib/weatherables";
 
@@ -40,7 +41,7 @@ export default function VinylSheet({ name, pick, hasPhoto = false, priceOf }: { 
         </>
       )}
       <SpecRows rows={spec.rows} />
-      <div className="border-t border-[rgba(255,255,255,.16)] py-2 text-[13px]">{spec.note} Sizes are from Weatherables. Only the ones marked are exact.</div>
+      <div className="border-t border-[rgba(255,255,255,.16)] py-2 text-[13px]">{spec.note} Sizes are from {vinylMaker(name)}. Only the ones marked are exact.</div>
     </>
   );
 }

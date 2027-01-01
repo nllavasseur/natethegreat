@@ -1,7 +1,7 @@
 "use client";
 
 import VinylDrawing from "@/components/VinylDrawing";
-import { CUSTOM_PHONE, isMixed, MIX_COLORS, mixParts, partColors } from "@/lib/vinylMix";
+import { CUSTOM_PHONE, isMixed, mixColors, mixParts, partColors } from "@/lib/vinylMix";
 import { VINYL_COLORS } from "@/lib/vinylColors";
 import { hasVinylSpec, type VinylPick } from "@/lib/vinylSpecs";
 import type { VinylParts } from "@/lib/weatherables";
@@ -9,6 +9,7 @@ import type { VinylParts } from "@/lib/weatherables";
 // A color for each part of the fence.
 export default function VinylMixer({ name, pick, isCustomPanel, onChange }: { name: string; pick: VinylPick; isCustomPanel: boolean; onChange: (parts: VinylParts) => void }) {
   const colors = partColors(pick.color, pick.parts);
+  const choices = mixColors(name, pick.height);
   const mixed = isMixed(name, pick.color, pick.parts);
   return (
     <div className="mt-4 rounded-2xl border border-[rgba(255,255,255,.25)] p-3">
@@ -21,12 +22,12 @@ export default function VinylMixer({ name, pick, isCustomPanel, onChange }: { na
         <div key={part} className="mt-3" role="group" aria-label={label}>
           <div className="text-[13px] font-extrabold">{label}: {colors[part]}</div>
           <div className="mt-1 grid grid-cols-7 gap-1">
-            {MIX_COLORS.map((c) => {
+            {choices.map((c) => {
               const isOn = colors[part] === c;
               const [fill, edge] = VINYL_COLORS[c];
               return (
                 <button key={c} type="button" data-no-swipe="true" aria-label={`${label} ${c}`} aria-pressed={isOn} onClick={() => onChange({ ...pick.parts, [part]: c })} className={"grid h-11 min-w-0 place-items-center rounded-xl border-2 " + (isOn ? "border-[rgb(255,214,10)]" : "border-transparent")}>
-                  <span className="grid h-8 w-full max-w-9 place-items-center rounded-lg border border-[rgba(255,255,255,.45)] text-[15px] font-black" style={{ background: /woodgrain/.test(c) ? `repeating-linear-gradient(90deg, ${fill} 0 5px, ${edge} 5px 6px)` : fill, color: c === "White" || c === "Tan" || c === "Khaki" || c === "Gray" ? "#111" : "#fff" }}>{isOn ? "✓" : ""}</span>
+                  <span className="grid h-8 w-full max-w-9 place-items-center rounded-lg border border-[rgba(255,255,255,.45)] text-[15px] font-black" style={{ background: /wood|walnut/.test(c) ? `repeating-linear-gradient(90deg, ${fill} 0 5px, ${edge} 5px 6px)` : fill, color: ["White", "Tan", "Khaki", "Gray", "Gray wood", "Driftwood"].includes(c) ? "#111" : "#fff" }}>{isOn ? "✓" : ""}</span>
                 </button>
               );
             })}

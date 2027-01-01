@@ -1,6 +1,7 @@
 import type { AddOns, AluminumDistributor, Cap, Extra, GateShape } from "@/lib/aluminumDistributors";
 import type { DriveGate } from "@/lib/driveGate";
 import type { ChainPick } from "@/lib/chainLink";
+import type { VinylDistributor } from "@/lib/homestead";
 import type { VinylParts, VinylPostSize, VinylTop } from "@/lib/weatherables";
 
 // How a fence is built, as picked on the estimate. No prices here: the crew app
@@ -91,6 +92,11 @@ export type MaterialsDetails = {
   vinylStiffenersAreExtra: boolean;
   vinylPostSize: VinylPostSize;
   vinylTop: VinylTop;
+  // Who the style list is from. A fence's own name says whose it is.
+  vinylDistributor: VinylDistributor;
+  // Homestead's: which cap, and whether they put the gates together.
+  vinylCap: string;
+  vinylGatesAssembled: boolean;
   // Chosen gate widths in inches, by segment id.
   vinylGateWidths: Record<string, number>;
   // A gate in a different style than its fence, by segment id.
@@ -187,6 +193,9 @@ export const DEFAULT_MATERIALS_DETAILS: MaterialsDetails = {
   vinylStiffenersAreExtra: true,
   vinylPostSize: 5,
   vinylTop: "Spade",
+  vinylDistributor: "weatherables",
+  vinylCap: "Pyramid",
+  vinylGatesAssembled: false,
   vinylGateWidths: {},
   vinylGateStyles: {},
   chainLink: null,

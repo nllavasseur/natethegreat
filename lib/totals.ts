@@ -3,7 +3,7 @@ import { drivePriceKey, hingePriceId, isDriveLine } from "./driveGate";
 import { QuoteItem, QuoteTotals } from "./types";
 
 // Not taxed like materials are.
-const FEE_NAMES = new Set(["disposal", "delivery", "shipping", "equipment fees", "equipment fee"]);
+const FEE_NAMES = new Set(["disposal", "delivery", "shipping", "homestead shipping", "equipment fees", "equipment fee"]);
 export const isFeeName = (name: unknown) => FEE_NAMES.has(String(name || "").trim().toLowerCase());
 
 // markup: percent, like 25.

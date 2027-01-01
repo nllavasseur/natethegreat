@@ -1,6 +1,7 @@
+import { homesteadPostColors, isHomestead, isHomesteadRail, otherMakers, VINYL_DISTRIBUTORS, vinylMaker, type VinylDistributor } from "@/lib/homestead";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { VINYL_STYLES, vinylTopKind } from "@/lib/vinylSpecs";
-import { isRanchRail, trimColor, vinylCapLine, vinylGateLine, vinylGateWidth, vinylGateWidths, vinylOptions, vinylPanelLine, vinylPostLine, vinylStyleKey, type VinylGateKind, type VinylLine, type VinylPart, type VinylParts } from "@/lib/weatherables";
+import { isRanchRail, mainColor, nearestVinylSize, trimColor, vinylCapLine, vinylGateLine, vinylGateWidth, vinylGateWidths, vinylOptions, vinylPanelLine, vinylPostLine, vinylStyleKey, type VinylGateKind, type VinylLine, type VinylPart, type VinylParts } from "@/lib/weatherables";
 
 // A vinyl fence with its parts in different colors. Posts and caps are sold by the piece in every color, so
 // those are catalog prices. Weatherables makes mixed panels to order (weatherables.com/pages/customs) and
@@ -8,7 +9,11 @@ import { isRanchRail, trimColor, vinylCapLine, vinylGateLine, vinylGateWidth, vi
 export const MIX_COLORS = ["White", "Tan", "Khaki", "Gray", "Black", "Cedar woodgrain", "Coastal gray woodgrain"];
 export const CUSTOM_PHONE = "614-771-4805";
 
+// Homestead only sells panels in the colors they list. Their posts and caps are separate, at catalog prices.
+export const mixColors = (name: string, height: number) => (isHomestead(name) ? homesteadPostColors(name, height) : MIX_COLORS);
+
 export function mixParts(name: string): Array<[VinylPart, string]> {
+  if (isHomestead(name)) return [["post", "Posts"], ["cap", "Post caps"]];
   const top = vinylTopKind(name);
   return [
     ["post", "Posts"],
@@ -26,7 +31,7 @@ export const canMix = (name: string) => vinylOptions(vinylStyleKey(name), "White
 
 // What color each part is. Parts that weren't picked go with the fence, and caps go with the posts.
 export function partColors(color: string, parts: VinylParts | undefined): Record<VinylPart, string> {
-  const main = color === "Cedar with black" ? "Cedar woodgrain" : color;
+  const main = mainColor(color);
   const trim = trimColor(color);
   const post = parts?.post || trim;
   return { picket: parts?.picket || main, rail: parts?.rail || trim, top: parts?.top || parts?.picket || main, post, cap: parts?.cap || parts?.post || trim };
@@ -93,6 +98,11 @@ function gateIn(style: string, fence: string, d: FenceDetails, kind: VinylGateKi
   const own = mixLines(fence, d);
   if (isSameStyle(style, fence)) return { widths: vinylGateWidths(key, color, height, kind), line: own.gate };
   const { picket, rail, top } = own.colors;
+  // Theirs comes in the fence's color or not at all.
+  if (isHomestead(style)) {
+    const widths = vinylGateWidths(key, color, height, kind);
+    return widths.length ? { widths, line: mixLines(style, d).gate } : null;
+  }
   if (!canMix(style) && [picket, rail, top].some((c) => c !== "White")) return null;
   const base = vinylGateWidths(key, color, height, kind).length ? color : "White";
   const widths = vinylGateWidths(key, base, height, kind);
@@ -110,9 +120,26 @@ export function fenceGate(fence: string, d: FenceDetails, { id, kind }: FenceGat
 
 // Every style this gate could be, the fence's own first.
 export function gateChoices(fence: string, d: FenceDetails, gate: FenceGate) {
-  return [fence, ...VINYL_STYLES.filter((s) => !isSameStyle(s, fence) && !isRanchRail(s))].flatMap((style) => {
+  return [fence, ...VINYL_STYLES.filter((s) => !isSameStyle(s, fence) && !isRanchRail(s) && isHomestead(s) === isHomestead(fence) && !isHomesteadRail(s))].flatMap((style) => {
     const g = gateIn(style, fence, d, gate.kind);
     const width = g && vinylGateWidth(g.widths, d.vinylGateWidths?.[gate.id]);
     return g && width ? [{ style, width, line: g.line(width, gate.kind) }] : [];
   });
+}
+
+// The same fence from the other distributor, or the closest they make. lost: what had to change. Null when they have nothing like it.
+export function switchVinyl<D extends Partial<MaterialsDetails>>(name: string, d: D, to: VinylDistributor): { name: string; details: D; lost: string[] } | null {
+  if (VINYL_DISTRIBUTORS[to] === vinylMaker(name)) return { name, details: { ...d, vinylDistributor: to }, lost: [] };
+  const next = otherMakers(name);
+  if (!next) return null;
+  const want = { color: String(d.vinylColor || "White"), height: Number(d.vinylPanelHeightFt) || 6, width: Number(d.vinylPanelWidthFt) || 6 };
+  const size = nearestVinylSize(vinylStyleKey(next, d.vinylTop), want);
+  const lost = [...(size.color !== want.color ? [want.color.toLowerCase()] : []), ...(size.height !== want.height ? [`${want.height}' tall`] : []), ...(size.width !== want.width ? [`${want.width}' panels`] : [])];
+  const has = mixColors(next, size.height);
+  // Posts and caps come loose from both. Mixed panels only come from Weatherables.
+  const parts = Object.fromEntries(Object.entries(d.vinylParts ?? {}).filter(([p, c]) => (p === "post" || p === "cap") && has.includes(c!))) as VinylParts;
+  if (Object.keys(d.vinylParts ?? {}).length > Object.keys(parts).length) lost.push("those mixed colors");
+  // Each gate in the closest style to what it was, at the usual width: they don't measure gates the same way.
+  const gates = Object.fromEntries(Object.entries(d.vinylGateStyles ?? {}).flatMap(([id, s]) => (otherMakers(s) ? [[id, otherMakers(s)!]] : [])));
+  return { name: next, lost, details: { ...d, vinylDistributor: to, vinylColor: size.color, vinylPanelHeightFt: size.height, vinylPanelWidthFt: size.width, vinylParts: parts, vinylGateStyles: gates, vinylGateWidths: {} } };
 }

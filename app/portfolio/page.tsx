@@ -23,6 +23,7 @@ import { AFD_PARTS, ALUMINUM_MATCHES, DISTRIBUTORS, ESTIMATED, isAfdKey, isEstim
 import { searchMaterials } from "@/lib/search";
 import { reloadSafely } from "@/lib/supabaseClient";
 import { CHAIN_PRICES_DATE, chainPriceList } from "@/lib/chainLink";
+import { HOMESTEAD_DATE } from "@/lib/homestead";
 import { VINYL_PRICES_DATE, vinylPriceList } from "@/lib/weatherables";
 
 // Vinyl alone has thousands of items; drawing them all would freeze a phone.
@@ -55,7 +56,8 @@ const CATS: Array<{ key: SheetCat | "all"; label: string }> = [
   // Vinyl is from Weatherables too.
   { key: "aluminum", label: "Weatherables aluminum" },
   { key: "afd", label: DISTRIBUTORS.afd },
-  { key: "vinyl", label: "Vinyl" },
+  { key: "vinyl", label: "Weatherables vinyl" },
+  { key: "homestead", label: "Homestead vinyl" },
   { key: "chainlink", label: "Chain link" },
   { key: "misc", label: "Misc" },
   { key: "all", label: "All" }
@@ -161,6 +163,7 @@ export default function PriceSheetPage() {
       }
 
       for (const { name, price } of vinylPriceList()) base[name] = { name, price, cat: "vinyl" };
+      for (const { name, price } of vinylPriceList("homestead")) base[name] = { name, price, cat: "homestead" };
       for (const { name, price } of chainPriceList()) base[name] = { name, price, cat: "chainlink" };
 
       // Aluminum catalog: keyed rows (ALU_PANEL_...) with display descriptions.
@@ -560,6 +563,8 @@ export default function PriceSheetPage() {
 
       {CATS[at + heading]?.key === "vinyl" ? (
         <div className="px-1 text-[12px] text-[var(--muted)]">Weatherables retail prices, {VINYL_PRICES_DATE}</div>
+      ) : CATS[at + heading]?.key === "homestead" ? (
+        <div className="px-1 text-[12px]">Homestead&apos;s regular retail prices, {HOMESTEAD_DATE}, without their sales</div>
       ) : CATS[at + heading]?.key === "chainlink" ? (
         <div className="px-1 text-[12px]">What stores publish, {CHAIN_PRICES_DATE}, or the closest to it. Put in your supplier&apos;s prices. $0 means none was found.</div>
       ) : null}
