@@ -1,4 +1,5 @@
 import { panelFeet } from "./aluminumDistributors";
+import { wiringPriceId } from "./openers";
 import { drivePriceKey, hingePriceId, isDriveLine } from "./driveGate";
 import { QuoteItem, QuoteTotals } from "./types";
 
@@ -386,8 +387,8 @@ export function computeGateAwareMaterialsBreakdown(params: {
 
     // A driveway gate is its own run's.
     if (isDriveLine(name)) {
-      const mine = gateSegments.filter((s) => [String(s.raw.id), hingePriceId(String(s.raw.id))].some((id) => it.priceKey === drivePriceKey(id)));
-      const built = gateSegments.filter((s) => s.md?.driveGates?.[String(s.raw.id)]);
+      const mine = gateSegments.filter((s) => [String(s.raw.id), hingePriceId(String(s.raw.id)), wiringPriceId(String(s.raw.id))].some((id) => it.priceKey === drivePriceKey(id)));
+      const built = gateSegments.filter((s) => s.md?.driveGates?.[String(s.raw.id)] || s.md?.chainLink?.custom?.[String(s.raw.id)]);
       attributeRawCost(lineTotal, mine.length ? mine : built.length ? built : gateSegments);
       continue;
     }

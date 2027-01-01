@@ -1,5 +1,6 @@
 import { hingeOf, type HingeKey } from "@/lib/hinges";
 import { woodStyleKind } from "@/lib/materialsDetails";
+import { openerLines, wiringPriceId, withWiring, type Load, type OpenerPick } from "@/lib/openers";
 import { sixteenths } from "@/lib/tape";
 
 // Custom driveway gates, welded by a fabricator. The sizes and steel are Nate's, from 2026-12-31. All in
@@ -58,6 +59,7 @@ export type DriveGate = {
   // Vinyl's frame. Missing on ones saved before this was priced, and those keep their price.
   coat?: "add" | "included" | "none";
   coatColor?: string;
+  opener?: OpenerPick | null;
   notes: string;
 };
 
@@ -281,7 +283,7 @@ export function sticksFor(lengths: number[]) {
 
 type Card = { id?: unknown; fenceType?: unknown; selectedStyle?: { name?: string } | null; materialsDetails?: any };
 type Run = { id?: unknown; label?: unknown; length?: unknown; removed?: unknown; gate?: unknown; gateType?: unknown; cardId?: unknown };
-export type DriveRun = { id: string; label: string; feet: number; kind: DriveKind; gate: DriveGate; price: number; hingePrice?: number };
+export type DriveRun = { id: string; label: string; feet: number; kind: DriveKind; gate: DriveGate; price: number; hingePrice?: number; wiringPrice?: number };
 export const gateKindOf = (s: Run): DriveKind | null => (s.gateType === "double" ? "double" : s.gateType === "walk" || (s.gateType == null && s.gate) ? "walk" : null);
 
 // From the run's own fence, or whichever one it was on when it was built. Null there: it's a regular gate again.
@@ -307,11 +309,16 @@ export function driveRuns(segments: unknown, cards: Card[]): DriveRun[] {
     if (!kind || s.removed || !own || !takesDriveGates(own.fenceType)) return [];
     const id = String(s.id);
     const gate = driveGateAt(cards, own.id, id);
-    return gate ? [{ id, label: String(s.label || ""), feet: Number(s.length) || 0, kind, gate: { ...newDriveGate(gate.build), coat: undefined, spot: undefined, hingeKind: undefined, ...gate }, price: Number(driveAt<number>(cards, own.id, id, "driveGatePrices")) || 0, hingePrice: Number(driveAt<number>(cards, own.id, hingePriceId(id), "driveGatePrices")) || 0 }] : [];
+    return gate ? [{ id, label: String(s.label || ""), feet: Number(s.length) || 0, kind, gate: { ...newDriveGate(gate.build), coat: undefined, spot: undefined, hingeKind: undefined, ...gate }, price: Number(driveAt<number>(cards, own.id, id, "driveGatePrices")) || 0, hingePrice: Number(driveAt<number>(cards, own.id, hingePriceId(id), "driveGatePrices")) || 0, wiringPrice: Number(driveAt<number>(cards, own.id, wiringPriceId(id), "driveGatePrices")) || 0 }] : [];
   });
 }
 export const takesDriveGates = (fenceType: unknown) => fenceType === "wood" || fenceType === "vinyl";
 export const driveRunsOf = (draft: any) => driveRuns(draft?.segments, Array.isArray(draft?.comboCards) && draft.comboCards.length ? draft.comboCards : [{ fenceType: draft?.selectedFenceType ?? "wood", selectedStyle: draft?.selectedStyle, materialsDetails: draft?.materialsDetails }]);
+
+// What one side weighs, for its opener: the steel, then the boards, panel or rails and mesh at about what a square
+// foot of them weighs. Three 2x4s are in the wood one's.
+const COVER_LB: Record<DriveBuild, number> = { wood: 3.4, rail: 1.6, vinyl: 2 };
+export const driveLoad = (g: DriveGate, z: DriveSizes): Load => ({ move: "swing", long: z.leaf, pounds: z.steelEach + ((z.leaf * z.height) / 144) * COVER_LB[g.build], sides: z.sides, isSolid: g.build !== "rail", isOut: g.swing === "out" });
 
 export const DRIVE_STICK = "Driveway gate steel post, 4x4 x 20' stick";
 export const DRIVE_STICK_PRICE = 400;
@@ -324,10 +331,12 @@ export const drivePriceKey = (id: string) => `${KEY}${id}`;
 // What he pays for a gate's hinges, kept with the fabricator's price. Zero when they're in it.
 export const hingePriceId = (id: string) => `${id}:hinges`;
 // These go to the fabricator, not a fence supplier.
-export const isDriveLine = (name: unknown) => /^driveway (gate|single gate|double gate)\b/i.test(String(name || ""));
+export const isDriveLine = (name: unknown) => /^(driveway (gate|single gate|double gate)|rolling gate|custom (double )?swing gate|gate opener)\b/i.test(String(name || ""));
 
+export const wiringLine = (id: string, label: string, price: number): DriveLine => ({ name: `Gate opener wiring, electrician${label ? `, ${label}` : ""}`, qty: 1, id, priceId: wiringPriceId(id), price });
 // price: what was typed. Missing on the ones that come from the Price Sheet.
-export type DriveLine = { name: string; qty: number; id?: string; priceId?: string; price?: number };
+// from: whose run it's for, on ones that can be added together.
+export type DriveLine = { name: string; qty: number; id?: string; priceId?: string; price?: number; from?: string; priceName?: string };
 export function driveLines(runs: DriveRun[]): DriveLine[] {
   const posts: number[] = [];
   const lines: DriveLine[] = [];
@@ -342,6 +351,10 @@ export function driveLines(runs: DriveRun[]): DriveLine[] {
       const name = `Driveway gate galvanized post, 4x4 x ${Math.ceil(s.postLength)}"`;
       galvanized.set(name, (galvanized.get(name) ?? 0) + 2);
     }
+  }
+  for (const r of runs) if (r.gate.opener) {
+    lines.push(...withWiring(openerLines(r.gate.opener, driveLoad(r.gate, driveSizes(r.gate, r.kind))), r.wiringPrice).map((l) => ({ ...l, from: r.id })));
+    if (r.wiringPrice) lines.push(wiringLine(r.id, r.label, r.wiringPrice));
   }
   if (posts.length) lines.push({ name: DRIVE_STICK, qty: sticksFor(posts) });
   for (const [name, kind] of [[DRIVE_COAT, "double"], [DRIVE_COAT_SINGLE, "walk"]] as const) {

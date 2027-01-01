@@ -1,5 +1,6 @@
 import { fetchDraft, upsertDraft } from "./draftsStore";
 import { AFD_PRICES, SHIPPING } from "./aluminumDistributors";
+import { OPENER_PRICES } from "./openers";
 import { DRIVE_COAT, DRIVE_COAT_PRICE, DRIVE_COAT_SINGLE, DRIVE_STICK, DRIVE_STICK_PRICE } from "./driveGate";
 import { DEFAULT_RATES } from "./rates";
 
@@ -53,6 +54,7 @@ export const DEFAULT_MATERIAL_UNIT_PRICES: Record<string, number> = {
   "Disposal": 150,
   "Equipment Fees": 400,
   [SHIPPING]: 500,
+  ...OPENER_PRICES,
   [DRIVE_STICK]: DRIVE_STICK_PRICE,
   [DRIVE_COAT]: DRIVE_COAT_PRICE,
   [DRIVE_COAT_SINGLE]: DRIVE_COAT_PRICE,

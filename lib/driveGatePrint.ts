@@ -1,29 +1,30 @@
-import { BUILDS, driveSizes, isForPricing, toMake, PANEL_ROOM, POST, SCREW_IN, SLEEVE_WALL, type DriveGate, type DriveKind, type DriveSizes } from "@/lib/driveGate";
+import { BUILDS, driveLoad, driveSizes, isForPricing, toMake, PANEL_ROOM, POST, SCREW_IN, SLEEVE_WALL, type Cut, type DriveGate, type DriveKind, type DriveSizes } from "@/lib/driveGate";
 import { hingeOf, type Hinge } from "@/lib/hinges";
+import { matchOpener } from "@/lib/openers";
 import { NATHAN } from "@/lib/salesperson";
 import { sixteenths } from "@/lib/tape";
 
 export const PAGE_W = 816;
 export const PAGE_H = 1056;
-const PAD = 40;
-const INK = "#141a16";
+export const PAD = 40;
+export const INK = "#141a16";
 const STEEL: Record<DriveGate["build"], [string, string]> = { wood: ["#c9ced1", "#4d565a"], rail: ["#c9ced1", "#4d565a"], vinyl: ["#3a3e41", "#0d0f10"] };
 const FONT = "-apple-system,Helvetica,Arial,sans-serif";
 
-const n2 = (n: number) => String(+n.toFixed(2));
+export const n2 = (n: number) => String(+n.toFixed(2));
 const safe = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const rect = (x: number, y: number, w: number, h: number, paint: string) => `<rect x="${n2(x)}" y="${n2(y)}" width="${n2(Math.max(0, w))}" height="${n2(Math.max(0, h))}" ${paint}/>`;
-const path = (d: string, paint: string) => `<path d="${d}" ${paint}/>`;
-const line = (x1: number, y1: number, x2: number, y2: number, paint = `stroke="${INK}" stroke-width="1"`) => path(`M${n2(x1)} ${n2(y1)}L${n2(x2)} ${n2(y2)}`, `fill="none" ${paint}`);
+export const rect = (x: number, y: number, w: number, h: number, paint: string) => `<rect x="${n2(x)}" y="${n2(y)}" width="${n2(Math.max(0, w))}" height="${n2(Math.max(0, h))}" ${paint}/>`;
+export const path = (d: string, paint: string) => `<path d="${d}" ${paint}/>`;
+export const line = (x1: number, y1: number, x2: number, y2: number, paint = `stroke="${INK}" stroke-width="1"`) => path(`M${n2(x1)} ${n2(y1)}L${n2(x2)} ${n2(y2)}`, `fill="none" ${paint}`);
 type Words = { size?: number; bold?: boolean; at?: "start" | "middle" | "end"; color?: string; turn?: boolean; backed?: boolean };
 const wide = (s: string, size: number) => s.length * size * 0.56;
-function words(x: number, y: number, s: string, { size = 12, bold = false, at = "start", color = INK, turn = false, backed = false }: Words = {}) {
+export function words(x: number, y: number, s: string, { size = 12, bold = false, at = "start", color = INK, turn = false, backed = false }: Words = {}) {
   const w = wide(s, size) + 6;
   const back = backed ? rect(at === "middle" ? x - w / 2 : at === "end" ? x - w + 3 : x - 3, y - size * 0.86, w, size * 1.16, `fill="#fff"`) : "";
   const text = `${back}<text x="${n2(x)}" y="${n2(y)}" font-family="${FONT}" font-size="${size}" font-weight="${bold ? 800 : 500}" fill="${color}" text-anchor="${at}">${safe(s)}</text>`;
   return turn ? `<g transform="rotate(-90 ${n2(x)} ${n2(y)})">${text}</g>` : text;
 }
-function wrap(s: string, size: number, room: number) {
+export function wrap(s: string, size: number, room: number) {
   const out: string[] = [];
   for (const para of s.split("\n")) {
     let now = "";
@@ -40,9 +41,9 @@ function wrap(s: string, size: number, room: number) {
 }
 const tick = `stroke="${INK}" stroke-width="1.6"`;
 // A measurement along the top or bottom, with ticks at its ends.
-const across = (x1: number, x2: number, y: number, label: string, size = 13) => line(x1, y, x2, y) + line(x1 - 4, y + 4, x1 + 4, y - 4, tick) + line(x2 - 4, y + 4, x2 + 4, y - 4, tick) + words((x1 + x2) / 2, y + size * 0.36, label, { size, bold: true, at: "middle", backed: true });
-const down = (x: number, y1: number, y2: number, label: string, size = 13) => line(x, y1, x, y2) + line(x - 4, y1 + 4, x + 4, y1 - 4, tick) + line(x - 4, y2 + 4, x + 4, y2 - 4, tick) + words(x + size * 0.36, (y1 + y2) / 2, label, { size, bold: true, at: "middle", turn: true, backed: true });
-const thin = `stroke="#7c857f" stroke-width=".7"`;
+export const across = (x1: number, x2: number, y: number, label: string, size = 13) => line(x1, y, x2, y) + line(x1 - 4, y + 4, x1 + 4, y - 4, tick) + line(x2 - 4, y + 4, x2 + 4, y - 4, tick) + words((x1 + x2) / 2, y + size * 0.36, label, { size, bold: true, at: "middle", backed: true });
+export const down = (x: number, y1: number, y2: number, label: string, size = 13) => line(x, y1, x, y2) + line(x - 4, y1 + 4, x + 4, y1 - 4, tick) + line(x - 4, y2 + 4, x + 4, y2 - 4, tick) + words(x + size * 0.36, (y1 + y2) / 2, label, { size, bold: true, at: "middle", turn: true, backed: true });
+export const thin = `stroke="#7c857f" stroke-width=".7"`;
 
 // A hinge on its post and gate, from the front and from above. 640 by 300.
 function hingeArt(h: Hinge, gap: number) {
@@ -161,7 +162,7 @@ function front(g: DriveGate, z: DriveSizes, x: number, y: number, s: number) {
   return { art: out.join(""), posts, starts, top, bottom, ground, foot, end };
 }
 
-const url = (w: number, h: number, body: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n2(w)} ${n2(h)}" width="${Math.round(w)}" height="${Math.round(h)}">${body}</svg>`)}`;
+export const url = (w: number, h: number, body: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n2(w)} ${n2(h)}" width="${Math.round(w)}" height="${Math.round(h)}">${body}</svg>`)}`;
 
 // For the builder: the gate by itself, changing as it's typed.
 export function drivePicture(g: DriveGate, kind: DriveKind) {
@@ -180,10 +181,10 @@ const STAMP = "Final size comes after the posts are set";
 export type PrintJob = { name: string; address: string; run: string; feet: number; date: string };
 
 // stamp: across the top, when it isn't the one to cut from.
-function frame(job: PrintJob, page: number, title: string, body: string, stamp = "") {
+export function frame(job: PrintJob, page: number, title: string, body: string, stamp = "", heading = "DRIVEWAY GATE") {
   return url(PAGE_W, PAGE_H, [
     rect(0, 0, PAGE_W, PAGE_H, `fill="#fff"`),
-    words(PAD, 58, "DRIVEWAY GATE", { size: 24, bold: true }),
+    words(PAD, 58, heading, { size: 24, bold: true }),
     words(PAD, 78, title, { size: 14, bold: true }),
     ...(stamp ? [rect(270, 36, 300, 46, `fill="#a52b2b"`), words(420, 56, "FOR PRICING ONLY. DO NOT CUT", { size: 14, bold: true, at: "middle", color: "#fff" }), words(420, 73, stamp, { size: 11.5, at: "middle", color: "#fff" })] : []),
     words(PAGE_W - PAD, 48, "Vasseur Fencing", { size: 15, bold: true, at: "end" }),
@@ -198,7 +199,7 @@ function frame(job: PrintJob, page: number, title: string, body: string, stamp =
 }
 
 // Facts in two columns. Gives back how far down it went.
-function table(rows: Array<[string, string]>, y: number, columns = 2) {
+export function table(rows: Array<[string, string]>, y: number, columns = 2) {
   const room = (PAGE_W - PAD * 2 - 20 * (columns - 1)) / columns;
   const out: string[] = [];
   const at = Array.from({ length: columns }, () => y);
@@ -264,6 +265,7 @@ function firstPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob) 
     ["Posts (2)", g.postsFirst ? `Set by Vasseur Fencing. Do not make. ${isForPricing(g) ? "Gate is made to fit them" : "Measured post to post"}` : isVinyl || g.postsIncluded ? post : `${post}. Not by fabricator`],
     ["Hinges", hinge ? `${hinge.name}. ${hinge.fab}${z.hasSpots ? `. Centers ${sixteenths(z.hingeTop)} from the top and ${sixteenths(z.hingeBottom)} from the bottom of each side` : ". Bolt-on, by Vasseur Fencing"}` : g.hinges === "weld" ? `Welded${isVinyl ? "" : ", pin style"}. Centers ${sixteenths(z.hingeTop)} from the top and ${sixteenths(z.hingeBottom)} from the bottom of each side` : "Bolt-on, by Vasseur Fencing. Do not weld. Shown for reference"],
     ...(isVinyl && g.coat ? [["Finish", g.coat !== "none" ? `Powder coat${g.coatColor?.trim() ? `, ${g.coatColor.trim().toLowerCase()}` : ""}, after all welding. The removable piece too` : "No powder coat"] as [string, string]] : []),
+    ...(g.opener && matchOpener(g.opener, driveLoad(g, z)).opener ? [["Opener", `${matchOpener(g.opener, driveLoad(g, z)).opener!.name}, by Vasseur Fencing. Wired by an electrician`] as [string, string]] : []),
     ["Frame faces", g.frameFaces === "house" ? "The house" : "The street"],
     ["Run", job.run || "-"]
   ];
@@ -315,6 +317,29 @@ function removablePicture(g: DriveGate, z: DriveSizes, x: number, y: number, roo
   ].join("");
 }
 
+// Every piece to cut. Gives back how far down it went.
+export function cutTable(cuts: Cut[], y: number) {
+  const out: string[] = [];
+  let y2 = y;
+  out.push(rect(PAD, y2, PAGE_W - PAD * 2, 22, `fill="${INK}"`));
+  const cols = [PAD + 8, PAD + 196, PAD + 432, PAD + 478, PAD + 522, PAD + 590];
+  ["Cut list", "Steel", "Side", "Total", "Length", "Ends"].forEach((h, i) => out.push(words(cols[i], y2 + 15, h, { size: 12, bold: true, color: "#fff" })));
+  y2 += 22;
+  cuts.forEach((c, i) => {
+    const ends = wrap(c.ends, 10.5, PAGE_W - PAD - cols[5]);
+    const names = wrap(c.piece, 12, 182);
+    const sizes = wrap(c.size, 11.5, 230);
+    const high = Math.max(ends.length, names.length, sizes.length) * 13 + 8;
+    if (i % 2) out.push(rect(PAD, y2, PAGE_W - PAD * 2, high, `fill="#f1f3f1"`));
+    names.forEach((l, k) => out.push(words(cols[0], y2 + 15 + k * 13, l, { size: 12, bold: true })));
+    sizes.forEach((l, k) => out.push(words(cols[1], y2 + 15 + k * 13, l, { size: 11.5 })));
+    out.push(words(cols[2] + 6, y2 + 15, c.each ? String(c.each) : "-", { size: 12 }), words(cols[3] + 8, y2 + 15, String(c.total), { size: 12, bold: true }), words(cols[4], y2 + 15, c.length ? sixteenths(c.length) : "To fit", { size: 12.5, bold: true }));
+    ends.forEach((l, k) => out.push(words(cols[5], y2 + 15 + k * 13, l, { size: 10.5 })));
+    y2 += high;
+  });
+  return { art: out.join(""), end: y2 };
+}
+
 function secondPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob) {
   const isVinyl = g.build === "vinyl";
   const mirror = kind === "walk" && g.hinge === "right";
@@ -356,33 +381,22 @@ function secondPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob)
   if (isVinyl) out.push(slotPicture(g, z, 540, 214), removablePicture(g, z, 540, 462, 232));
   else if (!z.hasSpots) out.push(words(PAGE_W / 2, bottom + 36, "Bolt-on hinges go on at the job. Nothing to weld for them.", { size: 12, at: "middle" }));
 
-  out.push(rect(PAD, y2, PAGE_W - PAD * 2, 22, `fill="${INK}"`));
-  const cols = [PAD + 8, PAD + 196, PAD + 432, PAD + 478, PAD + 522, PAD + 590];
-  ["Cut list", "Steel", "Side", "Total", "Length", "Ends"].forEach((h, i) => out.push(words(cols[i], y2 + 15, h, { size: 12, bold: true, color: "#fff" })));
-  y2 += 22;
-  z.cuts.filter((c) => c.piece !== "Posts" || !g.postsFirst).forEach((c, i) => {
-    const ends = wrap(c.ends, 10.5, PAGE_W - PAD - cols[5]);
-    const names = wrap(c.piece, 12, 182);
-    const sizes = wrap(c.size, 11.5, 230);
-    const high = Math.max(ends.length, names.length, sizes.length) * 13 + 8;
-    if (i % 2) out.push(rect(PAD, y2, PAGE_W - PAD * 2, high, `fill="#f1f3f1"`));
-    names.forEach((l, k) => out.push(words(cols[0], y2 + 15 + k * 13, l, { size: 12, bold: true })));
-    sizes.forEach((l, k) => out.push(words(cols[1], y2 + 15 + k * 13, l, { size: 11.5 })));
-    out.push(words(cols[2] + 6, y2 + 15, c.each ? String(c.each) : "-", { size: 12 }), words(cols[3] + 8, y2 + 15, String(c.total), { size: 12, bold: true }), words(cols[4], y2 + 15, c.length ? sixteenths(c.length) : "To fit", { size: 12.5, bold: true }));
-    ends.forEach((l, k) => out.push(words(cols[5], y2 + 15 + k * 13, l, { size: 10.5 })));
-    y2 += high;
-  });
+  const list = cutTable(z.cuts.filter((c) => c.piece !== "Posts" || !g.postsFirst), y2);
+  out.push(list.art);
+  y2 = list.end;
   const notes = [
     isVinyl ? "All frame corners are cut at 45°. Those lengths are to the long point, before any weld shrink." : "Rails fit between the uprights. Lengths are finished sizes, before any weld shrink.",
     z.brace ? "Brace length is point to point, on center. It runs from the bottom hinge corner up to the latch side." : "",
     z.panel ? `Vinyl panel by Vasseur Fencing: ${sixteenths(z.panel.w)} x ${sixteenths(z.panel.h)}, ${sixteenths(PANEL_ROOM)} smaller than the gate each way. Keep welds out of the slot.` : g.build === "wood" ? "Wood boards by Vasseur Fencing." : "Wood rails and mesh by Vasseur Fencing.",
     `Steel to buy: ${z.steel.filter((x) => !(g.postsFirst && /^4"/.test(x.size))).map((x) => `${x.size}, ${Math.ceil(x.feet)} feet (${x.sticks} ${x.sticks === 1 ? "stick" : "sticks"} of 20')`).join("; ")}.`,
     `Steel in ${z.sides === 2 ? "each side" : "the gate"}: about ${Math.round(z.steelEach)} lb. The ${isVinyl ? "vinyl" : g.build === "wood" ? "wood" : "rails and mesh"} and hardware are on top of that, so pick hinges for the whole weight.`,
+    g.opener && matchOpener(g.opener, driveLoad(g, z)).opener?.mount === "arm" ? `An opener arm pushes on this gate. ${g.build === "wood" ? "It bolts to the middle rail." : `Add a crossbar at ${sixteenths(z.height / 2)} up, or a plate where the arm bolts on. It isn't in the cut list, so agree on it first.`} The maker wants the arm's pivot 7" over and 7" back from the middle of the hinge.` : "",
     isVinyl && g.hinges === "weld" ? "Weld hinges to the 1x1 frame, never to the piece that comes off." : ""
   ].filter(Boolean);
   // Plain words run narrower than the guess wrap goes by.
   const noteLines = notes.flatMap((n) => wrap(n, 12, (PAGE_W - PAD * 2) * 1.2));
-  noteLines.forEach((l, i) => out.push(words(PAD, y2 + 20 + i * 15, l, { size: 12 })));
+  const gap = Math.min(15, (PAGE_H - 54 - y2 - 20) / Math.max(1, noteLines.length));
+  noteLines.forEach((l, i) => out.push(words(PAD, y2 + 20 + i * gap, l, { size: gap < 13 ? 11 : 12 })));
   const hinge = isVinyl ? undefined : hingeOf(g.hingeKind);
   const hingeY = y2 + 34 + noteLines.length * 15;
   if (hinge && hingeY < 850) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { GATE_LOOKS } from "@/lib/gateColors";
+import ChainGates, { type ChainGateRun, type ChainGateTools } from "@/components/ChainGate";
 import React from "react";
 import ChainDrawing from "@/components/ChainDrawing";
 import { Section, Tile } from "@/components/OptionTile";
@@ -16,10 +16,12 @@ const BOTTOMS: Array<[ChainBottom, string]> = [["wire", "Tension wire"], ["rail"
 const POSTS = [["linePost", "Line posts"], ["terminalPost", "Ends and corners"], ["gatePost", "Gate posts"]] as const;
 
 // Everything about a chain link fence.
-export default function ChainOptions({ style, pick, gates, takeoff, unpriced, hasEstimates, onChange }: {
+export default function ChainOptions({ style, pick, gates, takeoff, unpriced, hasEstimates, tools, openGate, onChange }: {
   style: string;
   pick: Partial<ChainPick> | null | undefined;
-  gates: Array<{ id: string; label: string; kind: "walk" | "double" }>;
+  gates: ChainGateRun[];
+  tools: ChainGateTools;
+  openGate: string;
   takeoff: ChainTakeoff;
   unpriced: string[];
   hasEstimates: boolean;
@@ -78,15 +80,14 @@ export default function ChainOptions({ style, pick, gates, takeoff, unpriced, ha
         </>
       ) : null}
 
-      {gates.map((g) => (
-        <label key={g.id} className={"mt-3 grid gap-1 overflow-hidden rounded-xl border-2 p-3 pt-0 text-[13px] font-extrabold " + GATE_LOOKS[g.kind].card}>
-          <span className={"-mx-3 mb-2 px-3 py-2 text-[15px] font-black " + GATE_LOOKS[g.kind].bar}>{GATE_LOOKS[g.kind].name} on {g.label}</span>
-          Opening
+      <ChainGates runs={gates} custom={p.custom} fence={p.height} tools={tools} openId={openGate} onChange={(id, g) => set({ custom: { ...p.custom, [id]: g } })} regular={(g) => (
+        <label className="mt-2 grid gap-1 text-[13px] font-extrabold">Opening
           <Select aria-label={`Segment ${g.label} gate width`} value={String(gateFt(p, g.id, g.kind))} onChange={(e) => set({ gateWidths: { ...p.gateWidths, [g.id]: Number(e.target.value) } })}>
             {(g.kind === "double" ? DOUBLE_WIDTHS : WALK_WIDTHS).map((w) => <option key={w} value={String(w)}>{w}&apos;</option>)}
           </Select>
+          <span className="text-[12px] font-normal">A ready-made gate. For another size or one that rolls, tap the gate button beside this run on the estimate until it says Roll.</span>
         </label>
-      ))}
+      )} />
 
       {unpriced.length ? <div role="alert" className="mt-3 rounded-xl border border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)] px-3 py-2 text-[13px] font-extrabold">No price for {unpriced.join("; ")}. Type one in on the materials list.</div> : null}
 

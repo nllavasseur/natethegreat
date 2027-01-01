@@ -1,3 +1,4 @@
+import { besideChainGate, chainGatePosts, chainGateSizes, chainHardware, GATE_PARTS, POST_OUT, type ChainGate, type GatePost } from "@/lib/chainGate";
 import data from "./chainLinkPrices.json";
 
 // Chain link: what each style is, what it takes to build, and starting prices. From the package Nate
@@ -25,6 +26,8 @@ export type ChainPick = {
   pullPosts: number;
   // In feet, by segment.
   gateWidths: Record<string, number>;
+  // Ones made to order, by their run. See lib/chainGate.ts.
+  custom?: Record<string, ChainGate | null>;
 };
 
 type Style = {
@@ -211,6 +214,7 @@ const PRICES: Map<string, ChainPrice> = (() => {
   put(names.frameHinge, 2.58);
   put(names.latch, 11.4);
   put(names.rod, 46);
+  for (const part of Object.values(GATE_PARTS) as Array<{ name: string; price: number; isEstimate?: boolean }>) put(part.name, part.price, part.isEstimate);
   for (const h of [4, 5, 6, 8, 10, 12]) for (const c of SLAT_COLORS) put(names.slats(h, c), 11 * h, h !== 6 || c === "Brown");
   return out;
 })();
@@ -218,7 +222,7 @@ export const chainPrice = (key: string): ChainPrice => PRICES.get(key) ?? { pric
 
 // For the Price Sheet. Ones nobody publishes a price for are there too, to type one in.
 export function chainPriceList() {
-  const blank = [names.stop, ...CHAIN_POSTS.map(names.arm), ...[6, 8, 10, 12].map(names.screen)];
+  const blank = [names.stop, GATE_PARTS.hingeBig.name, ...CHAIN_POSTS.map(names.arm), ...[6, 8, 10, 12].map(names.screen)];
   return [...[...PRICES].map(([name, { price }]) => ({ name, price })), ...blank.map((name) => ({ name, price: 0 }))];
 }
 
@@ -240,16 +244,35 @@ export function chainTakeoff(name: string, saved: Partial<ChainPick> | null | un
 
   const stretches: number[] = [];
   // Which kind of post is at each end of each stretch.
-  const ends: Array<"terminal" | "gate"> = [];
+  const ends: Array<"terminal" | "gate" | "own"> = [];
+  // Made to order: their own posts, and the mesh and hardware that go on them.
+  const customs: Array<{ g: ChainGate; z: ReturnType<typeof chainGateSizes> }> = [];
+  const ownEnds: GatePost[] = [];
   const gates: Array<{ kind: "walk" | "double"; width: number }> = [];
   let terminal = 0;
   let gate = 0;
   for (const run of runs) {
-    const bends = Array.from({ length: run.length + 1 }, () => "terminal" as "terminal" | "gate");
-    const opening = run.map((g) => (g.gate ? gateFt(p, g.id, g.gate) : 0));
+    const bends = Array.from({ length: run.length + 1 }, () => "terminal" as "terminal" | "gate" | "own");
+    const made = run.map((g) => (g.gate && p.custom?.[g.id] ? { g: p.custom[g.id]!, z: chainGateSizes(p.custom[g.id]!, g.gate, p.height, g.length) } : null));
+    const opening = run.map((g, i) => (made[i] ? (made[i]!.z.opening + POST_OUT[made[i]!.z.post] * 2) / 12 : g.gate ? gateFt(p, g.id, g.gate) : 0));
     // A gate that fills its whole stretch hangs on the posts at the ends of it.
-    run.forEach((g, i) => g.gate && g.length <= opening[i] + 0.5 && (bends[i] = bends[i + 1] = "gate"));
+    run.forEach((g, i) => g.gate && g.length <= opening[i] + 0.5 && (bends[i] = bends[i + 1] = made[i] ? "own" : "gate"));
     run.forEach((g, i) => {
+      const own = made[i];
+      if (own) {
+        customs.push(own);
+        const at = besideChainGate(own.g, own.z.opening, POST_OUT[own.z.post], g.length)!;
+        // No fence on a side: the next run starts from this gate's post.
+        for (const [side, far] of [[at.left, i], [at.right, i + 1]]) {
+          if (side < 0.25) bends[far] = "own";
+          else {
+            stretches.push(side);
+            ends.push(bends[far], "own");
+            ownEnds.push(own.z.post);
+          }
+        }
+        return;
+      }
       if (g.gate) gates.push({ kind: g.gate, width: opening[i] });
       if (!g.gate) {
         stretches.push(g.length);
@@ -279,9 +302,14 @@ export function chainTakeoff(name: string, saved: Partial<ChainPick> | null | un
   const line = sum((l) => Math.max(0, up(l / SPACING_FT) - 1)) + Math.max(0, Math.floor(extraPosts));
   const nEnds = stretches.length * 2;
   const atGate = ends.filter((e) => e === "gate").length;
+  // Counted again from the other run's side when a gate has none of its own there.
+  const atOwn = ends.filter((e) => e === "own").length;
+  for (let i = ownEnds.length; i < atOwn; i++) ownEnds.push(customs[0]?.z.post ?? "4");
+  const atEnd = nEnds - atGate - atOwn;
+  const meshFt = customs.reduce((n, c) => n + (c.z.mesh * c.z.sides) / 12, 0);
   const bands = bandsPerEnd(p.height);
   const braces = rails + (p.bottom === "wire" ? 1 : 0);
-  const rolls = up((fenceFt * WASTE) / ROLL_FT);
+  const rolls = up((fenceFt * WASTE + meshFt) / ROLL_FT);
   const wireFt = sum((l) => l + 4);
   const joined = (f: (size: ChainPost) => string, a: number, b: number): ChainLine[] => (p.terminalPost === p.gatePost ? [{ name: f(p.terminalPost), qty: a + b, unit: "ea" }] : [{ name: f(p.terminalPost), qty: a, unit: "ea" }, { name: f(p.gatePost), qty: b, unit: "ea" }]);
   const post = (what: string, which: ChainPost, hole: Hole, qty: number): ChainLine => ({ name: names.post(what, which, postFt(p.height, hole), p.color), priceKey: names.post("", which, postFt(p.height, hole), p.color), qty, unit: "ea" });
@@ -294,16 +322,18 @@ export function chainTakeoff(name: string, saved: Partial<ChainPick> | null | un
     post("terminal", p.terminalPost, holes.terminal, terminal),
     post("gate", p.gatePost, holes.gate, gate),
     { name: names.rail(rail, p.color), qty: sum((l) => up(l / 20.5)) * rails, unit: "ea" },
-    { name: names.bar(p.height, p.color), qty: nEnds, unit: "ea" },
-    ...joined((x) => names.band(x, p.color), (nEnds - atGate) * bands, atGate * bands),
-    ...joined((x) => names.brace(x, p.color), (nEnds - atGate) * braces, atGate * braces),
+    { name: names.bar(p.height, p.color), qty: nEnds + customs.reduce((n, c) => n + c.z.sides * 2, 0), unit: "ea" },
+    ...joined((x) => names.band(x, p.color), atEnd * bands, atGate * bands),
+    ...ownEnds.map((x): ChainLine => ({ name: names.band(x as ChainPost, p.color), qty: bands, unit: "ea" })),
+    ...joined((x) => names.brace(x, p.color), atEnd * braces, atGate * braces),
+    ...ownEnds.map((x): ChainLine => ({ name: names.brace(x as ChainPost, p.color), qty: braces, unit: "ea" })),
     { name: names.bolt, qty: nEnds * (bands + braces), unit: "ea" },
     { name: names.railEnd(rail, p.color), qty: nEnds * rails, unit: "ea" },
     ...(s.hasBarbs
       ? [{ name: names.arm(p.linePost), qty: line, unit: "ea" as const }, ...joined(names.arm, terminal, gate), { name: names.barbs, qty: up((wireFt * 3) / 1320), unit: "ea" as const }]
       : [{ name: names.loop(p.linePost, rail, p.color), qty: line, unit: "ea" as const }, ...joined((x) => names.dome(x, p.color), terminal, gate)]),
     { name: names.clamp(p.linePost, rail, p.color), qty: line * (rails - 1), unit: "ea" },
-    { name: names.ties(p.color), qty: up((line * up(p.height) + sum((l) => up(l / 2)) * rails) / 100), unit: "bag" },
+    { name: names.ties(p.color), qty: up((line * up(p.height) + sum((l) => up(l / 2)) * rails + up(meshFt * 2)) / 100), unit: "bag" },
     ...(p.bottom === "wire" ? [{ name: names.wire(p.color), qty: up(wireFt / WIRE_FT), unit: "ea" as const }, { name: names.rings, qty: up(sum((l) => up(l / 2)) / 75), unit: "bag" as const }] : []),
     ...(p.slats ? [{ name: names.slats(p.height, p.slats), qty: up(fenceFt / 10), unit: "ea" as const }] : []),
     ...(s.hasScreen ? [{ name: names.screen(p.height), qty: up(fenceFt), unit: "ea" as const }] : []),
@@ -314,13 +344,19 @@ export function chainTakeoff(name: string, saved: Partial<ChainPick> | null | un
     { name: names.rod, qty: isBig ? 0 : doubles, unit: "ea" },
     { name: names.stop, qty: isBig ? 0 : doubles, unit: "ea" }
   ];
+  for (const { g, z } of customs) {
+    for (const x of chainGatePosts(g, z)) {
+      lines.push({ name: names.post("gate", x.post as ChainPost, Math.ceil(x.length / 12), p.color), priceKey: names.post("", x.post as ChainPost, Math.ceil(x.length / 12), p.color), qty: x.qty, unit: "ea" }, { name: names.dome(x.post as ChainPost, p.color), qty: x.qty, unit: "ea" });
+    }
+    lines.push(...chainHardware(g, z).map((h): ChainLine => ({ ...h, unit: "ea" })));
+  }
   // The same thing twice is one line.
   const merged = new Map<string, ChainLine>();
   for (const l of lines) if (l.qty > 0) merged.set(l.name, { ...l, qty: (merged.get(l.name)?.qty ?? 0) + l.qty });
   const feet = ([across, deep]: Hole) => Math.PI * (across / 24) ** 2 * (deep / 12);
-  const concrete = line * feet(holes.line) + terminal * feet(holes.terminal) + gate * feet(holes.gate);
+  const concrete = line * feet(holes.line) + terminal * feet(holes.terminal) + gate * feet(holes.gate) + customs.reduce((n, c) => n + chainGatePosts(c.g, c.z).reduce((m, x) => m + x.qty * feet(x.hole), 0), 0);
   // 10% extra, at 0.6 cubic feet a bag.
-  return { lines: [...merged.values()], concrete80: up((concrete * 1.1) / 0.6), posts: { line, terminal, gate }, fenceFt, rolls };
+  return { lines: [...merged.values()], concrete80: up((concrete * 1.1) / 0.6), posts: { line, terminal, gate: gate + customs.reduce((n, c) => n + chainGatePosts(c.g, c.z).reduce((m, x) => m + x.qty, 0), 0) }, fenceFt, rolls };
 }
 
 export { ft as chainFt, size as chainSize, weaveText };

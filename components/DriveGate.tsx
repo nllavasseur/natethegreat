@@ -4,8 +4,10 @@ import React from "react";
 import DriveGatePrint from "@/components/DriveGatePrint";
 import { Section, Tile } from "@/components/OptionTile";
 import { Input, PrimaryButton, Select } from "@/components/ui";
-import { besideGate, BUILDS, driveSizes, hingePriceId, isForPricing, toMake, newDriveGate, usualBuild, withBuild, type DriveBuild, type DriveGate, type DriveKind } from "@/lib/driveGate";
+import { besideGate, BUILDS, driveLoad, driveSizes, hingePriceId, isForPricing, toMake, newDriveGate, usualBuild, withBuild, type DriveBuild, type DriveGate, type DriveKind } from "@/lib/driveGate";
 import { openPhotos } from "@/components/PhotoHost";
+import OpenerPicker from "@/components/OpenerPicker";
+import { wiringPriceId } from "@/lib/openers";
 import { GATE_LOOKS } from "@/lib/gateColors";
 import { money } from "@/lib/money";
 import { HINGES, hingeOf, type Hinge } from "@/lib/hinges";
@@ -24,11 +26,12 @@ export type DriveTools = {
   setGate: (id: string, gate: DriveGate) => void;
   setPrice: (id: string, price: number) => void;
   setKind: (id: string, kind: DriveKind) => void;
+  priceOf: (name: string) => number;
 };
 
 const ON = "border-[rgba(255,214,10,.65)] bg-[rgba(255,214,10,.24)]";
 const OFF = "border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.06)]";
-function Choices<T extends string>({ label, value, options, onPick }: { label: string; value: T; options: Array<[T, string]>; onPick: (v: T) => void }) {
+export function Choices<T extends string>({ label, value, options, onPick }: { label: string; value: T; options: Array<[T, string]>; onPick: (v: T) => void }) {
   return (
     <div className="mt-3">
       <div className="mb-1 text-[13px] font-extrabold">{label}</div>
@@ -56,7 +59,7 @@ const totalOf = ({ text, part }: Typed) => {
 const isSpelledOut = (text: string) => /[./]/.test(text);
 
 // Always inches. A decimal or a fraction can be typed, or the fraction picked beside it.
-function Measure({ label, value, onChange, note }: { label: string; value: number | null; onChange: (n: number | null) => void; note?: string }) {
+export function Measure({ label, value, onChange, note }: { label: string; value: number | null; onChange: (n: number | null) => void; note?: string }) {
   const [typed, setTyped] = React.useState<Typed>(() => split(value));
   const shown = totalOf(typed) === value ? typed : split(value);
   const put = (next: Typed) => {
@@ -86,7 +89,7 @@ function Measure({ label, value, onChange, note }: { label: string; value: numbe
   );
 }
 
-function Money({ label, notes, value, onChange }: { label: string; notes: [string, string]; value: number; onChange: (n: number) => void }) {
+export function Money({ label, notes, value, onChange }: { label: string; notes: [string, string]; value: number; onChange: (n: number) => void }) {
   const [text, setText] = React.useState(value ? String(value) : "");
   const shown = (Number(text) || 0) === value ? text : value ? String(value) : "";
   return (
@@ -225,6 +228,7 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
       {isVinyl ? null : <Choices label="Does the fabricator's price include the posts?" value={g.postsIncluded ? "yes" : "no"} options={[["yes", "Yes"], ["no", "No, we buy them"]]} onPick={(v) => set({ postsIncluded: v === "yes" })} />}
       <Money label="Fabricator's price for this gate" notes={["Your normal markup goes on top.", "Until you type it, this gate isn't in the total."]} value={tools.priceAt(run.id)} onChange={(n) => tools.setPrice(run.id, n)} />
       <Money label="Hinges for this gate, if you buy them" notes={["Added to the materials, with your normal markup.", "Leave it blank if they're in the fabricator's price."]} value={tools.priceAt(hingePriceId(run.id))} onChange={(n) => tools.setPrice(hingePriceId(run.id), n)} />
+      <OpenerPicker pick={g.opener} load={driveLoad(g, z)} isSized={(byOpening ? g.opening : g.leaf) !== null && g.height !== null} priceOf={tools.priceOf} wiring={tools.priceAt(wiringPriceId(run.id))} onWiring={(n) => tools.setPrice(wiringPriceId(run.id), n)} onChange={(opener) => set({ opener })} />
       <label className="mt-3 grid gap-1 text-[13px] font-extrabold">Notes for the fabricator
         <textarea rows={3} maxLength={500} value={g.notes} onChange={(e) => set({ notes: e.target.value })} className="w-full rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.08)] px-3 py-2 text-[16px] font-normal outline-none" />
       </label>
@@ -244,16 +248,48 @@ function driveSummary(gate: DriveGate, kind: DriveKind, feet: number, price: num
   return isForPricing(gate) ? { text: `${size}. Needs the post to post size`, isLeft: true } : price ? { text: `${size}, ${money(price)}`, isLeft: false } : { text: `${size}. No price yet`, isLeft: true };
 }
 
-// The runs with a gate. Which kind is picked beside the run's length on the estimate. regular: what one that
-// isn't a driveway gate shows. Without it, those aren't listed. openId: the one to open, from its shortcut.
-export default function GateRuns({ runs, tools, regular, openId = "" }: { runs: GateRun[]; tools: DriveTools; openId?: string; regular?: (run: GateRun & { kind: DriveKind }) => React.ReactNode }) {
-  // A driveway gate has a lot to it, so those start closed.
+type About = { text: string; isLeft: boolean; isNew?: boolean };
+// One gate, which folds up under its colored bar. about: what's been built, while it's closed.
+export function GateCard({ id, look, name, run, about, isOpen, toggle, hasEnd, children }: React.PropsWithChildren<{ id: string; look: { card: string; bar: string }; name: string; run: { label: string; feet: number }; about: About | null; isOpen: boolean; toggle: () => void; hasEnd: boolean }>) {
+  return (
+    <div id={`drive-gate-${id}`} className={"mt-3 scroll-mt-2 overflow-hidden rounded-xl border-2 " + look.card}>
+      <button type="button" data-no-swipe="true" aria-expanded={isOpen} onClick={toggle} className={"flex min-h-12 w-full items-center justify-between gap-3 px-3 py-2 text-left " + look.bar}>
+        <span className="min-w-0">
+          <span className="block text-[15px] font-black">{name}</span>
+          <span className="block text-[13px] font-extrabold">Run {run.label}{run.feet ? `, ${run.feet}'` : ""}</span>
+          {about && !isOpen ? <span className={"block text-[13px] " + (about.isLeft ? "font-extrabold text-[rgb(255,225,90)]" : "")}>{about.text}</span> : null}
+        </span>
+        <span className="shrink-0 text-[14px] font-extrabold underline underline-offset-2">{isOpen ? "Close" : about?.isNew ? "Build it" : "Open"}</span>
+      </button>
+      {isOpen ? (
+        <div className="p-3 pt-0">
+          {children}
+          {hasEnd ? <button type="button" data-no-swipe="true" onClick={() => {
+            toggle();
+            // It's a long way back up.
+            window.requestAnimationFrame(() => document.getElementById(`drive-gate-${id}`)?.scrollIntoView({ block: "nearest" }));
+          }} className={"mt-2 min-h-11 w-full rounded-xl border-2 text-[14px] font-extrabold " + look.card}>Close this gate</button> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+// Which ones are open. openId: the one to open, from its shortcut.
+export function useOpened(openId: string) {
   const [opened, setOpened] = React.useState<Record<string, boolean>>(openId ? { [openId]: true } : {});
   const [asked, setAsked] = React.useState(openId);
   if (asked !== openId) {
     setAsked(openId);
     if (openId) setOpened((p) => ({ ...p, [openId]: true }));
   }
+  return [opened, setOpened] as const;
+}
+
+// The runs with a gate. Which kind is picked beside the run's length on the estimate. regular: what one that
+// isn't a driveway gate shows. Without it, those aren't listed. openId: the one to open, from its shortcut.
+export default function GateRuns({ runs, tools, regular, openId = "" }: { runs: GateRun[]; tools: DriveTools; openId?: string; regular?: (run: GateRun & { kind: DriveKind }) => React.ReactNode }) {
+  // A driveway gate has a lot to it, so those start closed.
+  const [opened, setOpened] = useOpened(openId);
   const shown = runs.flatMap((run) => {
     const gate = run.kind ? tools.gateAt(run.id) : null;
     return run.kind && (gate || regular) ? [{ run: { ...run, kind: run.kind }, gate }] : [];
@@ -269,31 +305,14 @@ export default function GateRuns({ runs, tools, regular, openId = "" }: { runs: 
         const toggle = () => setOpened((p) => ({ ...p, [run.id]: !isOpen }));
         const about = gate ? driveSummary(gate, run.kind, run.feet, tools.priceAt(run.id)) : null;
         return (
-          <div key={run.id} id={`drive-gate-${run.id}`} className={"mt-3 scroll-mt-2 overflow-hidden rounded-xl border-2 " + look.card}>
-            <button type="button" data-no-swipe="true" aria-expanded={isOpen} onClick={toggle} className={"flex min-h-12 w-full items-center justify-between gap-3 px-3 py-2 text-left " + look.bar}>
-              <span className="min-w-0">
-                <span className="block text-[15px] font-black">{look.name}</span>
-                <span className="block text-[13px] font-extrabold">Run {run.label}{run.feet ? `, ${run.feet}'` : ""}</span>
-                {about && !isOpen ? <span className={"block text-[13px] " + (about.isLeft ? "font-extrabold text-[rgb(255,225,90)]" : "")}>{about.text}</span> : null}
-              </span>
-              <span className="shrink-0 text-[14px] font-extrabold underline underline-offset-2">{isOpen ? "Close" : about?.isNew ? "Build it" : "Open"}</span>
-            </button>
-            {isOpen ? (
-              <div className="p-3 pt-0">
-                {gate ? (
-                  <>
-                    <Choices label="Size" value={run.kind} options={[["walk", "Single"], ["double", "Double"]]} onPick={(k) => tools.setKind(run.id, k)} />
-                    <Builder run={run} kind={run.kind} gate={gate} tools={tools} />
-                    <button type="button" data-no-swipe="true" onClick={() => {
-                      toggle();
-                      // It's a long way back up.
-                      window.requestAnimationFrame(() => document.getElementById(`drive-gate-${run.id}`)?.scrollIntoView({ block: "nearest" }));
-                    }} className={"mt-2 min-h-11 w-full rounded-xl border-2 text-[14px] font-extrabold " + look.card}>Close this gate</button>
-                  </>
-                ) : regular?.(run)}
-              </div>
-            ) : null}
-          </div>
+          <GateCard key={run.id} id={run.id} look={look} name={look.name} run={run} about={about} isOpen={isOpen} toggle={toggle} hasEnd={Boolean(gate)}>
+            {gate ? (
+              <>
+                <Choices label="Size" value={run.kind} options={[["walk", "Single"], ["double", "Double"]]} onPick={(k) => tools.setKind(run.id, k)} />
+                <Builder run={run} kind={run.kind} gate={gate} tools={tools} />
+              </>
+            ) : regular?.(run)}
+          </GateCard>
         );
       })}
     </>

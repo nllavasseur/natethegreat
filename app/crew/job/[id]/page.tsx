@@ -19,6 +19,8 @@ import { isHomestead } from "@/lib/homestead";
 import { fenceGate } from "@/lib/vinylMix";
 import { chainFt, chainPick, gateFt } from "@/lib/chainLink";
 import DriveGatePrints from "@/components/DriveGatePrints";
+import { chainGateTitle } from "@/lib/chainGate";
+import { chainGateRunsOf } from "@/lib/chainGateRuns";
 import { driveRunsOf } from "@/lib/driveGate";
 import { buildSlides, inOrder, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 
@@ -183,9 +185,12 @@ export default function CrewJobPage() {
   // In an estimate's shape, for its driveway gates.
   const crewDraft = { segments: job.segments.map((s) => ({ id: s.id, label: s.label, length: s.length, removed: s.removed, gateType: s.gate, cardId: s.build })), comboCards: all.map((b) => ({ id: b.id, fenceType: b.fenceType, selectedStyle: { name: b.style }, materialsDetails: b.details })) };
   const driveways = driveRunsOf(crewDraft);
+  const chainGates = chainGateRunsOf(crewDraft);
   const gateText = (s: CrewJob["segments"][number]) => {
     const drive = driveways.find((r) => r.id === s.id);
     if (drive) return `Driveway gate, ${drive.kind === "double" ? "double" : "single"}, swings ${drive.gate.swing}`;
+    const made = chainGates.find((r) => r.id === s.id);
+    if (made) return `${chainGateTitle(made.gate, made.kind)}${made.gate.opening ? `, ${made.gate.opening}" opening` : ""}${made.gate.type === "roll" ? (made.kind === "walk" ? `, rolls ${made.gate.rolls}` : "") : `, swings ${made.gate.swing}`}`;
     const chain = buildOf(s)?.fenceType === "chainlink" ? buildOf(s).details.chainLink : null;
     if (chain && s.id && (s.gate === "walk" || s.gate === "double")) return `${GATES[s.gate]} ${gateFt(chainPick(buildOf(s).style, chain), s.id, s.gate)}' opening`;
     const width = buildOf(s)?.fenceType === "vinyl" && s.id ? Number(buildOf(s).details.vinylGateWidths?.[s.id]) : 0;

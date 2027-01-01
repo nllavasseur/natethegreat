@@ -72,6 +72,13 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - `check` in the JSON marks prices on their site that look wrong; those show as estimated. Shipping is a line Nate types, left off the contract at $0.
 - Nobility (Sharon Fence) is wanted next. It needs Sharon's price list and spec sheets.
 
+## Chain link gates made to order, and openers
+- `lib/chainGate.ts`: rolling (cantilever) and swing gates, saved in `materialsDetails.chainLink.custom` by run, so the crew's SQL already sends them. Sizes follow
+  ASTM F1184 and F900 (posts, pipe, 40% least tail); the tail is half the opening. The frame's price is typed, in `driveGatePrices` like a driveway gate's. Posts, rollers,
+  latch and mesh come out of `chainTakeoff`. Print: `lib/chainGatePrint.ts`.
+- `lib/openers.ts`: LiftMaster openers matched by weight and length to any made to order gate, wood and vinyl driveway gates too. `gate.opener` has the pick, never a price.
+  Nate mounts them; an electrician wires them, so the quote says wiring isn't included unless he types the electrician's price.
+
 ## Driveway gates
 - Custom welded gates on any wood or vinyl run (`driveGates`, by segment id). Picked only with the gate button beside the segment length, then built in Details. `lib/driveGate.ts` has the sizes, checks and cut list, `lib/driveGatePrint.ts`
   draws the fabricator's two pages, which are also the PDF. Nate's numbers: 1" gaps at the posts and middle, 3/16" posts, 1/8" frame, vinyl hinges welded 6" from top and bottom
