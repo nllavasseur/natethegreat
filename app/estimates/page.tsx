@@ -35,7 +35,7 @@ import { withoutDoubledStiffeners } from "@/lib/vinylStiffeners";
 import VinylSheet from "@/components/VinylSheet";
 import WoodSheet from "@/components/WoodSheet";
 import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
-import { canPickMiddle, hasShortMiddle, hasWoodSpec, isHeightLookOnly, shadowboxRails, weaveBoards, weavePost, woodPhoto, woodTitle } from "@/lib/woodSpecs";
+import { canPickMiddle, hasShortMiddle, hasWoodSpec, isFlatCapped, isHeightLookOnly, shadowboxRails, weaveBoards, weavePost, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import { CloseX } from "@/components/CloseX";
 import VinylDistributorPicker, { type VinylCost } from "@/components/VinylDistributorPicker";
 import { ASSEMBLY, canAssemble, HOMESTEAD_SHIPPING, HOMESTEAD_STYLES, homesteadStyle, isHomestead, VINYL_DISTRIBUTORS, type VinylDistributor } from "@/lib/homestead";
@@ -2910,7 +2910,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       const rails2x4x8 = segmentLengths.length
         ? segmentLengths.reduce((sum, len) => sum + Math.ceil((len / 7.5) * railsPerPanel), 0)
         : (lf > 0 ? Math.ceil((lf / 7.5) * railsPerPanel) : 0);
-      const rails2x4x16 = segmentLengths.length
+      const rails2x4x16 = isFlatCapped(materialsDetails.vinylPanelHeightFt, materialsDetails.postCaps) ? 0 : segmentLengths.length
         ? segmentLengths.reduce((sum, len) => sum + Math.ceil(len / 15), 0)
         : (lf > 0 ? Math.ceil(lf / 15) : 0);
 

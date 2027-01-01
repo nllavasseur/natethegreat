@@ -106,6 +106,8 @@ export const woodHeights = (name: string) => {
 const LOOK_ONLY = [...FRAMED.filter((k) => k !== "wood_picture_framed_4ft"), "wood_board_on_board"];
 // 2x4x8s in each panel of a shadowbox. Nate: no middle rail at 4', but three 2x4s when it has post caps.
 export const shadowboxRails = (feet: unknown, hasPostCaps: unknown) => (Math.floor(Number(feet) || 6) <= 4 && !hasPostCaps ? 2 : 3);
+// At 4' with post caps, one of those three lies flat between the posts, so there's no 2x4x16 on top.
+export const isFlatCapped = (feet: unknown, hasPostCaps: unknown) => Boolean(hasPostCaps) && Math.floor(Number(feet) || 6) <= 4;
 export const isHeightLookOnly = (name: string) => hasWoodSpec(name) && LOOK_ONLY.includes(woodStyleKind(name));
 
 // How the style usually comes at another height, with the posts the estimate would pick.
@@ -245,11 +247,12 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     panel(perPanel, `6' pickets, ${picket}`);
   } else if (kind === "wood_shadowbox") {
     build.pickets = { spacing: 7, width: FOUR_INCH, layout: "shadow" };
-    build.hasCap = true;
+    build.isFlatCapped = isFlatCapped(tall, caps);
+    build.hasCap = !build.isFlatCapped;
     build.rails = tall <= 4 ? 2 : 3;
-    shadowRails(0);
+    shadowRails(build.isFlatCapped ? CAP_POST : 0);
     panel(shadowboxRails(tall, caps), `2x4x8 rails, ${lower(rail)}`);
-    panel(0.5, `2x4x16 on top, ${lower(rail)}`);
+    if (build.hasCap) panel(0.5, `2x4x16 on top, ${lower(rail)}`);
     panel(180 / 7, `1x4 boards, ${lower(d.shadowboxBoardMaterial)}`);
   } else if (kind === "wood_shadowbox_pickets" || kind === "wood_shadowbox_top_cap") {
     const isCapped = kind === "wood_shadowbox_top_cap";
@@ -257,7 +260,7 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     build.rails = tall <= 4 ? 2 : 3;
     build.pickets = { spacing: 8, width: PICKET_IN, layout: "shadow" };
     build.hasCap = isCapped;
-    build.isFlatCapped = !isCapped && caps && tall <= 4;
+    build.isFlatCapped = !isCapped && isFlatCapped(tall, caps);
     shadowRails(isCapped ? 0 : build.isFlatCapped ? CAP_POST : PICKET_ENDS);
     const count = isCapped ? build.rails : shadowboxRails(tall, caps);
     panel(long ? count / 2 : count, `${railSize(long)} rails, ${lower(rail)}`);
