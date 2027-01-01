@@ -92,6 +92,8 @@ export type MaterialsDetails = {
   vinylTop: VinylTop;
   // Chosen gate widths in inches, by segment id.
   vinylGateWidths: Record<string, number>;
+  // A gate in a different style than its fence, by segment id.
+  vinylGateStyles: Record<string, string>;
   // Everything about a chain link fence.
   chainLink: ChainPick | null;
   railEndBracketPacks: number;
@@ -181,6 +183,7 @@ export const DEFAULT_MATERIALS_DETAILS: MaterialsDetails = {
   vinylPostSize: 5,
   vinylTop: "Spade",
   vinylGateWidths: {},
+  vinylGateStyles: {},
   chainLink: null,
   railEndBracketPacks: 0,
   scallopedUse16FtRails: false,

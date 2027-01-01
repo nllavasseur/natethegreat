@@ -25,7 +25,8 @@ import ChainOptions from "@/components/ChainOptions";
 import ChainSheet from "@/components/ChainSheet";
 import { CHAIN_STYLES, chainPick, chainPrice, chainStyle, chainTakeoff, chainThumb, type ChainSegment } from "@/lib/chainLink";
 import County from "@/components/County";
-import { isMixed, mixLines, type MixLine } from "@/lib/vinylMix";
+import VinylGateDrawing from "@/components/VinylGateDrawing";
+import { fenceGate, isMixed, mixLines, type MixLine } from "@/lib/vinylMix";
 import VinylOptions from "@/components/VinylOptions";
 import { withoutDoubledStiffeners } from "@/lib/vinylStiffeners";
 import VinylSheet from "@/components/VinylSheet";
@@ -54,8 +55,6 @@ import {
   isRanchRail,
   nearestVinylSize,
   vinylCapLine,
-  vinylGateWidth,
-  vinylGateWidths,
   vinylOptions,
   vinylPost,
   vinylPostLine,
@@ -1466,6 +1465,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       materialsDetails.vinylTop === "Dogear" ||
       Object.keys(materialsDetails.vinylGateWidths || {}).length > 0 ||
       Object.keys(materialsDetails.vinylParts || {}).length > 0 ||
+      Object.keys(materialsDetails.vinylGateStyles || {}).length > 0 ||
       Boolean(materialsDetails.chainLink) ||
       (Number(materialsDetails.railEndBracketPacks) || 0) !== 0 ||
       (Number(materialsDetails.heavyDutyDoubleGateFlipLatchQty) || 0) !== 0 ||
@@ -3539,9 +3539,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         .filter((s) => !s.removed && (isWalkGateSegment(s) || isDoubleGateSegment(s)))
         .map((s) => {
           const kind: VinylGateKind = isDoubleGateSegment(s) ? "double" : "walk";
-          const width = vinylGateWidth(vinylGateWidths(style, color, panelH, kind), materialsDetails.vinylGateWidths?.[s.id]);
-          const line = mix.gate(width, kind);
-          return { line, qty: 1, was: line.isEstimate ? "" : `Vinyl ${kind} gate` };
+          const { line, isOther } = fenceGate(selectedStyle.name, materialsDetails, { id: String(s.id), kind });
+          return { line, qty: 1, was: line.isEstimate || isOther ? "" : `Vinyl ${kind} gate` };
         });
 
       // was: what the line was called before it had a catalog price, so prices
@@ -4557,7 +4556,10 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   // Same for a vinyl fence in mixed colors. Back to one color, it's the style's own picture again.
   const mixDrawingRef = useRef<HTMLDivElement | null>(null);
   const isVinylMix = selectedFenceType === "vinyl" && Boolean(selectedStyle) && hasVinylSpec(selectedStyle!.name) && isMixed(selectedStyle!.name, String(materialsDetails.vinylColor || "White"), materialsDetails.vinylParts);
-  const mixLook = isVinylMix ? JSON.stringify([selectedStyle!.name, vinylPick(materialsDetails)]) : "";
+  // A gate that's another style goes in the picture too.
+  const upgradedGate = selectedFenceType === "vinyl" && selectedStyle && hasVinylSpec(selectedStyle.name) ? gatesIn(activeCardSegments).map((g) => ({ kind: g.kind, ...fenceGate(selectedStyle.name, materialsDetails, g) })).find((g) => g.isOther) : undefined;
+  const isVinylDrawn = isVinylMix || Boolean(upgradedGate);
+  const mixLook = isVinylDrawn ? JSON.stringify([selectedStyle!.name, vinylPick(materialsDetails), upgradedGate?.style, upgradedGate?.kind]) : "";
   useEffect(() => {
     if (selectedFenceType !== "vinyl") return;
     const svg = mixLook ? (mixDrawingRef.current?.querySelector("svg")?.cloneNode(true) as SVGSVGElement | undefined) : undefined;
@@ -7678,6 +7680,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       setMaterialsDetails((prev) => ({
         ...prev,
         vinylParts: {},
+        vinylGateStyles: {},
         chainLink: null,
         ...dd,
         woodType,
@@ -9084,9 +9087,9 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                             <IconChevronRight className="w-4 h-4 shrink-0 text-[var(--muted)]" />
                           </div>
                           {selectedStyle?.thumb ? (
-                            <div className={"mt-2 w-full rounded-xl overflow-hidden border border-[rgba(255,255,255,.14)] " + (selectedFenceType === "chainlink" || isVinylMix ? "aspect-[4/3] max-w-[420px]" : "h-36")}>
+                            <div className={"mt-2 w-full rounded-xl overflow-hidden border border-[rgba(255,255,255,.14)] " + (selectedFenceType === "chainlink" || isVinylDrawn ? "aspect-[4/3] max-w-[420px]" : "h-36")}>
                               {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={selectedStyle.thumb} alt="" className={"h-full w-full object-center " + (selectedFenceType === "chainlink" ? "bg-[#dfe8e1] object-contain" : isVinylMix ? "bg-[#c9d9cf] object-contain" : "object-cover")} />
+                              <img src={selectedStyle.thumb} alt="" className={"h-full w-full object-center " + (selectedFenceType === "chainlink" ? "bg-[#dfe8e1] object-contain" : isVinylDrawn ? "bg-[#c9d9cf] object-contain" : "object-cover")} />
                             </div>
                           ) : null}
                         </button>
@@ -10972,7 +10975,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         )
         : null}
 
-      {isVinylMix ? <div ref={mixDrawingRef} hidden aria-hidden="true"><VinylDrawing name={selectedStyle!.name} pick={vinylPick(materialsDetails)} isSmall /></div> : null}
+      {isVinylDrawn ? <div ref={mixDrawingRef} hidden aria-hidden="true">{upgradedGate ? <VinylGateDrawing fence={selectedStyle!.name} pick={vinylPick(materialsDetails)} style={upgradedGate.style} kind={upgradedGate.kind} /> : <VinylDrawing name={selectedStyle!.name} pick={vinylPick(materialsDetails)} isSmall />}</div> : null}
       {askDetailsSave ? (
         <SavePrompt
           title="Save your changes?"
@@ -11807,6 +11810,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                         details={materialsDetails}
                         allowed={vinylAllowed}
                         gates={activeCardSegments.filter((s) => isWalkGateSegment(s) || isDoubleGateSegment(s)).map((s) => ({ id: s.id, label: s.label, kind: isDoubleGateSegment(s) ? "double" : "walk" }))}
+                        otherGates={segments.filter((s) => !s.removed && !activeCardSegments.includes(s) && (isWalkGateSegment(s) || isDoubleGateSegment(s))).map((s) => `The ${isDoubleGateSegment(s) ? "double" : "walk"} gate on ${s.label}`)}
                         panels={vinylPartCount("panel")}
                         posts={vinylPartCount("post") + (isRanchRail(vinylStyle) ? vinylPartCount("panel") : 0)}
                         unpriced={vinylUnpriced.map((m) => m.name)}

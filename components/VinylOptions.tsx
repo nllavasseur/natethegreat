@@ -7,13 +7,14 @@ import { SpecsButton } from "@/components/Specs";
 import { Select } from "@/components/ui";
 import VinylColors from "@/components/VinylColors";
 import VinylDrawing from "@/components/VinylDrawing";
+import VinylGate from "@/components/VinylGates";
 import VinylMixer from "@/components/VinylMixer";
 import VinylSheet from "@/components/VinylSheet";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { money } from "@/lib/money";
 import { canMix, mixLines } from "@/lib/vinylMix";
 import { hasVinylSpec, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
-import { isRanchRail, VINYL_PRICES_DATE, vinylCanUse4x4, vinylGateWidth, vinylGateWidths, vinylHasTops, vinylPost, type PriceOf, type VinylGateKind, type VinylTop } from "@/lib/weatherables";
+import { isRanchRail, VINYL_PRICES_DATE, vinylCanUse4x4, vinylHasTops, vinylPost, type PriceOf, type VinylGateKind, type VinylTop } from "@/lib/weatherables";
 
 const HARDWARE = [
   [`1.5" x 5.5" U-mount`, "AXBR!UMOUNT!1.5X5.5"],
@@ -47,12 +48,14 @@ export function Stepper({ label, value, onChange }: { label: string; value: numb
 const Heading = ({ children }: React.PropsWithChildren) => <div className="mt-4 mb-1 text-[13px] font-extrabold">{children}</div>;
 
 // Everything about a vinyl fence. change: may move to the nearest size that's sold. set: just this.
-export default function VinylOptions({ style, styleKey, details, allowed, gates, panels, posts, unpriced, priceOf, change, set }: {
+export default function VinylOptions({ style, styleKey, details, allowed, gates, otherGates, panels, posts, unpriced, priceOf, change, set }: {
   style: string;
   styleKey: string;
   details: MaterialsDetails;
   allowed: { heights: number[]; widths: number[] };
   gates: Array<{ id: string; label: string; kind: VinylGateKind }>;
+  // On the estimate, but on another fence.
+  otherGates: string[];
   panels: number;
   posts: number;
   unpriced: string[];
@@ -130,19 +133,8 @@ export default function VinylOptions({ style, styleKey, details, allowed, gates,
         </div>
       ) : null}
 
-      {gates.map((g) => {
-        const widths = vinylGateWidths(styleKey, pick.color, pick.height, g.kind);
-        return (
-          <label key={g.id} className="mt-3 grid gap-1 rounded-xl border border-[rgba(255,255,255,.16)] p-3 text-[13px] font-extrabold">
-            {g.kind === "double" ? "Double gate" : "Walk gate"} on {g.label}{g.kind === "double" ? ", width of each side" : ""}
-            {widths.length ? (
-              <Select aria-label={`Segment ${g.label} gate width`} value={String(vinylGateWidth(widths, details.vinylGateWidths?.[g.id]))} onChange={(e) => set({ vinylGateWidths: { ...details.vinylGateWidths, [g.id]: Number(e.target.value) } })}>
-                {widths.map((w) => <option key={w} value={String(w)}>{`${w}" (${money(priceOf(mix.gate(w, g.kind)))})`}</option>)}
-              </Select>
-            ) : <span>Not in the Weatherables price file</span>}
-          </label>
-        );
-      })}
+      {gates.map((g) => <VinylGate key={g.id} fence={style} gate={g} pick={pick} details={details} priceOf={priceOf} set={set} />)}
+      {otherGates.length ? <div role="status" className="mt-3 rounded-xl border border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)] px-3 py-2 text-[13px] font-extrabold">{otherGates.join(" and ")} {otherGates.length === 1 ? "is" : "are"} on a different combo card. Open that card to change {otherGates.length === 1 ? "it" : "them"}.</div> : null}
 
       {unpriced.length ? <div role="alert" className="mt-3 rounded-xl border border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)] px-3 py-2 text-[13px] font-extrabold">No price for {unpriced.join("; ")}. Type one in on the materials list.</div> : null}
 

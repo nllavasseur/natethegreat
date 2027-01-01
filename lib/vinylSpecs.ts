@@ -68,6 +68,7 @@ const STYLES: Record<string, Style> = {
   "4 Rail Horse": { kind: "ranch", pickets: [], rails: 4 }
 };
 const known = (name: string) => STYLES[name === "Agusta" ? "Augusta" : name];
+export const VINYL_STYLES = Object.keys(STYLES);
 export const vinylTopKind = (name: string) => known(name)?.top;
 export const hasVinylSpec = (name: string) => Boolean(known(name));
 

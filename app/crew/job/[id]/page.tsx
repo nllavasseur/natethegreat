@@ -15,6 +15,7 @@ import { buildRows } from "@/lib/buildDetails";
 import { woodBuild, woodTitle } from "@/lib/woodSpecs";
 import { fetchCrewJob, fetchCrewJobStamp, readSavedCrewJob, type CrewJob } from "@/lib/crewStore";
 import { addInstallPhoto, fetchInstallPhotos, installPhotoCaption, removeInstallPhoto, type InstallPhoto } from "@/lib/installPhotos";
+import { fenceGate } from "@/lib/vinylMix";
 import { chainFt, chainPick, gateFt } from "@/lib/chainLink";
 import { buildSlides, inOrder, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 
@@ -180,7 +181,9 @@ export default function CrewJobPage() {
     const chain = buildOf(s)?.fenceType === "chainlink" ? buildOf(s).details.chainLink : null;
     if (chain && s.id && (s.gate === "walk" || s.gate === "double")) return `${GATES[s.gate]} ${gateFt(chainPick(buildOf(s).style, chain), s.id, s.gate)}' opening`;
     const width = buildOf(s)?.fenceType === "vinyl" && s.id ? Number(buildOf(s).details.vinylGateWidths?.[s.id]) : 0;
-    return GATES[s.gate] + (width && s.gate !== "none" ? ` ${width}"${s.gate === "double" ? " each side" : ""}` : "");
+    const vinyl = buildOf(s)?.fenceType === "vinyl" && s.id && (s.gate === "walk" || s.gate === "double") && buildOf(s).details.vinylGateStyles?.[s.id] ? fenceGate(buildOf(s).style, { vinylColor: "White", vinylPanelHeightFt: 6, vinylPanelWidthFt: 6, vinylTop: "Spade", ...buildOf(s).details }, { id: s.id, kind: s.gate }) : null;
+    const gateStyle = vinyl?.isOther ? vinyl.style : "";
+    return GATES[s.gate] + (gateStyle ? `, ${gateStyle} style` : "") + (width && s.gate !== "none" ? ` ${width}"${s.gate === "double" ? " each side" : ""}` : "");
   };
 
   const remove = async (p: InstallPhoto) => {

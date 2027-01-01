@@ -4,7 +4,8 @@ import { partColors } from "@/lib/vinylMix";
 import { OFF_GROUND, vinylBuild, type VinylPick } from "@/lib/vinylSpecs";
 
 // One panel from the front, to scale. isSmall: just the fence, for a button.
-export default function VinylDrawing({ name, pick, isSmall = false }: { name: string; pick: VinylPick; isSmall?: boolean }) {
+// part: one piece of a longer drawing, starting at x, without the post on one side or the other.
+export default function VinylDrawing({ name, pick, isSmall = false, part }: { name: string; pick: VinylPick; isSmall?: boolean; part?: { x: number; noLeft?: boolean; noRight?: boolean } }) {
   const b = vinylBuild(name, pick);
   const { style: s, tall, across, post: p } = b;
   const colors = partColors(pick.color, pick.parts);
@@ -29,6 +30,9 @@ export default function VinylDrawing({ name, pick, isSmall = false }: { name: st
   const under = isOpenTop ? b.rails[1] : b.rails[0];
   const dip = (x: number) => Math.sin((Math.PI * (x - inside[0])) / room);
 
+  // Their counts are for 6' and 8' panels. Anything narrower gets its share.
+  const scaled = (n: number | undefined) => (n && pick.width < 6 ? Math.max(2, Math.round((n * across) / 72)) : n);
+
   const pickets = (() => {
     if (isRanch) return null;
     if (s.sideways) {
@@ -37,7 +41,7 @@ export default function VinylDrawing({ name, pick, isSmall = false }: { name: st
       return [...Array.from({ length: n }, (_, i) => box(i, inside[0], top + 6 + gap + i * (3 + gap), room, 3)), box("upright", (left + right) / 2 - 1.75, top + 4, 3.5, tall - 8)];
     }
     const isSolid = s.kind === "privacy";
-    const n = s.counts?.[pick.width === 8 ? 1 : 0] ?? Math.round((room - 3.7) / 5.2);
+    const n = scaled(s.counts?.[pick.width === 8 ? 1 : 0]) ?? Math.round((room - 3.7) / 5.2);
     const widths = Array.from({ length: n }, (_, i) => s.pickets[i % s.pickets.length]);
     const sum = widths.reduce((a, w) => a + w, 0);
     const gap = isSolid ? 0 : (room - sum) / (n + 1);
@@ -62,7 +66,7 @@ export default function VinylDrawing({ name, pick, isSmall = false }: { name: st
     const upper = b.rails[0];
     const y0 = top + upper.at + upper.high;
     const y1 = top + under.at;
-    const n = pick.width === 8 ? (s.top === "grid" ? 18 : 17) : 13;
+    const n = scaled(pick.width === 8 ? (s.top === "grid" ? 18 : 17) : 13)!;
     if (s.top === "lattice") {
       const h = y1 - y0;
       return <g stroke={topLook.fill} strokeWidth="1.5">{Array.from({ length: Math.ceil(room / 4) }, (_, i) => {
@@ -72,7 +76,7 @@ export default function VinylDrawing({ name, pick, isSmall = false }: { name: st
       })}</g>;
     }
     const isCurved = s.top === "scalloped spindles";
-    const count = isCurved ? (pick.width === 8 ? 28 : 20) : n;
+    const count = isCurved ? scaled(pick.width === 8 ? 28 : 20)! : n;
     const w = isCurved || s.top === "spindles" ? 1.5 : s.top === "grid" ? 1.25 : 0.8;
     const gap = (room - count * w) / (count + 1);
     return (
@@ -87,16 +91,21 @@ export default function VinylDrawing({ name, pick, isSmall = false }: { name: st
     );
   })();
 
+  const crop = [part?.noLeft ? inside[0] : left - p / 2, part?.noRight ? inside[1] : right + p / 2];
   const marks = isSmall ? [] : b.rails.filter((r) => r.exact && r.at > 0);
   return (
-    <svg viewBox={`0 0 ${wide} ${deep}`} className="w-full rounded-xl" role="img" aria-label={`${name} drawing${isSmall ? "" : " with sizes"}`}>
-      <rect width={wide} height={deep} fill="#c9d9cf" />
-      <rect y={ground} width={wide} height={deep - ground} fill="#d9cdb4" />
-      <rect y={ground} width={wide} height="2.5" fill="#7d9a63" />
+    <svg {...(part ? { x: part.x, y: 0, width: crop[1] - crop[0], height: deep, viewBox: `${crop[0]} 0 ${crop[1] - crop[0]} ${deep}`, overflow: "visible" } : { viewBox: `0 0 ${wide} ${deep}`, className: "w-full rounded-xl" })} role="img" aria-label={`${name} drawing${isSmall ? "" : " with sizes"}`}>
+      {part ? null : (
+        <>
+          <rect width={wide} height={deep} fill="#c9d9cf" />
+          <rect y={ground} width={wide} height={deep - ground} fill="#d9cdb4" />
+          <rect y={ground} width={wide} height="2.5" fill="#7d9a63" />
+        </>
+      )}
       {topPart}
       {pickets}
       {b.rails.map((r, i) => box(`r${i}`, inside[0], top + r.at, room, r.high, rail))}
-      {[left, right].map((x) => (
+      {[...(part?.noLeft ? [] : [left]), ...(part?.noRight ? [] : [right])].map((x) => (
         <g key={x}>
           {isSmall ? null : box("d", x - p / 2, ground, p, depth, { ...posts, opacity: 0.75 })}
           {box("p", x - p / 2, top - 2, p, ground - top + 2, posts)}

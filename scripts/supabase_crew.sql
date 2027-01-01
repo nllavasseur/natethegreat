@@ -279,7 +279,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
             'pictureFrameTrimMaterial', 'takeoffPreset', 'aluminumPanelHeight', 'mansfieldWalkGateOptions', 'mansfieldDoubleGateOptions',
             'atlanticWalkGateOptions', 'atlanticDoubleGateOptions', 'pacificWalkGateOptions', 'pacificDoubleGateOptions',
             'toledoWalkGateOptions', 'toledoDoubleGateOptions', 'vinylColor', 'vinylPanelWidthFt', 'vinylPanelHeightFt',
-            'vinylPostSize', 'vinylTop', 'vinylGateWidths', 'vinylParts', 'chainLink')), '{}'::jsonb)
+            'vinylPostSize', 'vinylTop', 'vinylGateWidths', 'vinylGateStyles', 'vinylParts', 'chainLink')), '{}'::jsonb)
       ) order by c.at)
       from cards c), '[]'::jsonb),
     'design', (

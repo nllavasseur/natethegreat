@@ -61,6 +61,7 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 ## Vinyl color mixes
 - `lib/vinylMix.ts`: each part can be its own color (`vinylParts`), on styles sold in more than one. Posts and caps are catalog prices. Mixed panels are made to order by
   Weatherables (614-771-4805) with no published price, so those and their gates are estimates: the dearest color in the mix. The drawing is saved as the job's style picture.
+- `vinylGateStyles`: a gate can be another style than its fence, in the fence's colors, at catalog prices when that style comes in them.
 
 ## Chain link
 - `lib/chainLink.ts` has the styles, takeoff and starting prices, `lib/chainSpecs.ts` the spec sheet, all from the package Nate sent 2026-12-31. The takeoff matches

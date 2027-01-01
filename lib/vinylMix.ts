@@ -1,5 +1,5 @@
 import type { MaterialsDetails } from "@/lib/materialsDetails";
-import { vinylTopKind } from "@/lib/vinylSpecs";
+import { VINYL_STYLES, vinylTopKind } from "@/lib/vinylSpecs";
 import { isRanchRail, trimColor, vinylCapLine, vinylGateLine, vinylGateWidth, vinylGateWidths, vinylOptions, vinylPanelLine, vinylPostLine, vinylStyleKey, type VinylGateKind, type VinylLine, type VinylPart, type VinylParts } from "@/lib/weatherables";
 
 // A vinyl fence with its parts in different colors. Posts and caps are sold by the piece in every color, so
@@ -79,4 +79,40 @@ export function mixLines(name: string, d: Pick<MaterialsDetails, "vinylColor" | 
     panel: line(inPanel, (c) => vinylPanelLine(key, c, height, width), savannah, `Vinyl ${key} custom panel ${isRanch ? "" : `${height}' x `}${width}' ${words(name, colors, (p) => inPanel.includes(p))}${isRanch ? ", post and cap included" : ""}`),
     gate: (wide: number | undefined, kind: VinylGateKind) => line(inGate, (c) => vinylGateLine(key, c, height, wide, kind), savannahGate, `Vinyl ${key} ${kind} gate ${wide ? `${wide}" x ` : ""}${height}' custom ${words(name, colors, (p) => inGate.includes(p))}`)
   };
+}
+
+type FenceDetails = Parameters<typeof mixLines>[1] & { vinylGateWidths?: Record<string, number>; vinylGateStyles?: Record<string, string> };
+export type FenceGate = { id: string; kind: VinylGateKind };
+const isSameStyle = (a: string, b: string) => vinylStyleKey(a) === vinylStyleKey(b);
+
+// A gate in any style, in the fence's colors. Null when that style has no gate this tall, or only comes in white.
+function gateIn(style: string, fence: string, d: FenceDetails, kind: VinylGateKind) {
+  const height = Number(d.vinylPanelHeightFt) || 6;
+  const color = String(d.vinylColor || "White");
+  const key = vinylStyleKey(style, d.vinylTop);
+  const own = mixLines(fence, d);
+  if (isSameStyle(style, fence)) return { widths: vinylGateWidths(key, color, height, kind), line: own.gate };
+  const { picket, rail, top } = own.colors;
+  if (!canMix(style) && [picket, rail, top].some((c) => c !== "White")) return null;
+  const base = vinylGateWidths(key, color, height, kind).length ? color : "White";
+  const widths = vinylGateWidths(key, base, height, kind);
+  return widths.length ? { widths, line: mixLines(style, { ...d, vinylColor: base, vinylParts: { picket, rail, top } }).gate } : null;
+}
+
+// The gate on one stretch. missing: the style that was picked, when it doesn't come the way the fence is now.
+export function fenceGate(fence: string, d: FenceDetails, { id, kind }: FenceGate) {
+  const wanted = d.vinylGateStyles?.[id];
+  const other = wanted && !isSameStyle(wanted, fence) ? gateIn(wanted, fence, d, kind) : null;
+  const { widths, line } = other ?? gateIn(fence, fence, d, kind)!;
+  const width = vinylGateWidth(widths, d.vinylGateWidths?.[id]);
+  return { style: other ? wanted! : fence, isOther: Boolean(other), missing: wanted && !other && !isSameStyle(wanted, fence) ? wanted : "", widths, width, line: line(width, kind), lineAt: (w: number) => line(w, kind) };
+}
+
+// Every style this gate could be, the fence's own first.
+export function gateChoices(fence: string, d: FenceDetails, gate: FenceGate) {
+  return [fence, ...VINYL_STYLES.filter((s) => !isSameStyle(s, fence) && !isRanchRail(s))].flatMap((style) => {
+    const g = gateIn(style, fence, d, gate.kind);
+    const width = g && vinylGateWidth(g.widths, d.vinylGateWidths?.[gate.id]);
+    return g && width ? [{ style, width, line: g.line(width, gate.kind) }] : [];
+  });
 }
