@@ -180,7 +180,7 @@ export default function CrewJobPage() {
     }))
     .filter((b) => b.rows.length);
   // In an estimate's shape, for its driveway gates.
-  const crewDraft = { segments: job.segments.map((s) => ({ id: s.id, label: s.label, length: s.length, removed: s.removed, gateType: s.gate, cardId: s.build })), comboCards: all.map((b) => ({ id: b.id, fenceType: b.fenceType, materialsDetails: b.details })) };
+  const crewDraft = { segments: job.segments.map((s) => ({ id: s.id, label: s.label, length: s.length, removed: s.removed, gateType: s.gate, cardId: s.build })), comboCards: all.map((b) => ({ id: b.id, fenceType: b.fenceType, selectedStyle: { name: b.style }, materialsDetails: b.details })) };
   const driveways = driveRunsOf(crewDraft);
   const gateText = (s: CrewJob["segments"][number]) => {
     const drive = driveways.find((r) => r.id === s.id);

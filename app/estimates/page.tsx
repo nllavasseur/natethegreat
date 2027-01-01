@@ -35,7 +35,7 @@ import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs
 import { hasWoodSpec, isHeightLookOnly, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import { CloseX } from "@/components/CloseX";
 import GateRuns, { type DriveTools, type GateRun } from "@/components/DriveGate";
-import { coversGate, driveSizes, DRIVE_COAT, DRIVE_COAT_PRICE, DRIVE_STICK, DRIVE_STICK_PRICE, driveAt, driveLines, drivePriceKey, driveRuns, fenceAround, gateKindOf, isForPricing, newDriveGate, takesDriveGates, usualBuild, type Around, type DriveGate } from "@/lib/driveGate";
+import { coversGate, driveSizes, DRIVE_COAT, DRIVE_COAT_PRICE, DRIVE_STICK, DRIVE_STICK_PRICE, driveAt, driveGateAt, driveLines, drivePriceKey, driveRuns, fenceAround, gateKindOf, isForPricing, isPictureFramedKind, newDriveGate, takesDriveGates, usualBuild, type Around, type DriveGate } from "@/lib/driveGate";
 import DetailsBar from "@/components/DetailsBar";
 import SavePrompt from "@/components/SavePrompt";
 import WxOptions from "@/components/WxOptions";
@@ -297,8 +297,6 @@ function picketEffectiveSpacingIn(raw: any) {
   const base = Math.max(0.5, Number(raw) || 0);
   return base;
 }
-
-const isPictureFramedKind = (kind: unknown) => /^wood_(picture_framed|am$|niko$|casto$)/.test(String(kind || ""));
 
 function woodTrimName(trimMaterial: "Pressure treated" | "Cedar" | "Cedar tone" | "Rough sawn cedar") {
   if (trimMaterial === "Rough sawn cedar") return "1x4 x 8' Rough Sawn Cedar Trim";
@@ -1288,7 +1286,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   function driveOn(seg: any) {
     const kind = gateKindOf(seg);
     const owner = comboCards.find((c) => c.id === resolveSegmentCardId(seg));
-    const gate = kind && owner && takesDriveGates(owner.fenceType) ? driveAt<DriveGate>(comboCards, owner.id, String(seg.id), "driveGates") : null;
+    const gate = kind && owner && takesDriveGates(owner.fenceType) ? driveGateAt(comboCards, owner.id, String(seg.id)) : null;
     return gate && kind ? { gate, kind } : null;
   }
   // From the gate button beside a run's length: none, walk, double, driveway, and around again.
@@ -4731,7 +4729,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     style: selectedStyle?.name ?? "",
     isPictureFramed: selectedFenceType === "wood" && isPictureFramedKind(woodStyleKind(selectedStyle?.name)),
     job: { name: customerName.trim(), address: projectAddress.trim() },
-    gateAt: (id) => driveAt<DriveGate>(driveCards, activeComboCardId, id, "driveGates"),
+    gateAt: (id) => driveGateAt(driveCards, activeComboCardId, id),
     priceAt: (id) => Number(driveAt<number>(driveCards, activeComboCardId, id, "driveGatePrices")) || 0,
     setGate: (id, gate) => setMaterialsDetails((p) => ({ ...p, driveGates: { ...p.driveGates, [id]: gate } })),
     setPrice: (id, price) => setMaterialsDetails((p) => ({ ...p, driveGatePrices: { ...p.driveGatePrices, [id]: price } })),
@@ -4739,6 +4737,20 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   };
   const gateRuns: GateRun[] = activeCardSegments.map((s) => ({ id: String(s.id), label: s.label, feet: Number(s.length) || 0, kind: gateKindOf(s) }));
   const isBuilderStyle = selectedFenceType === "wood" && String(selectedStyle?.name || "").trim().toLowerCase() === "fence builder";
+  // Opened from a run's shortcut: straight to its gate. Again after the pictures above it have loaded.
+  const [gateToShow, setGateToShow] = useState("");
+  useEffect(() => {
+    if (!gateToShow || !materialsDetailsOpen) return;
+    const show = () => document.getElementById(`drive-gate-${gateToShow}`)?.scrollIntoView({ block: "start" });
+    const timers = [0, 120, 350].map((ms) => window.setTimeout(show, ms));
+    const stop = () => timers.forEach((t) => window.clearTimeout(t));
+    window.addEventListener("touchstart", stop, { once: true, passive: true });
+    timers.push(window.setTimeout(() => setGateToShow(""), 400));
+    return () => {
+      stop();
+      window.removeEventListener("touchstart", stop);
+    };
+  }, [gateToShow, materialsDetailsOpen]);
   const leaveDetails = () => {
     detailsBeforeRef.current = null;
     setDetailsUndo(null);
@@ -8755,6 +8767,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                   <button type="button" data-no-swipe="true" disabled={!hasStyle} onClick={() => {
                     if (cardId && cardId !== activeComboCardId) setActiveComboCardId(cardId);
                     setMaterialsDetailsOpen(true);
+                    setGateToShow(String(seg.id));
                   }} className="mt-2 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-[rgba(255,160,70,.6)] bg-[rgba(255,140,40,.14)] px-3 text-left text-[13px] font-extrabold">
                     <span>{!hasStyle ? "Driveway gate. Pick a fence style first" : left ? "Driveway gate. Sizes still needed" : isForPricing(drive.gate) ? "Driveway gate. Needs post to post size" : "Driveway gate"}</span>
                     {hasStyle ? <span className="shrink-0 underline underline-offset-2">{left ? "Build it" : "Change"}</span> : null}

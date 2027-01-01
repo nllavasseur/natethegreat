@@ -73,6 +73,8 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - Vinyl sleeves sit tight to the steel on the gate's side (Nate), so a bare steel measurement only loses both walls, 5/16". Everything else is between the finished posts.
 - He often sets the posts first and measures between them (`postsFirst`, `measured`). That size only goes on the print, never into price or materials, and until it's typed the
   print is stamped for pricing only.
+- Wood's middle steel rail: top edge 22" down from the top on picture framed, to match the fence's middle trim, and centered on the rest (Nate).
+- Galvanized gate hinges are in `lib/hinges.ts` with the sellers' clearances. Not priced. Only Nate's own photos are shown; sellers' are linked.
 - Vinyl's frame corners are all cut at 45°, and the removable side goes on with 3 plates and screws (Nate). Not confirmed: plates 3" from each end and centered, posts 2" above the gate.
 
 ## Chain link

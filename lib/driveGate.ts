@@ -1,3 +1,5 @@
+import { hingeOf, type HingeKey } from "@/lib/hinges";
+import { woodStyleKind } from "@/lib/materialsDetails";
 import { sixteenths } from "@/lib/tape";
 
 // Custom driveway gates, welded by a fabricator. The sizes and steel are Nate's, from 2026-12-31. All in
@@ -22,11 +24,16 @@ export type DriveGate = {
   // Vinyl's side that comes off, so the panel slides in.
   removable: "top" | "latch" | "hinge";
   hinges: "weld" | "bolt";
+  // Which one, on a galvanized gate. Missing on ones saved before there was a choice.
+  hingeKind?: HingeKey;
   // To the middle of each hinge.
   hingeTop: number | null;
   hingeBottom: number | null;
-  // Center of the wood one's middle rail, up from the bottom of the gate. Null: six tenths of the way.
+  // The wood one's middle rail: its center, up from the bottom. Null: centered.
   midRail: number | null;
+  // On a picture framed fence, its top edge down from the top instead, to line up with the fence's middle trim.
+  isFramed?: boolean;
+  midTop?: number | null;
   slot: number | null;
   postWall: number | null;
   frameWall: number | null;
@@ -71,20 +78,23 @@ const KERF = 0.125;
 export const PANEL_ROOM = 0.5;
 const L_LEG = 2;
 export const SCREW_IN = 3;
+// Picture framing's middle trim, down from the top. The same as on the fence (lib/woodSpecs.ts).
+export const MID_TRIM = 22;
+export const isPictureFramedKind = (kind: unknown) => /^wood_(picture_framed|am$|niko$|casto$)/.test(String(kind || ""));
 
 export function newDriveGate(build: DriveBuild): DriveGate {
   const isVinyl = build === "vinyl";
   return {
     build, by: "opening", opening: null, leaf: null, height: null, postGap: 1, middleGap: 1, groundGap: null,
     swing: "in", hinge: "left", first: "right", frameFaces: "house", removable: "top",
-    hinges: isVinyl ? "weld" : "bolt", hingeTop: isVinyl ? 6 : null, hingeBottom: isVinyl ? 6 : null,
+    hinges: isVinyl ? "weld" : "bolt", hingeKind: isVinyl ? undefined : build === "rail" ? "plate" : "strap", hingeTop: isVinyl ? 6 : null, hingeBottom: isVinyl ? 6 : null,
     midRail: null, slot: 1.625, postWall: 0.1875, frameWall: 0.125, postDepth: 36, postAbove: 2, spot: "middle", spotLeft: null, woodRails: 3, topCap: false, trim: false, postsIncluded: true, coat: isVinyl ? "add" : "none", coatColor: "Black", notes: ""
   };
 }
 // Another build keeps the measurements, with that build's own hinges.
 export const withBuild = (g: DriveGate, build: DriveBuild): DriveGate => {
   const usual = newDriveGate(build);
-  return (g.build === "vinyl") === (build === "vinyl") ? { ...g, build } : { ...g, build, hinges: usual.hinges, hingeTop: usual.hingeTop, hingeBottom: usual.hingeBottom, coat: usual.coat, coatColor: g.coatColor || usual.coatColor };
+  return (g.build === "vinyl") === (build === "vinyl") ? { ...g, build } : { ...g, build, hinges: usual.hinges, hingeKind: usual.hingeKind, hingeTop: usual.hingeTop, hingeBottom: usual.hingeBottom, coat: usual.coat, coatColor: g.coatColor || usual.coatColor };
 };
 export const usualBuild = (fenceType: string, style: string): DriveBuild => (fenceType === "vinyl" ? "vinyl" : /rail|mesh|hog/i.test(style) ? "rail" : "wood");
 
@@ -103,6 +113,8 @@ export type DriveSizes = {
   postWide: number;
   postLength: number;
   midRail: number;
+  // Something gets welded at each hinge.
+  hasSpots: boolean;
   hingeTop: number;
   hingeBottom: number;
   // One side's steel, hinges on the left, from its top left corner.
@@ -158,9 +170,13 @@ export function driveSizes(g: DriveGate, kind: DriveKind, feet = 0): DriveSizes 
     leaf = 70.5;
   }
   const isWelded = g.hinges === "weld";
-  const hingeTop = isWelded ? need(g.hingeTop, "where the top hinge goes", 6) : 8;
-  const hingeBottom = isWelded ? need(g.hingeBottom, "where the bottom hinge goes", 6) : 8;
-  if (isWelded && hingeTop + hingeBottom >= height) problems.push("The hinges overlap. Check where they go.");
+  const hinge = g.build === "vinyl" ? undefined : hingeOf(g.hingeKind);
+  const hasSpots = isWelded || Boolean(hinge?.needsSpot);
+  if (hinge?.gap && postGap < hinge.gap - 0.01) warnings.push(`${hinge.name} hinges need ${hinge.gapIs === "exact" ? "" : "at least "}${sixteenths(hinge.gap)} at each post. This has ${sixteenths(postGap)}.`);
+  if (hinge?.key === "strap") warnings.push("The seller doesn't list how much room strap and pin hinges need. Measure yours and check the gap at each post.");
+  const hingeTop = hasSpots ? need(g.hingeTop, "where the top hinge goes", 6) : 8;
+  const hingeBottom = hasSpots ? need(g.hingeBottom, "where the bottom hinge goes", 6) : 8;
+  if (hasSpots && hingeTop + hingeBottom >= height) problems.push("The hinges overlap. Check where they go.");
 
   const postLength = postDepth + groundGap + height + postAbove;
   if (postLength > STICK_IN) problems.push("The posts are longer than a 20' stick.");
@@ -206,10 +222,11 @@ export function driveSizes(g: DriveGate, kind: DriveKind, feet = 0): DriveSizes 
     tubes.push({ x: 0, y: 0, w: t, h: height }, { x: leaf - t, y: 0, w: t, h: height }, { x: t, y: 0, w: leaf - t * 2, h: t }, { x: t, y: height - t, w: leaf - t * 2, h: t });
     cut("Uprights", tube, 2, height);
     if (g.build === "wood") {
-      midRail = g.midRail ?? Math.round(height * 0.6);
+      const usual = g.isFramed && height > 36 ? height - MID_TRIM - 1 : height / 2;
+      midRail = g.isFramed ? (g.midTop == null ? usual : height - g.midTop - 1) : g.midRail ?? usual;
       if (midRail < 8 || midRail > height - 5) {
         problems.push("Check where the middle rail goes.");
-        midRail = Math.round(height * 0.6);
+        midRail = usual;
       }
       tubes.push({ x: t, y: height - midRail - 1, w: leaf - t * 2, h: t });
       cut("Top, middle and bottom rails", tube, 3, leaf - t * 2);
@@ -222,7 +239,7 @@ export function driveSizes(g: DriveGate, kind: DriveKind, feet = 0): DriveSizes 
     }
   }
   cuts.push({ piece: "Posts", size: `4" x 4" x ${wall(postWall)} ${isVinyl ? "steel" : "galvanized"} tube`, each: 0, total: 2, length: postLength, ends: "Square" });
-  return { sides, opening, leaf, height, postGap, middleGap, groundGap, postWide, postLength, midRail, hingeTop, hingeBottom, tubes, brace, panel, overlap, cuts, problems, warnings };
+  return { sides, opening, leaf, height, postGap, middleGap, groundGap, postWide, postLength, midRail, hasSpots, hingeTop, hingeBottom, tubes, brace, panel, overlap, cuts, problems, warnings };
 }
 
 // The gate to make: to fit the posts once they're measured.
@@ -242,7 +259,7 @@ export function sticksFor(lengths: number[]) {
   return left.length;
 }
 
-type Card = { id?: unknown; fenceType?: unknown; materialsDetails?: any };
+type Card = { id?: unknown; fenceType?: unknown; selectedStyle?: { name?: string } | null; materialsDetails?: any };
 type Run = { id?: unknown; label?: unknown; length?: unknown; removed?: unknown; gate?: unknown; gateType?: unknown; cardId?: unknown };
 export type DriveRun = { id: string; label: string; feet: number; kind: DriveKind; gate: DriveGate; price: number };
 export const gateKindOf = (s: Run): DriveKind | null => (s.gateType === "double" ? "double" : s.gateType === "walk" || (s.gateType == null && s.gate) ? "walk" : null);
@@ -256,6 +273,12 @@ export function driveAt<T>(cards: Card[], cardId: unknown, id: string, key: "dri
   }
   return null;
 }
+// The gate, knowing the fence it's in.
+export function driveGateAt(cards: Card[], cardId: unknown, id: string): DriveGate | null {
+  const gate = driveAt<DriveGate>(cards, cardId, id, "driveGates");
+  const own = cards.find((c) => c.id === cardId) ?? cards[0];
+  return gate && { ...gate, isFramed: own?.fenceType === "wood" && isPictureFramedKind(woodStyleKind(own.selectedStyle?.name)) };
+}
 // Every driveway gate on a job. cards: its fences, the first one being where a run with no card goes.
 export function driveRuns(segments: unknown, cards: Card[]): DriveRun[] {
   return (Array.isArray(segments) ? (segments as Run[]) : []).flatMap((s) => {
@@ -263,12 +286,12 @@ export function driveRuns(segments: unknown, cards: Card[]): DriveRun[] {
     const own = cards.find((c) => c.id === s.cardId) ?? cards[0];
     if (!kind || s.removed || !own || !takesDriveGates(own.fenceType)) return [];
     const id = String(s.id);
-    const gate = driveAt<DriveGate>(cards, own.id, id, "driveGates");
-    return gate ? [{ id, label: String(s.label || ""), feet: Number(s.length) || 0, kind, gate: { ...newDriveGate(gate.build), coat: undefined, spot: undefined, ...gate }, price: Number(driveAt<number>(cards, own.id, id, "driveGatePrices")) || 0 }] : [];
+    const gate = driveGateAt(cards, own.id, id);
+    return gate ? [{ id, label: String(s.label || ""), feet: Number(s.length) || 0, kind, gate: { ...newDriveGate(gate.build), coat: undefined, spot: undefined, hingeKind: undefined, ...gate }, price: Number(driveAt<number>(cards, own.id, id, "driveGatePrices")) || 0 }] : [];
   });
 }
 export const takesDriveGates = (fenceType: unknown) => fenceType === "wood" || fenceType === "vinyl";
-export const driveRunsOf = (draft: any) => driveRuns(draft?.segments, Array.isArray(draft?.comboCards) && draft.comboCards.length ? draft.comboCards : [{ fenceType: draft?.selectedFenceType ?? "wood", materialsDetails: draft?.materialsDetails }]);
+export const driveRunsOf = (draft: any) => driveRuns(draft?.segments, Array.isArray(draft?.comboCards) && draft.comboCards.length ? draft.comboCards : [{ fenceType: draft?.selectedFenceType ?? "wood", selectedStyle: draft?.selectedStyle, materialsDetails: draft?.materialsDetails }]);
 
 export const DRIVE_STICK = "Driveway gate steel post, 4x4 x 20' stick";
 export const DRIVE_STICK_PRICE = 400;

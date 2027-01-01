@@ -5,7 +5,9 @@ import DriveGatePrint from "@/components/DriveGatePrint";
 import { Section, Tile } from "@/components/OptionTile";
 import { Input, PrimaryButton, Select } from "@/components/ui";
 import { besideGate, BUILDS, driveSizes, isForPricing, toMake, newDriveGate, usualBuild, withBuild, type DriveBuild, type DriveGate, type DriveKind } from "@/lib/driveGate";
-import { drivePicture } from "@/lib/driveGatePrint";
+import { openPhotos } from "@/components/PhotoHost";
+import { HINGES, hingeOf, type Hinge } from "@/lib/hinges";
+import { drivePicture, hingePicture } from "@/lib/driveGatePrint";
 import { sixteenths } from "@/lib/tape";
 
 export type GateRun = { id: string; label: string; feet: number; kind: DriveKind | null };
@@ -97,12 +99,41 @@ function Money({ value, onChange }: { value: number; onChange: (n: number) => vo
   );
 }
 
+// Each hinge drawn on a 4x4 post, with the gap it needs. The pictures are the sellers', so those are links.
+function HingePicker({ gap, picked, onPick }: { gap: number; picked?: string; onPick: (h: Hinge) => void }) {
+  return (
+    <div className="grid gap-3" role="group" aria-label="Which hinge">
+      {HINGES.map((h) => (
+        <div key={h.key} className={"rounded-xl border-2 p-2 " + (picked === h.key ? ON : OFF)}>
+          <button type="button" data-no-swipe="true" aria-pressed={picked === h.key} onClick={() => onPick(h)} className="block w-full text-left">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={hingePicture(h, gap)} alt={`${h.name} hinge on the post`} className="block w-full rounded-lg bg-white" />
+            <span className="mt-2 block text-[15px] font-black">{picked === h.key ? "✓ " : ""}{h.name}</span>
+            <span className="block text-[13px]">{h.how}</span>
+            <span className="mt-1 block text-[13px] font-extrabold">Gap at the post: {h.gap ? `${h.gapIs === "exact" ? "" : "at least "}${sixteenths(h.gap)}` : h.key === "plate" ? "adjusts, since it's on the face" : "not listed, so measure one"}</span>
+            <span className="block text-[13px] font-extrabold">Holds: {h.holds}</span>
+          </button>
+          {h.photo ? (
+            <button type="button" data-no-swipe="true" aria-label={`${h.name} on your gate, bigger`} onClick={() => openPhotos([h.photo!], 1)} className="mt-2 flex items-center gap-3 text-left text-[13px] font-extrabold underline underline-offset-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={h.photo} alt="" className="h-24 w-20 rounded-lg object-cover" />On one of your gates
+            </button>
+          ) : null}
+          {h.parts.map((p) => <a key={p.url} href={p.url} target="_blank" rel="noreferrer" className="mt-1 flex min-h-11 items-center text-[13px] font-extrabold underline underline-offset-2">Photos and price: {p.name}</a>)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind; gate: DriveGate; tools: DriveTools }) {
   const [isPrinting, setIsPrinting] = React.useState(false);
   const set = (patch: Partial<DriveGate>) => tools.setGate(run.id, { ...g, ...patch });
   const z = driveSizes(g, kind, run.feet);
   const isVinyl = g.build === "vinyl";
   const isDouble = kind === "double";
+  const hinge = isVinyl ? undefined : hingeOf(g.hingeKind);
+  const pickHinge = (h: Hinge) => set({ hingeKind: h.key, hinges: h.isWelded ? "weld" : "bolt", ...(h.gap && (h.gapIs === "exact" || (g.postGap ?? 0) < h.gap) ? { postGap: h.gap } : {}) });
   const byOpening = g.by === "opening";
   const made = driveSizes(toMake(g), kind, run.feet);
   const off = g.measured != null ? made.opening - z.opening : 0;
@@ -152,15 +183,16 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
         </div>
       ) : null}
 
-      <Section title="Hinges" picked={g.hinges === "bolt" ? "Bolt-on" : `Welded, ${sixteenths(z.hingeTop)} from top, ${sixteenths(z.hingeBottom)} from bottom`}>
-        <Choices label="Hinge type" value={g.hinges} options={[["weld", isVinyl ? "Welded" : "Welded, pin style"], ["bolt", "Bolt-on"]]} onPick={(hinges) => set({ hinges })} />
-        {g.hinges === "weld" ? (
+      <Section title="Hinges" picked={hinge ? hinge.name : g.hinges === "bolt" ? "Bolt-on" : `Welded, ${sixteenths(z.hingeTop)} from top, ${sixteenths(z.hingeBottom)} from bottom`}>
+        {isVinyl ? null : <HingePicker gap={z.postGap} picked={g.hingeKind} onPick={pickHinge} />}
+        {isVinyl ? <Choices label="Hinge type" value={g.hinges} options={[["weld", "Welded"], ["bolt", "Bolt-on"]]} onPick={(hinges) => set({ hinges })} /> : null}
+        {z.hasSpots ? (
           <div className="grid grid-cols-2 gap-3">
             <Measure label="Down from the top" value={g.hingeTop} onChange={(hingeTop) => set({ hingeTop })} />
             <Measure label="Up from the bottom" value={g.hingeBottom} onChange={(hingeBottom) => set({ hingeBottom })} />
           </div>
         ) : <div className="mt-2 text-[13px]">The print shows them for reference and says not to weld.</div>}
-        {g.hinges === "weld" ? <div className="mt-1 text-[12px]">To the center of each hinge.</div> : null}
+        {z.hasSpots ? <div className="mt-1 text-[12px]">To the center of each hinge.</div> : null}
       </Section>
       <Section title="Posts and steel" picked={`${sixteenths(g.postWall ?? 0)} posts, ${sixteenths(g.frameWall ?? 0)} frame, ${sixteenths(g.postDepth ?? 0)} deep`}>
         <Measure label="How deep the posts go" value={g.postDepth} onChange={(postDepth) => set({ postDepth })} />
@@ -169,7 +201,7 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
           <Measure label="Post wall" value={g.postWall} onChange={(postWall) => set({ postWall })} />
           <Measure label="Frame wall" value={g.frameWall} onChange={(frameWall) => set({ frameWall })} />
         </div>
-        {g.build === "wood" ? <Measure label="Middle rail, up from the bottom to its center" value={z.midRail} onChange={(midRail) => set({ midRail })} /> : null}
+        {g.build !== "wood" ? null : g.isFramed ? <Measure key="top" label="Middle rail, from the top of the gate down to it" note="Lines up with the fence's middle trim at 22 inches." value={z.height - z.midRail - 1} onChange={(midTop) => set({ midTop })} /> : <Measure key="mid" label="Middle rail, up from the bottom to its center" value={z.midRail} onChange={(midRail) => set({ midRail })} />}
         {isVinyl ? <Measure label="Slot for the panel" note={`The L laps the 1x1 by ${sixteenths(Math.max(0, z.overlap))}.`} value={g.slot} onChange={(slot) => set({ slot })} /> : null}
         <div className="mt-2 text-[13px]">Each post is {sixteenths(z.postLength)} long.{isVinyl ? " Both are cut from 20' sticks, and those are on the materials list." : ""}</div>
       </Section>
@@ -213,7 +245,7 @@ export default function GateRuns({ runs, tools, regular }: { runs: GateRun[]; to
       <div className="mt-5 text-[15px] font-black">Gates by run</div>
       {shown.length > 1 ? <div className="text-[13px]">Each one can be its own style and size.</div> : null}
       {shown.map(({ run, gate }) => (
-        <div key={run.id} className="mt-3 rounded-xl border border-[rgba(255,255,255,.16)] p-3">
+        <div key={run.id} id={`drive-gate-${run.id}`} className="mt-3 scroll-mt-2 rounded-xl border border-[rgba(255,255,255,.16)] p-3">
           <div className="text-[15px] font-black">Run {run.label}{run.feet ? `, ${run.feet}'` : ""}</div>
           <div className="text-[13px] font-extrabold">{gate ? "Driveway gate" : run.kind === "double" ? "Double gate" : "Walk gate"}</div>
           {gate ? (
