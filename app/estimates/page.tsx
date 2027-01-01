@@ -3416,6 +3416,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
           ...(gateFramingS4S > 0 ? [{ name: woodGateFramingName(materialsDetails.railMaterial), priceKey: "Cedar S4S Gate Framing", qty: gateFramingS4S, unit: "ea" } as any] : []),
           ...(gateHingeKitsAdd > 0 ? [{ name: "Gate Hinge Kit", qty: gateHingeKitsAdd, unit: "ea" }] : []),
           ...(doubleGateKitsAdd > 0 ? [{ name: "Double gate kit", qty: doubleGateKitsAdd, unit: "ea" }] : []),
+          ...(materialsDetails.postCaps ? [{ name: "Post caps", qty: postsFence, unit: "ea" }] : []),
           ...(materialsDetails.arbor ? [{ name: "Arbor", qty: fixedOrZero(1), unit: "ea" }] : []),
           { name: "Disposal", qty: fixedOrZero(1), unit: "ea" },
           { name: "Delivery", qty: fixedOrZero(1), unit: "ea" },
