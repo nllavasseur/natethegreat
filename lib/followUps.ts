@@ -6,6 +6,7 @@ import { fetchQuotesEntries } from "@/lib/draftsStore";
 import { isPastEstimateAppointment } from "@/lib/quotesRange";
 import { readLast, recall, saveLast } from "@/lib/lastSeen";
 import { fetchBalances, owedOn, type Balance } from "@/lib/payments";
+import { isSameCustomer, phoneOf, plain } from "@/lib/sameCustomer";
 import { isNotSetUp, readSavedMe } from "@/lib/staff";
 import { supabase, supabaseConfigured } from "@/lib/supabaseClient";
 
@@ -25,13 +26,30 @@ export type FollowUp = { quote_id: string; until: string | null; by_name: string
 // sells shouldn't skip its review.
 export type Waiting = Quote & { why: "answer" | "book" | "quote" | "review" | "pay"; days: number; key: string; balance?: Balance };
 
+// The job this customer bought, so their other quotes don't need chasing. One made after that job was
+// last touched is for something new.
+function boughtInstead(quotes: Quote[]) {
+  const byPhone = new Map<string, Quote[]>();
+  const byName = new Map<string, Quote[]>();
+  const add = (map: Map<string, Quote[]>, key: string, q: Quote) => key && map.set(key, [...(map.get(key) ?? []), q]);
+  for (const q of quotes) {
+    if (q.status !== "sold" && q.status !== "complete") continue;
+    add(byPhone, phoneOf(q.phoneNumber), q);
+    add(byName, plain(q.customerName), q);
+  }
+  const who = (q: Quote) => ({ name: q.customerName, phone: q.phoneNumber, address: q.projectAddress });
+  return (q: Quote) => [...(byPhone.get(phoneOf(q.phoneNumber)) ?? []), ...(byName.get(plain(q.customerName)) ?? [])].find((b) => b.id !== q.id && (!q.createdAt || q.createdAt <= b.updatedAt) && isSameCustomer(who(q), who(b)));
+}
+
 // Longest wait first.
 export function waitingOn(quotes: Quote[], leadIds: Set<string>, now: number): Waiting[] {
+  const bought = boughtInstead(quotes);
   return quotes
     .flatMap((q): Waiting[] => {
       const days = Math.floor((now - (q.updatedAt || q.createdAt)) / DAY_MS);
       if (days > GIVE_UP_DAYS || !(q.customerName || q.phoneNumber)) return [];
       if (q.status === "complete") return days >= QUIET_DAYS ? [{ ...q, why: "review", days, key: `${q.id}:review` }] : [];
+      if ((q.status === "pending" || q.status === "estimate") && bought(q)) return [];
       if (q.status === "pending") return days >= QUIET_DAYS ? [{ ...q, why: "answer", days, key: q.id }] : [];
       // New leads have their own spot at the top of the page.
       if (q.status !== "estimate" || leadIds.has(q.id)) return [];
@@ -76,11 +94,17 @@ const LAST_KEY = "vf_last_follow_ups_v1";
 const byQuote = (marks: FollowUp[]) => new Map(marks.map((m) => [m.quote_id, m]));
 
 // Just what the list shows, so what's kept on the phone stays small.
-const slim = (loaded: any[], now: number) =>
-  waitingOn(newestQuotes([loaded]).map(toQuote), new Set(), now).map((q) => ({
+// The jobs that take other quotes off it are kept too.
+const slim = (loaded: any[], now: number) => {
+  const quotes = newestQuotes([loaded]).map(toQuote);
+  const bought = boughtInstead(quotes);
+  const waiting: Quote[] = waitingOn(quotes, new Set(), now);
+  const instead = quotes.flatMap((q) => (q.status === "pending" || q.status === "estimate" ? bought(q) ?? [] : []));
+  return [...new Map([...waiting, ...instead].map((q) => [q.id, q])).values()].map((q) => ({
     id: q.id, status: q.status, customerName: q.customerName, title: q.estimateTitle, projectAddress: q.projectAddress, phoneNumber: q.phoneNumber,
     scheduledAt: q.scheduledAt, totals: { total: q.total }, updatedAt: q.updatedAt, createdAt: q.createdAt
   }));
+};
 
 // known: quotes the page already has, which are newer right after a change there.
 export function useFollowUps(known: any[], leadIds: Set<string>) {

@@ -168,7 +168,7 @@ export default function FollowUps({ list, onClose }: { list: ReturnType<typeof u
           );
         }) : null}
       </div>
-      <div className="mt-2 text-[12px] text-[var(--muted)]">Quotes with no changes in {GIVE_UP_DAYS} days aren&apos;t listed.</div>
+      <div className="mt-2 text-[12px] text-[var(--muted)]">Quotes with no changes in {GIVE_UP_DAYS} days aren&apos;t listed. Once someone buys, neither are their other quotes.</div>
       <SecondaryButton className="mt-2 min-h-11" onClick={onClose}>Close</SecondaryButton>
       {paying ? <AddPayment job={paying} onClose={() => setPaying(null)} onDone={() => { setPaying(null); void reload(); }} /> : null}
     </Panel>
