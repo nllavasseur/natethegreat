@@ -1,5 +1,5 @@
 import { feetInches, inches } from "@/lib/tape";
-import { GRID, railGaps, SCALLOP, type WoodBuild } from "@/lib/woodSpecs";
+import { GRID, railGaps, SCALLOP, WEAVE_CAP, type WoodBuild } from "@/lib/woodSpecs";
 
 const WOODS: Array<[RegExp, string, string]> = [
   [/tone/i, "#b27a48", "#6d4524"],
@@ -14,7 +14,9 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
   const dark = b.wood === "Poplar" ? "#c7b581" : /cedar/i.test(b.wood) ? "#b0763f" : "#bfab75";
   const across = b.centersFt * 12;
   const p = b.postIn;
-  const tall = (b.isFramed || b.isFlush) && b.postTopIn ? b.postTopIn + (b.hasCap ? 1.5 : 0) : b.heightIn + (b.isFromRail && b.hasCap ? 1.5 : 0);
+  const isWeave = b.kind === "wood_basket_weave";
+  const capThick = isWeave ? WEAVE_CAP : 1.5;
+  const tall = (b.isFramed || b.isFlush) && b.postTopIn ? b.postTopIn + (b.hasCap ? capThick : 0) : b.heightIn + (b.isFromRail && b.hasCap ? 1.5 : 0);
   const [left, top] = [12, 20];
   const ground = top + tall;
   const right = left + across;
@@ -36,7 +38,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
   const over = isCapStyle ? 3.5 : b.hasPostCaps ? 3 : 0;
   // The part above the pickets on the fancier ones.
   const topBand = b.top === "grid" ? GRID.tall + 1.5 : b.top ? 13 : 0;
-  const capIn = b.hasCap ? 1.5 : 0;
+  const capIn = b.hasCap ? capThick : 0;
   const bodyTop = top + (isCapStyle ? over : capIn);
 
   // From the top of the post, not the cap or the pickets.
@@ -94,7 +96,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
       return (
         <>
           {Array.from({ length: b.boards }, (_, i) => {
-            const y = top + i * 5.5;
+            const y = bodyTop + i * 5.5;
             const stops = [inside[0], ...uprights, inside[1]];
             // In front of one upright, behind the next.
             return stops.slice(1).map((x, k) => {
@@ -103,8 +105,8 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
               return <path key={`${i}-${k}`} d={`M${stops[k]} ${y}Q${(stops[k] + x) / 2} ${y - bow} ${x} ${y}V${y + 5.5}Q${(stops[k] + x) / 2} ${y + 5.5 + bow} ${stops[k]} ${y + 5.5}Z`} {...(isFront ? wood : back)} />;
             });
           })}
-          {[inside[0], inside[1] - 1.5].map((x) => board(`e${x}`, x, top, 1.5, tall, back))}
-          {uprights.map((x, k) => Array.from({ length: b.boards }, (_, i) => ((i + k) % 2 ? board(`u${k}-${i}`, x - 0.75, top + i * 5.5, 1.5, 5.5, back) : null)))}
+          {[inside[0], inside[1] - 1.5].map((x) => board(`e${x}`, x, bodyTop, 1.5, b.postTopIn, back))}
+          {uprights.map((x, k) => Array.from({ length: b.boards }, (_, i) => ((i + k) % 2 ? board(`u${k}-${i}`, x - 0.75, bodyTop + i * 5.5, 1.5, 5.5, back) : null)))}
         </>
       );
     }
@@ -186,15 +188,25 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
       {b.isFramed || b.kind === "wood_basket_weave" || b.kind === "wood_wire_mesh" || b.kind === "wood_hog_wire" || b.kind === "wood_split_rail" ? [left, right].map((x) => board(`p${x}`, x - p / 2, bodyTop - over, p, ground - bodyTop + over)) : null}
       {b.kind === "wood_horizontal" ? [left, right].map((x) => board(`f${x}`, x - 2.75, bodyTop, 5.5, ground - bodyTop)) : null}
       {b.kind === "wood_four_rail_poplar" || b.kind === "wood_4_rail_wire_mesh" ? [left, right].map((x) => board(`f${x}`, x - 2.75, top - 1, 5.5, tall + 1)) : null}
-      {b.hasCap ? board("cap", left - p / 2 - 1, top, across + p + 2, 1.5) : null}
+      {b.hasCap ? board("cap", left - p / 2 - 1, top, across + p + 2, capThick) : null}
       {b.hasPostCaps ? [left, right].map((x) => <path key={`cap${x}`} d={`M${x - p / 2 - 1} ${bodyTop - over}h${p + 2}v-1.2l-${p / 2 + 1} -2.4l-${p / 2 + 1} 2.4Z`} {...wood} />) : null}
       {b.postTopIn && isBehind ? [left, right].map((x) => <rect key={`h${x}`} x={x - p / 2} y={postTop} width={p} height={ground - postTop} stroke={edge} strokeWidth="0.6" strokeDasharray="2 1.6" fill="none" />) : null}
       <path {...line} d={`M${left} ${ground + 12}H${right}M${left} ${ground + 9}v6M${right} ${ground + 9}v6`} />
       <text {...text} x={(left + right) / 2} y={ground + 20.5} textAnchor="middle">{across > 70 ? `${b.spacing}, center to center` : b.spacing}</text>
       {b.postTopIn || b.hasHeight ? (
         <>
-          <path {...line} d={`M${right + 10} ${b.postTopIn ? postTop : b.isFromRail ? bodyTop : top}V${ground}M${right + 7} ${b.postTopIn ? postTop : b.isFromRail ? bodyTop : top}h6M${right + 7} ${ground}h6`} />
-          <text {...text} x={right + 14} y={(ground + top) / 2 + 2}>{b.postTopIn || b.isFromRail ? inches(b.postTopIn || b.heightIn) : feetInches(tall)}</text>
+          <path {...line} d={`M${right + 10} ${b.postTopIn && !isWeave ? postTop : b.isFromRail ? bodyTop : top}V${ground}M${right + 7} ${b.postTopIn && !isWeave ? postTop : b.isFromRail ? bodyTop : top}h6M${right + 7} ${ground}h6`} />
+          <text {...text} x={right + 14} y={(ground + top) / 2 + 2}>{b.postTopIn || b.isFromRail ? inches(isWeave ? b.heightIn : b.postTopIn || b.heightIn) : feetInches(tall)}</text>
+        </>
+      ) : null}
+      {isWeave ? (
+        <>
+          <path {...line} d={`M${left + 22} ${bodyTop}V${ground}M${left + 19} ${bodyTop}h6M${left + 19} ${ground}h6`} />
+          {[[`${b.boards} boards, ${inches(b.postTopIn)}`, left + 27, (bodyTop + ground) / 2], [`1 flat on top, ${inches(WEAVE_CAP)}`, left + 27, top - 9]].map(([label, x, y]) => {
+            const w = String(label).length * size * 0.54 + 4;
+            return <g key={label}><rect x={x} y={Number(y) - 4.5} width={w} height="9" rx="1.5" fill="#eef3ea" stroke="#1b241d" strokeWidth="0.3" /><text {...text} x={Number(x) + w / 2} y={Number(y) + 2.2} textAnchor="middle">{label}</text></g>;
+          })}
+          <path {...line} d={`M${left + 22} ${top - 9}h5M${left + 22} ${top - 9}v8`} />
         </>
       ) : null}
       {b.top === "grid" ? (

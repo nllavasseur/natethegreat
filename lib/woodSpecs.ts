@@ -31,6 +31,8 @@ const CATTLE_PANEL = 50;
 // Between horizontal boards.
 const BOARD_GAP = 0.25;
 const BOARD = 5.5;
+// Basket weave: the last of its 14 boards lies flat on top, over the posts.
+export const WEAVE_CAP = 0.75;
 // Scalloped: how far it dips, then 1" to the top rail. Rails between the posts can sit lower
 // than 16' ones, which go by BOTTOM_RAIL.
 export const SCALLOP = 6;
@@ -250,8 +252,11 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     if (isCapped) panel(0.5, `2x4x16 top cap, ${lower(d.topCapMaterial || rail)}`);
     panel(22.5, `6' pickets, ${picket}`);
   } else if (kind === "wood_basket_weave") {
-    build.boards = 14;
-    build.heightIn = 14 * PICKET_IN;
+    build.boards = 13;
+    build.isFlush = true;
+    build.hasCap = true;
+    build.postTopIn = build.boards * BOARD;
+    build.heightIn = build.postTopIn + WEAVE_CAP;
     panel(14, `1x6x8 boards, ${lower(rail)}`);
     panel(3, `2x2x8, one at each post and one in the middle, ${lower(d.twoByTwoMaterial)}`);
   } else if (kind === "wood_hog_wire") {
@@ -341,8 +346,8 @@ export function woodSpec(name: string, details?: MaterialsDetails): Spec {
   const rows: Spec["rows"] = [];
   const add = (label: string, value: string | false | undefined) => value && rows.push([label, value]);
   if (b.isFromRail) add("Top rail", `${inches(b.heightIn)} from the ground to the top of it`);
-  else add("Height", b.hasHeight ? feet(b.heightIn) + (b.kind === "wood_basket_weave" ? ", 14 boards stacked" : "") : "");
-  add(b.kind === "wood_horizontal" ? "Top of the top board" : "Top of post", b.postTopIn > 0 && `${inches(b.postTopIn)} off the ground${(b.isFramed || b.isFlush) && b.hasCap ? ", with the top cap above that" : ""}${b.kind.startsWith("wood_shadowbox") ? `. Even with the top of the ${b.kind === "wood_shadowbox" ? "boards" : "pickets"}` : ""}`);
+  else add("Height", b.hasHeight ? (b.kind === "wood_basket_weave" ? `6' finished, ${inches(b.heightIn)} from the ground to the top of the flat board` : feet(b.heightIn)) : "");
+  add(b.kind === "wood_horizontal" ? "Top of the top board" : "Top of post", b.postTopIn > 0 && `${inches(b.postTopIn)} off the ground${(b.isFramed || b.isFlush) && b.hasCap ? (b.kind === "wood_basket_weave" ? ", even with the top of the stack. The flat board goes over it" : ", with the top cap above that") : ""}${b.kind.startsWith("wood_shadowbox") ? `. Even with the top of the ${b.kind === "wood_shadowbox" ? "boards" : "pickets"}` : ""}`);
   add("Post depth", b.depthIn > 0 && `${inches(b.depthIn)} in the ground`);
   const wanted = DEPTHS[d.postSize] ?? 0;
   add("Check the posts", b.postTopIn > 0 && wanted > 0 && !b.depthIn && `An ${d.postSize}' post is too short for ${inches(b.postTopIn)} up and ${inches(wanted)} down. It would only be ${inches(d.postSize * 12 - b.postTopIn)} in the ground. Ask Nate or Cam.`);
@@ -367,7 +372,8 @@ export function woodSpec(name: string, details?: MaterialsDetails): Spec {
   if (b.kind === "wood_basket_weave") {
     add("Rails", "None");
     add("2x2s", "Standing up, centered on each post, with one more woven into the middle");
-    add("Boards", `${inches(BOARD)} wide, stacked tight`);
+    add("Boards", `14 in each panel. ${b.boards} woven, ${inches(BOARD)} wide and stacked tight from the ground up: ${inches(b.postTopIn)}`);
+    add("", `The 14th lies flat on top to cap it: ${inches(WEAVE_CAP)} more, for ${inches(b.heightIn)}`);
   }
   if (b.kind === "wood_hog_wire") {
     add("Cattle panel", `${inches(CATTLE_PANEL)} tall, starting ${inches(OFF_GROUND)} off the ground`);
