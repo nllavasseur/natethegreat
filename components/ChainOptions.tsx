@@ -1,5 +1,6 @@
 "use client";
 
+import { GATE_LOOKS } from "@/lib/gateColors";
 import React from "react";
 import ChainDrawing from "@/components/ChainDrawing";
 import { Section, Tile } from "@/components/OptionTile";
@@ -78,8 +79,9 @@ export default function ChainOptions({ style, pick, gates, takeoff, unpriced, ha
       ) : null}
 
       {gates.map((g) => (
-        <label key={g.id} className="mt-3 grid gap-1 rounded-xl border border-[rgba(255,255,255,.16)] p-3 text-[13px] font-extrabold">
-          {g.kind === "double" ? "Double gate" : "Walk gate"} on {g.label}, opening
+        <label key={g.id} className={"mt-3 grid gap-1 overflow-hidden rounded-xl border-2 p-3 pt-0 text-[13px] font-extrabold " + GATE_LOOKS[g.kind].card}>
+          <span className={"-mx-3 mb-2 px-3 py-2 text-[15px] font-black " + GATE_LOOKS[g.kind].bar}>{GATE_LOOKS[g.kind].name} on {g.label}</span>
+          Opening
           <Select aria-label={`Segment ${g.label} gate width`} value={String(gateFt(p, g.id, g.kind))} onChange={(e) => set({ gateWidths: { ...p.gateWidths, [g.id]: Number(e.target.value) } })}>
             {(g.kind === "double" ? DOUBLE_WIDTHS : WALK_WIDTHS).map((w) => <option key={w} value={String(w)}>{w}&apos;</option>)}
           </Select>

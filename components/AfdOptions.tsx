@@ -7,6 +7,7 @@ import { Schematic, SpecsButton } from "@/components/Specs";
 import { Select } from "@/components/ui";
 import { ADD_ONS, addOnPart, addOnsFor, afdColor, afdColors, afdPart, afdPriceIn, archPart, capPart, CAPS, capsFor, colorPhoto, EXTRAS, extraPart, extrasFor, GATE_WIDTHS, gateExtras, gatePart, gateShape, gateWidth, has8ftPanels, isEstimated, panelFeet, SHAPES, shapesFor, type AddOn, type AfdStyle, type Gate } from "@/lib/aluminumDistributors";
 import { addOnSpec, capSpec, colorSpec, extraSpec, gateSpec, styleSpec } from "@/lib/aluminumSpecs";
+import { GATE_LOOKS } from "@/lib/gateColors";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { money } from "@/lib/money";
 
@@ -100,8 +101,9 @@ export default function AfdOptions({ style, height, panels, details, gates, pric
         const shapes = shapesFor(style, g.kind);
         const extras = g.kind === "double" && shape !== "flat" ? [] : extrasFor(style, g.kind);
         return (
-          <div key={g.id} className="mt-3 rounded-xl border border-[rgba(255,255,255,.16)] p-3">
-            <label className="grid gap-1 text-[13px] font-extrabold">{g.kind === "double" ? "Double gate" : "Walk gate"}{gates.length > 1 ? ` ${i + 1}` : ""}
+          <div key={g.id} className={"mt-3 overflow-hidden rounded-xl border-2 p-3 pt-0 " + GATE_LOOKS[g.kind].card}>
+            <div className={"-mx-3 mb-3 px-3 py-2 text-[15px] font-black " + GATE_LOOKS[g.kind].bar}>{GATE_LOOKS[g.kind].name}{gates.length > 1 ? ` ${i + 1}` : ""}</div>
+            <label className="grid gap-1 text-[13px] font-extrabold">Width
               <Select value={String(width)} onChange={(e) => onChange({ aluminumGateWidths: { ...details.aluminumGateWidths, [g.id]: Number(e.target.value) } })}>
                 {GATE_WIDTHS.filter((w) => g.kind === "walk" || w > 36).map((w) => (
                   <option key={w} value={w}>{g.kind === "double" ? `${w / 6}' wide, two ${w / 12}' sides` : `${w / 12}' wide`}, {cost(gatePart(style, height, g.kind, w, shape).key)}</option>

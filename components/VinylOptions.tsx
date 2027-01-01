@@ -51,7 +51,7 @@ export function Stepper({ label, value, onChange }: { label: string; value: numb
 const Heading = ({ children }: React.PropsWithChildren) => <div className="mt-4 mb-1 text-[13px] font-extrabold">{children}</div>;
 
 // Everything about a vinyl fence. change: may move to the nearest size that's sold. set: just this.
-export default function VinylOptions({ style, styleKey, details, allowed, runs, tools, otherGates, panels, posts, unpriced, priceOf, costs, onMaker, change, set }: {
+export default function VinylOptions({ style, styleKey, details, allowed, runs, tools, otherGates, panels, posts, unpriced, priceOf, costs, openGate, onMaker, change, set }: {
   style: string;
   styleKey: string;
   details: MaterialsDetails;
@@ -66,6 +66,7 @@ export default function VinylOptions({ style, styleKey, details, allowed, runs, 
   // What the estimate charges, which can be a price typed on the Price Sheet.
   priceOf: PriceOf;
   costs: Record<VinylDistributor, VinylCost> | null;
+  openGate: string;
   onMaker: (d: VinylDistributor) => void;
   change: (patch: Partial<MaterialsDetails>) => void;
   set: (patch: Partial<MaterialsDetails>) => void;
@@ -153,7 +154,7 @@ export default function VinylOptions({ style, styleKey, details, allowed, runs, 
         </>
       ) : null}
 
-      <GateRuns runs={runs} tools={tools} regular={(g) => <VinylGate fence={style} gate={g} pick={pick} details={details} priceOf={priceOf} set={set} />} />
+      <GateRuns runs={runs} tools={tools} openId={openGate} regular={(g) => <VinylGate fence={style} gate={g} pick={pick} details={details} priceOf={priceOf} set={set} />} />
       {isTheirs && canAssemble(styleKey, pick.height) && runs.some((r) => r.kind && !tools.gateAt(r.id)) ? (
         <div className="mt-3">
           <div className="text-[13px] font-extrabold">Put the gates together?</div>

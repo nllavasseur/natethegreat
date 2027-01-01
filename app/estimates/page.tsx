@@ -12015,6 +12015,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                         unpriced={vinylUnpriced.map((m) => m.name)}
                         priceOf={vinylPriceOf}
                         costs={vinylCosts}
+                        openGate={gateToShow}
                         onMaker={pickVinylMaker}
                         change={(patch) => changeVinyl(selectedStyle?.name ?? "", patch)}
                         set={(patch) => setMaterialsDetails((p) => ({ ...p, ...patch }))}
@@ -12344,7 +12345,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
 
                   {selectedFenceType === "wood" && gateRuns.some((r) => r.kind && driveTools.gateAt(r.id)) ? (
                     <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3 pt-0 lg:col-span-2">
-                      <GateRuns runs={gateRuns} tools={driveTools} />
+                      <GateRuns runs={gateRuns} tools={driveTools} openId={gateToShow} />
                     </div>
                   ) : null}
                   {selectedFenceType === "wood" ? (

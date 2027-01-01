@@ -6,6 +6,8 @@ import { Section, Tile } from "@/components/OptionTile";
 import { Input, PrimaryButton, Select } from "@/components/ui";
 import { besideGate, BUILDS, driveSizes, hingePriceId, isForPricing, toMake, newDriveGate, usualBuild, withBuild, type DriveBuild, type DriveGate, type DriveKind } from "@/lib/driveGate";
 import { openPhotos } from "@/components/PhotoHost";
+import { GATE_LOOKS } from "@/lib/gateColors";
+import { money } from "@/lib/money";
 import { HINGES, hingeOf, type Hinge } from "@/lib/hinges";
 import { drivePicture, hingePicture } from "@/lib/driveGatePrint";
 import { sixteenths } from "@/lib/tape";
@@ -234,9 +236,24 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
   );
 }
 
+// What's been built so far, for when it's closed.
+function driveSummary(gate: DriveGate, kind: DriveKind, feet: number, price: number): { text: string; isLeft: boolean; isNew?: boolean } {
+  const z = driveSizes(toMake(gate), kind, feet);
+  if (z.problems.length) return { text: `${BUILDS[gate.build].name}. Sizes still needed`, isLeft: true, isNew: true };
+  const size = `${BUILDS[gate.build].name}, ${kind === "double" ? "double" : "single"}, ${sixteenths(z.opening)} opening x ${sixteenths(z.height)} tall`;
+  return isForPricing(gate) ? { text: `${size}. Needs the post to post size`, isLeft: true } : price ? { text: `${size}, ${money(price)}`, isLeft: false } : { text: `${size}. No price yet`, isLeft: true };
+}
+
 // The runs with a gate. Which kind is picked beside the run's length on the estimate. regular: what one that
-// isn't a driveway gate shows. Without it, those aren't listed.
-export default function GateRuns({ runs, tools, regular }: { runs: GateRun[]; tools: DriveTools; regular?: (run: GateRun & { kind: DriveKind }) => React.ReactNode }) {
+// isn't a driveway gate shows. Without it, those aren't listed. openId: the one to open, from its shortcut.
+export default function GateRuns({ runs, tools, regular, openId = "" }: { runs: GateRun[]; tools: DriveTools; openId?: string; regular?: (run: GateRun & { kind: DriveKind }) => React.ReactNode }) {
+  // A driveway gate has a lot to it, so those start closed.
+  const [opened, setOpened] = React.useState<Record<string, boolean>>(openId ? { [openId]: true } : {});
+  const [asked, setAsked] = React.useState(openId);
+  if (asked !== openId) {
+    setAsked(openId);
+    if (openId) setOpened((p) => ({ ...p, [openId]: true }));
+  }
   const shown = runs.flatMap((run) => {
     const gate = run.kind ? tools.gateAt(run.id) : null;
     return run.kind && (gate || regular) ? [{ run: { ...run, kind: run.kind }, gate }] : [];
@@ -246,18 +263,39 @@ export default function GateRuns({ runs, tools, regular }: { runs: GateRun[]; to
     <>
       <div className="mt-5 text-[15px] font-black">Gates by run</div>
       {shown.length > 1 ? <div className="text-[13px]">Each one can be its own style and size.</div> : null}
-      {shown.map(({ run, gate }) => (
-        <div key={run.id} id={`drive-gate-${run.id}`} className="mt-3 scroll-mt-2 rounded-xl border border-[rgba(255,255,255,.16)] p-3">
-          <div className="text-[15px] font-black">Run {run.label}{run.feet ? `, ${run.feet}'` : ""}</div>
-          <div className="text-[13px] font-extrabold">{gate ? "Driveway gate" : run.kind === "double" ? "Double gate" : "Walk gate"}</div>
-          {gate ? (
-            <>
-              <Choices label="Size" value={run.kind} options={[["walk", "Single"], ["double", "Double"]]} onPick={(k) => tools.setKind(run.id, k)} />
-              <Builder run={run} kind={run.kind} gate={gate} tools={tools} />
-            </>
-          ) : regular?.(run)}
-        </div>
-      ))}
+      {shown.map(({ run, gate }) => {
+        const look = GATE_LOOKS[gate ? "drive" : run.kind];
+        const isOpen = opened[run.id] ?? !gate;
+        const toggle = () => setOpened((p) => ({ ...p, [run.id]: !isOpen }));
+        const about = gate ? driveSummary(gate, run.kind, run.feet, tools.priceAt(run.id)) : null;
+        return (
+          <div key={run.id} id={`drive-gate-${run.id}`} className={"mt-3 scroll-mt-2 overflow-hidden rounded-xl border-2 " + look.card}>
+            <button type="button" data-no-swipe="true" aria-expanded={isOpen} onClick={toggle} className={"flex min-h-12 w-full items-center justify-between gap-3 px-3 py-2 text-left " + look.bar}>
+              <span className="min-w-0">
+                <span className="block text-[15px] font-black">{look.name}</span>
+                <span className="block text-[13px] font-extrabold">Run {run.label}{run.feet ? `, ${run.feet}'` : ""}</span>
+                {about && !isOpen ? <span className={"block text-[13px] " + (about.isLeft ? "font-extrabold text-[rgb(255,225,90)]" : "")}>{about.text}</span> : null}
+              </span>
+              <span className="shrink-0 text-[14px] font-extrabold underline underline-offset-2">{isOpen ? "Close" : about?.isNew ? "Build it" : "Open"}</span>
+            </button>
+            {isOpen ? (
+              <div className="p-3 pt-0">
+                {gate ? (
+                  <>
+                    <Choices label="Size" value={run.kind} options={[["walk", "Single"], ["double", "Double"]]} onPick={(k) => tools.setKind(run.id, k)} />
+                    <Builder run={run} kind={run.kind} gate={gate} tools={tools} />
+                    <button type="button" data-no-swipe="true" onClick={() => {
+                      toggle();
+                      // It's a long way back up.
+                      window.requestAnimationFrame(() => document.getElementById(`drive-gate-${run.id}`)?.scrollIntoView({ block: "nearest" }));
+                    }} className={"mt-2 min-h-11 w-full rounded-xl border-2 text-[14px] font-extrabold " + look.card}>Close this gate</button>
+                  </>
+                ) : regular?.(run)}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
     </>
   );
 }
