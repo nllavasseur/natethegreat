@@ -83,6 +83,7 @@ function woodRows(b: CrewBuild, design: CrewDesign | null): BuildRow[] {
   if (TRIMMED.includes(kind) && d.pictureFrameTrimPieces) {
     const material = d.pictureFrameTrimMaterial || d.trimMaterial;
     add("Trim", `${d.pictureFrameTrimPieces} pieces per panel${material ? `, ${material.toLowerCase()}` : ""}`, changed("pictureFrameTrimPieces", "pictureFrameTrimMaterial"));
+    if (d.pictureFrameMiddle === "center" && d.pictureFrameTrimPieces === 3) add("Middle rail", "Centered", true);
   }
   const isHorizontal = kind === "wood_horizontal" || (kind === "wood_standard" && d.takeoffPreset === "horizontal_cedar");
   if (WITH_HEIGHT.includes(kind) && d.vinylPanelHeightFt) {

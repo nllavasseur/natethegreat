@@ -1,5 +1,5 @@
 import { gapText, hingeOf, LATCHES, type HingeKey, type Latch, type LatchKey } from "@/lib/hinges";
-import { woodStyleKind } from "@/lib/materialsDetails";
+import { woodStyleKind, type MaterialsDetails } from "@/lib/materialsDetails";
 import { openerLines, wiringPriceId, withWiring, type Load, type OpenerPick } from "@/lib/openers";
 import { sixteenths } from "@/lib/tape";
 
@@ -314,11 +314,11 @@ export function driveAt<T>(cards: Card[], cardId: unknown, id: string, key: "dri
   }
   return null;
 }
-// The gate, knowing the fence it's in.
+// The gate, knowing the fence it's in. A picture framed one with its middle rail centered has the gate's centered too.
 export function driveGateAt(cards: Card[], cardId: unknown, id: string): DriveGate | null {
   const gate = driveAt<DriveGate>(cards, cardId, id, "driveGates");
   const own = cards.find((c) => c.id === cardId) ?? cards[0];
-  return gate && { ...gate, isFramed: own?.fenceType === "wood" && isPictureFramedKind(woodStyleKind(own.selectedStyle?.name)) };
+  return gate && { ...gate, isFramed: own?.fenceType === "wood" && isPictureFramedKind(woodStyleKind(own.selectedStyle?.name)) && (own.materialsDetails as Partial<MaterialsDetails> | undefined)?.pictureFrameMiddle !== "center" };
 }
 // Every driveway gate on a job. cards: its fences, the first one being where a run with no card goes.
 export function driveRuns(segments: unknown, cards: Card[]): DriveRun[] {

@@ -35,7 +35,7 @@ import { withoutDoubledStiffeners } from "@/lib/vinylStiffeners";
 import VinylSheet from "@/components/VinylSheet";
 import WoodSheet from "@/components/WoodSheet";
 import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
-import { hasWoodSpec, isHeightLookOnly, woodPhoto, woodTitle } from "@/lib/woodSpecs";
+import { canPickMiddle, hasWoodSpec, isHeightLookOnly, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import { CloseX } from "@/components/CloseX";
 import VinylDistributorPicker, { type VinylCost } from "@/components/VinylDistributorPicker";
 import { ASSEMBLY, canAssemble, HOMESTEAD_SHIPPING, HOMESTEAD_STYLES, homesteadStyle, isHomestead, VINYL_DISTRIBUTORS, type VinylDistributor } from "@/lib/homestead";
@@ -13059,6 +13059,18 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                                   </div>
                                 </div>
                               </div>
+                              {selectedStyle && canPickMiddle(selectedStyle.name, materialsDetails) ? (
+                                <div className="mt-3" role="group" aria-label="Middle rail">
+                                  <div className="text-[13px] font-extrabold mb-1">Middle rail</div>
+                                  <div className="grid grid-cols-2 gap-2">
+                                    {([["22", '22" from the top'], ["center", "Centered"]] as const).map(([key, label]) => {
+                                      const isOn = (materialsDetails.pictureFrameMiddle ?? "22") === key;
+                                      return <button key={key} type="button" data-no-swipe="true" aria-pressed={isOn} onClick={() => setMaterialsDetails((p) => ({ ...p, pictureFrameMiddle: key }))} className={"min-h-11 w-full rounded-xl px-2 text-[15px] border font-extrabold " + (isOn ? "bg-[rgba(255,214,10,.34)] border-[rgba(255,214,10,.65)] text-[rgba(255,244,200,.98)]" : "bg-[rgba(255,255,255,.06)] border-[rgba(255,255,255,.12)]")}>{label}</button>;
+                                    })}
+                                  </div>
+                                  <div className="mt-1 text-[12px]">The Specs drawing and rail spacing follow this. It doesn&apos;t change the price.</div>
+                                </div>
+                              ) : null}
                             </div>
                           ) : null}
 

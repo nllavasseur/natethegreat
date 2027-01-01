@@ -1,5 +1,5 @@
 import { feetInches, inches } from "@/lib/tape";
-import { GRID, SCALLOP, type WoodBuild } from "@/lib/woodSpecs";
+import { GRID, railGaps, SCALLOP, type WoodBuild } from "@/lib/woodSpecs";
 
 const WOODS: Array<[RegExp, string, string]> = [
   [/tone/i, "#b27a48", "#6d4524"],
@@ -35,7 +35,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
   const isCapStyle = b.isFramed && b.hasPostCaps;
   const over = isCapStyle ? 3.5 : b.hasPostCaps ? 3 : 0;
   // The part above the pickets on the fancier ones.
-  const topBand = b.top === "grid" ? GRID.tall + 3.3 : b.top ? 13 : 0;
+  const topBand = b.top === "grid" ? GRID.tall + 1.5 : b.top ? 13 : 0;
   const capIn = b.hasCap ? 1.5 : 0;
   const bodyTop = top + (isCapStyle ? over : capIn);
 
@@ -43,6 +43,11 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
   const postTop = b.postTopIn ? ground - b.postTopIn : bodyTop - over;
   const markTop = b.isFromRail ? bodyTop : postTop;
   const markOf = (what: string) => b.marks.find((m) => m.what.includes(what));
+
+  // Rails this close together need their sizes out by the posts, or they land on each other.
+  const isTight = b.isFromRail && b.rails > 2;
+  const markX = left + (isTight ? 7 : 26);
+  const gapX = right - (isTight ? 7 : 14);
 
   const pickets = (from: number, to: number, y: number, bottom: number) => {
     if (!b.pickets) return null;
@@ -122,7 +127,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
         <>
           {pickets(inside[0], inside[1], b.top ? start + 1 : bodyTop, ground - 2)}
           {b.top ? <rect x={inside[0]} y={bodyTop} width={inside[1] - inside[0]} height={topBand} fill="#eef3ea" /> : null}
-          {b.top === "grid" ? [0, 1, 2].map((n) => board(`g${n}`, inside[0], bodyTop + 1.8 + n * (GRID.gap + 1.5), inside[1] - inside[0], 1.5)) : null}
+          {b.top === "grid" ? [0, 1, 2].map((n) => board(`g${n}`, inside[0], bodyTop + n * (GRID.gap + 1.5), inside[1] - inside[0], 1.5)) : null}
           {b.top === "grid" ? spindles.map((x) => board(`s${x}`, x, bodyTop, 1.5, topBand)) : null}
           {b.top === "spindles" ? Array.from({ length: Math.floor((inside[1] - inside[0]) / 5) }, (_, i) => board(`s${i}`, inside[0] + 3.5 + i * 5, bodyTop, 1.5, topBand)) : null}
           {b.top === "lattice" ? (
@@ -135,7 +140,7 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
               })}
             </g>
           ) : null}
-          {board("top", inside[0], bodyTop, inside[1] - inside[0], b.top ? 1.8 : 3.5)}
+          {b.top === "grid" ? null : board("top", inside[0], bodyTop, inside[1] - inside[0], b.top ? 1.8 : 3.5)}
           {b.top === "lattice" ? board("under", inside[0], start - 1.5, inside[1] - inside[0], 3.5) : null}
           {b.top === "grid" || b.top === "spindles" ? <>{board("under", inside[0], start, inside[1] - inside[0], 3.5)}{board("shelf", inside[0], start - 1.5, inside[1] - inside[0], 1.5)}</> : null}
           {b.hasMiddle ? board("mid", inside[0], markOf("middle") ? postTop + markOf("middle")!.at : (start + bottomRail) / 2, inside[1] - inside[0], 3.5) : null}
@@ -194,9 +199,9 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
       ) : null}
       {b.top === "grid" ? (
         <>
-          <path {...line} d={`M${right - 14} ${bodyTop + 1.8}v${GRID.tall}m-3 0h6m-3 ${-GRID.tall}m-3 0h6`} />
-          <rect x={right - 34} y={bodyTop + 1.8 + GRID.tall / 2 - 4.5} width="17" height="9" rx="1.5" fill="#eef3ea" stroke="#1b241d" strokeWidth="0.3" />
-          <text {...text} x={right - 25.5} y={bodyTop + 1.8 + GRID.tall / 2 + 2.2} textAnchor="middle">{inches(GRID.tall)}</text>
+          <path {...line} d={`M${right - 14} ${bodyTop}v${GRID.tall}m-3 0h6m-3 ${-GRID.tall}m-3 0h6`} />
+          <rect x={right - 34} y={bodyTop + GRID.tall / 2 - 4.5} width="17" height="9" rx="1.5" fill="#eef3ea" stroke="#1b241d" strokeWidth="0.3" />
+          <text {...text} x={right - 25.5} y={bodyTop + GRID.tall / 2 + 2.2} textAnchor="middle">{inches(GRID.tall)}</text>
         </>
       ) : null}
       {b.depthIn ? (
@@ -207,20 +212,32 @@ export default function WoodDrawing({ build: b, label }: { build: WoodBuild; lab
       ) : null}
       {b.marks.length ? (
         <>
-          <path {...line} d={`M${left + 26} ${markTop}V${markTop + b.marks.at(-1)!.at}M${left + 23} ${markTop}h6`} />
+          <path {...line} d={`M${markX} ${markTop}V${markTop + b.marks.at(-1)!.at}M${markX - 3} ${markTop}h6`} />
           {b.marks.map((m) => {
             const label = inches(m.at);
             const w = label.length * size * 0.56 + 4;
             return (
               <g key={m.at}>
-                <path {...line} d={`M${left + 23} ${markTop + m.at}h6`} />
-                <rect x={left + 31} y={markTop + m.at - 4.5} width={w} height="9" rx="1.5" fill="#eef3ea" stroke="#1b241d" strokeWidth="0.3" />
-                <text {...text} x={left + 31 + w / 2} y={markTop + m.at + 2.2} textAnchor="middle">{label}</text>
+                <path {...line} d={`M${markX - 3} ${markTop + m.at}h6`} />
+                <rect x={markX + 5} y={markTop + m.at - 4.5} width={w} height="9" rx="1.5" fill="#eef3ea" stroke="#1b241d" strokeWidth="0.3" />
+                <text {...text} x={markX + 5 + w / 2} y={markTop + m.at + 2.2} textAnchor="middle">{label}</text>
               </g>
             );
           })}
         </>
       ) : null}
+      {railGaps(b).map((g) => {
+        const label = inches(g.to - g.from);
+        const w = label.length * size * 0.56 + 4;
+        const middle = markTop + (g.from + g.to) / 2;
+        return (
+          <g key={`gap${g.from}`}>
+            <path {...line} d={`M${gapX} ${markTop + g.from}V${markTop + g.to}M${gapX - 3} ${markTop + g.from}h6M${gapX - 3} ${markTop + g.to}h6`} />
+            <rect x={gapX - 3 - w} y={middle - 4.5} width={w} height="9" rx="1.5" fill="#eef3ea" stroke="#1b241d" strokeWidth="0.3" />
+            <text {...text} x={gapX - 3 - w / 2} y={middle + 2.2} textAnchor="middle">{label}</text>
+          </g>
+        );
+      })}
       {above}
     </svg>
   );

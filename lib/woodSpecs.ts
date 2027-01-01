@@ -12,6 +12,10 @@ const FOUR_INCH = 3.5;
 const OFF_GROUND = 2;
 const RAIL = 3.5;
 const MIDDLE_IN = 22;
+// A 2x4 laid flat.
+const FLAT = 1.5;
+// Nate's numbers for Niko. The gaps are inside to inside.
+export const GRID = { tall: 12, gap: 3.75 };
 // With post caps the post is this much taller: 1 1/2" for the 2x4 on top of the rail and trim, 2" for the cap to sit on.
 const CAP_POST = 3.5;
 // Standard: 68" of post for a 6' fence, with pickets 4" past it. Top rail 2" down the post,
@@ -191,8 +195,13 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
     build.postTopIn = build.heightIn + OFF_GROUND + above;
     const bottom = build.postTopIn - OFF_GROUND - RAIL;
     if (caps) build.marks.push({ at: above, what: "top of the rail and trim, with a 2x4 flat on top of it" });
-    // Nate hasn't given the middle for ones with a design at the top.
-    if (build.hasMiddle && !build.top) build.marks.push({ at: above + MIDDLE_IN, what: "top of the middle trim" });
+    // Niko: the grid, a flat 2x4, the upper rail on its edge, then the middle one centered between that and the bottom.
+    if (build.top === "grid" && !caps) {
+      const upper = GRID.tall + FLAT;
+      build.marks.push({ at: upper, what: "top of the upper rail, under the flat 2x4" }, { at: (upper + bottom) / 2, what: "top of the middle rail, centered in the pickets" });
+    }
+    // Nate hasn't given the middle for the others with a design at the top.
+    if (build.hasMiddle && !build.top) build.marks.push(d.pictureFrameMiddle === "center" ? { at: (above + bottom) / 2, what: "top of the middle trim, centered" } : { at: above + MIDDLE_IN, what: "top of the middle trim" });
     if (build.isMiddleBehind) build.marks.push({ at: (above + bottom) / 2, what: "top of the middle 2x4, centered" });
     build.marks.push({ at: bottom, what: "top of the bottom rail" });
     panel(build.rails, `2x4x8 rails, ${lower(rail)}`);
@@ -284,7 +293,8 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
   }
   // Not a depth that post can reach.
   if (build.postTopIn + build.depthIn > d.postSize * 12) build.depthIn = 0;
-  if (build.mesh === "roll" && kind !== "wood_split_rail") {
+  // The rails go in the same places with or without the wire.
+  if (kind === "wood_four_rail_poplar" || kind === "wood_4_rail_wire_mesh" || (build.mesh === "roll" && kind !== "wood_split_rail")) {
     build.heightIn = OFF_GROUND + WIRE;
     build.hasHeight = true;
     build.isFromRail = true;
@@ -309,8 +319,22 @@ function amount({ qty, item, each }: Part) {
   return `(1) ${item}, for every ${Math.round((1 / qty) * 10) / 10} ${each}s`;
 }
 
-// Nate's numbers for Niko. The gaps are inside to inside.
-export const GRID = { tall: 12, gap: 3.75 };
+// Picture framed with three pieces of trim, and nothing at the top to work around.
+export const canPickMiddle = (name: string, d: MaterialsDetails) => {
+  const { build } = woodBuild(name, d);
+  return build.isFramed && build.hasMiddle && !build.top;
+};
+// The open space between each rail and the next, down from the same place as the marks. Empty when Nate hasn't said where one goes.
+const NO_SPACING = ["wood_horizontal", "wood_basket_weave", "wood_split_rail"];
+export function railGaps(b: WoodBuild): Array<{ from: number; to: number; names: [string, string]; step: number }> {
+  if (NO_SPACING.includes(b.kind) || (b.top && (b.top !== "grid" || b.hasPostCaps))) return [];
+  const spots = b.marks.map((m) => ({ at: m.at, name: m.what.match(/upper|middle|bottom|rail \d/)?.[0] ?? "top" }));
+  // Even with the top of the post, or what it's measured from.
+  if (!spots.some((s) => s.name === "top" || s.name === "upper")) spots.unshift({ at: 0, name: "top" });
+  if (spots.at(-1)?.name !== "bottom") return [];
+  const tall = b.isFromRail ? BOARD : RAIL;
+  return spots.slice(1).map((s, i) => ({ from: spots[i].at + tall, to: s.at, names: [spots[i].name, s.name], step: s.at - spots[i].at }));
+}
 const TOPS = { grid: "2x2 grid", spindles: "2x2 spindles", lattice: "lattice" };
 export function woodSpec(name: string, details?: MaterialsDetails): Spec {
   const { build: b, parts, d } = woodBuild(name, details);
@@ -351,7 +375,15 @@ export function woodSpec(name: string, details?: MaterialsDetails): Spec {
     add("Top cap", b.hasCap && "A 2x4 laid flat across the posts and the top rail");
   }
   if (b.kind === "wood_split_rail") add("Rail heights", "Set by the holes in the posts");
-  if (b.top === "grid" || b.top === "spindles") add("Rails", `One at the bottom and one at the top of the cut pickets, with a 2x4 flat on top of that. The ${b.top === "grid" ? "lattice sits" : "spindles sit"} on the flat 2x4. No middle rail, the board across the middle is only trim`);
+  const gaps = railGaps(b);
+  const isEven = gaps.length > 1 && gaps.every((g) => Math.abs(g.step - gaps[0].step) < 0.01);
+  (isEven ? gaps.slice(0, 1) : gaps).forEach((g, i) => add(i ? "" : "Between the rails", `${inches(g.to - g.from)} ${isEven ? "between each one" : `between the ${g.names[0]} and ${g.names[1]} rails`}, ${inches(g.step)} from top to top`));
+  add("Between the rails", !gaps.length && Boolean(b.top) && `Not set yet. It depends on how tall the ${b.top === "grid" ? "top section is" : b.top === "lattice" ? "lattice is" : "spindles are"}, so ask Nate or Cam`);
+  if (b.top === "grid") {
+    add("Rails", `${b.rails} 2x4s in each panel`);
+    ["Bottom rail", "Middle rail, centered in the pickets", "Upper rail, at the top of the cut pickets", `One laid flat on the upper rail. The 2x2 grid sits on it${b.hasCap ? ", and the top cap goes over the grid" : ""}`, ...(b.hasPostCaps ? ["One laid flat on top"] : [])].forEach((v, i) => add("", `${i + 1}. ${v}`));
+  }
+  if (b.top === "spindles") add("Rails", "One at the bottom and one at the top of the cut pickets, with a 2x4 flat on top of that. The spindles sit on the flat 2x4. No middle rail, the board across the middle is only trim");
   add("Post spacing", `${b.spacing}, center to center`);
   add("Posts", b.kind === "wood_split_rail" ? `Split rail posts, ${b.rails} hole, ${d.splitRailMaterial.toLowerCase()}` : `${d.postDim} x ${d.postSize}', ${d.postType.toLowerCase()}`);
   if (b.pickets) {
