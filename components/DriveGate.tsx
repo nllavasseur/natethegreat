@@ -122,8 +122,8 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
       <div className="mt-1 text-[12px]">{BUILDS[g.build].about}</div>
 
       <Choices label="I measured the" value={g.by} options={[["opening", "Opening between posts"], ["size", "Finished gate size"]]} onPick={(by) => set(by === g.by ? {} : by === "size" ? { by, leaf: g.opening === null ? g.leaf : z.leaf } : { by, opening: g.leaf === null ? g.opening : z.opening })} />
-      {byOpening ? <Measure key="opening" label={isVinyl ? "Opening, vinyl sleeve to sleeve" : "Opening between the posts"} value={g.opening} onChange={(opening) => set({ opening })} /> : <Measure key="leaf" label={isDouble ? "Width of each side" : "Gate width"} value={g.leaf} onChange={(leaf) => set({ leaf })} />}
-      {(byOpening ? g.opening : g.leaf) !== null ? <div className="mt-1 text-[13px] font-extrabold">{byOpening ? `${isDouble ? "Each side" : "The gate"} is ${sixteenths(z.leaf)}` : `It needs a ${sixteenths(z.opening)} opening`}{isVinyl ? `, with ${sixteenths(z.steelOpening)} between the steel posts` : ""}.</div> : null}
+      {byOpening ? <Measure key="opening" label="Opening between the posts" note={isVinyl ? "Between the finished posts, with the vinyl on." : undefined} value={g.opening} onChange={(opening) => set({ opening })} /> : <Measure key="leaf" label={isDouble ? "Width of each side" : "Gate width"} value={g.leaf} onChange={(leaf) => set({ leaf })} />}
+      {(byOpening ? g.opening : g.leaf) !== null ? <div className="mt-1 text-[13px] font-extrabold">{byOpening ? `${isDouble ? "Each side" : "The gate"} is ${sixteenths(z.leaf)}` : `It needs a ${sixteenths(z.opening)} opening`}.</div> : null}
       <Measure label="Gate height" value={g.height} onChange={(height) => set({ height })} />
       <Measure label="Gap at the ground" value={g.groundGap} onChange={(groundGap) => set({ groundGap })} />
       <div className={isDouble ? "grid grid-cols-2 gap-3" : ""}>
@@ -145,7 +145,7 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
       {g.postsFirst ? (
         <div className="mt-2 rounded-xl border border-[rgba(255,160,70,.6)] bg-[rgba(255,140,40,.14)] p-3 pt-1">
           <Measure label="Post to post, once they're set" value={g.measured ?? null} onChange={(measured) => set({ measured })} />
-          {isVinyl ? <Choices label="Measured between the" value={g.measuredTo ?? "steel"} options={[["steel", "Steel posts"], ["sleeve", "Vinyl sleeves"]]} onPick={(measuredTo) => set({ measuredTo })} /> : null}
+          {isVinyl ? <Choices label="Was the vinyl on the posts when you measured?" value={g.measuredTo ?? "steel"} options={[["steel", "No, bare steel"], ["sleeve", "Yes, vinyl on"]]} onPick={(measuredTo) => set({ measuredTo })} /> : null}
           <div role="status" className="mt-2 text-[13px] font-extrabold">{isForPricing(g) ? "Until you type this, the print says FOR PRICING ONLY, DO NOT CUT." : `${isDouble ? "Each side gets made" : "The gate gets made"} ${sixteenths(made.leaf)}.${z.problems.length || Math.abs(off) < 0.03 ? "" : ` The posts are ${sixteenths(Math.abs(off))} ${off > 0 ? "wider" : "closer"} than planned.${Math.abs(off) > 6 ? " Double-check that." : ""}`}`}</div>
           <div className="mt-1 text-[12px]">This is only for the print. It doesn&apos;t change the price or the materials.</div>
         </div>

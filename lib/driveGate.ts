@@ -57,6 +57,10 @@ export const BUILDS: Record<DriveBuild, { name: string; about: string }> = {
 export const POST = 4;
 // The vinyl post that slides over the steel one.
 export const SLEEVE = 5;
+// It's pushed tight to the steel on the gate's side, so only its wall is in the opening: .150" by Weatherables.
+export const SLEEVE_WALL = 0.15;
+// Both posts', to the sixteenth.
+const SLEEVES_ON = 0.3125;
 const STICK_IN = 240;
 const KERF = 0.125;
 export const PANEL_ROOM = 0.5;
@@ -92,7 +96,6 @@ export type DriveSizes = {
   // Outside of what's seen: the vinyl sleeve, or the steel.
   postWide: number;
   postLength: number;
-  steelOpening: number;
   midRail: number;
   hingeTop: number;
   hingeBottom: number;
@@ -213,12 +216,12 @@ export function driveSizes(g: DriveGate, kind: DriveKind, feet = 0): DriveSizes 
     }
   }
   cuts.push({ piece: "Posts", size: `4" x 4" x ${wall(postWall)} ${isVinyl ? "steel" : "galvanized"} tube`, each: 0, total: 2, length: postLength, ends: "Square" });
-  return { sides, opening, leaf, height, postGap, middleGap, groundGap, postWide, postLength, steelOpening: opening + postWide - POST, midRail, hingeTop, hingeBottom, tubes, brace, panel, overlap, cuts, problems, warnings };
+  return { sides, opening, leaf, height, postGap, middleGap, groundGap, postWide, postLength, midRail, hingeTop, hingeBottom, tubes, brace, panel, overlap, cuts, problems, warnings };
 }
 
 // The gate to make: to fit the posts once they're measured.
 export const toMake = (g: DriveGate): DriveGate =>
-  g.postsFirst && g.measured != null ? { ...g, by: "opening", opening: g.measured - (g.build === "vinyl" && g.measuredTo !== "sleeve" ? SLEEVE - POST : 0) } : g;
+  g.postsFirst && g.measured != null ? { ...g, by: "opening", opening: g.measured - (g.build === "vinyl" && g.measuredTo !== "sleeve" ? SLEEVES_ON : 0) } : g;
 // Good for a price, but not to cut from yet.
 export const isForPricing = (g: DriveGate) => Boolean(g.postsFirst) && g.measured == null;
 

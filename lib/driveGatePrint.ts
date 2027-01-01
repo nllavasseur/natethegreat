@@ -1,4 +1,4 @@
-import { BUILDS, driveSizes, isForPricing, toMake, PANEL_ROOM, POST, SCREW_IN, type DriveGate, type DriveKind, type DriveSizes } from "@/lib/driveGate";
+import { BUILDS, driveSizes, isForPricing, toMake, PANEL_ROOM, POST, SCREW_IN, SLEEVE_WALL, type DriveGate, type DriveKind, type DriveSizes } from "@/lib/driveGate";
 import { NATHAN } from "@/lib/salesperson";
 import { sixteenths } from "@/lib/tape";
 
@@ -88,7 +88,7 @@ function front(g: DriveGate, z: DriveSizes, x: number, y: number, s: number) {
   const out = [rect(x - 26, ground, end - x + 52, foot - ground + 8, `fill="#e9dfc9"`), line(x - 26, ground, end + 26, ground, `stroke="#5d7a45" stroke-width="3"`)];
   for (const p of posts) {
     out.push(rect(p - 4 * s, ground, (z.postWide + 8) * s, foot - ground + 4, `fill="#c4c1b8" stroke="#918e84" stroke-width=".8"`));
-    if (g.build === "vinyl") out.push(rect(p, y, z.postWide * s, ground - y, `fill="#fbfbf8" stroke="#8d958f" stroke-width="1"`), rect(p + 0.5 * s, y + 1, POST * s, foot - y, `fill="none" stroke="${edge}" stroke-width="1" stroke-dasharray="4 3"`));
+    if (g.build === "vinyl") out.push(rect(p, y, z.postWide * s, ground - y, `fill="#fbfbf8" stroke="#8d958f" stroke-width="1"`), rect(p === posts[0] ? p + (z.postWide - SLEEVE_WALL - POST) * s : p + SLEEVE_WALL * s, y + 1, POST * s, foot - y, `fill="none" stroke="${edge}" stroke-width="1" stroke-dasharray="4 3"`));
     else out.push(rect(p, y, z.postWide * s, foot - y, `fill="${fill}" stroke="${edge}" stroke-width="1"`));
   }
   starts.forEach((at, i) => {
@@ -159,7 +159,7 @@ function firstPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob) 
   const inner: [number, number] = [f.posts[0] + z.postWide * s, f.posts[1]];
   const out = [words(PAD, 134, "From the street", { size: 14, bold: true }), f.art];
   for (const at of inner) out.push(line(at, 158, at, 204, thin));
-  out.push(across(inner[0], inner[1], 162, `Opening ${sixteenths(z.opening)}${isVinyl ? ", sleeve to sleeve" : ""}${isForPricing(g) ? ", planned" : g.postsFirst ? ", measured" : ""}`));
+  out.push(across(inner[0], inner[1], 162, `Opening ${sixteenths(z.opening)}${isForPricing(g) ? ", planned" : g.postsFirst ? ", measured" : ""}`));
   f.starts.forEach((at) => {
     out.push(line(at, 180, at, f.top, thin), line(at + z.leaf * s, 180, at + z.leaf * s, f.top, thin), across(at, at + z.leaf * s, 186, sixteenths(z.leaf), z.leaf * s < 170 ? 11 : 13));
   });
@@ -192,7 +192,7 @@ function firstPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob) 
   const planEnd = isIn ? wallY + 34 : wallY + z.leaf * q + 20;
   out.push(words(PAGE_W / 2, planEnd, "STREET SIDE", { size: 12, bold: true, at: "middle" }));
 
-  const post = `4" x 4" x ${sixteenths(g.postWall ?? 0)} ${isVinyl ? "steel" : "galvanized"}, ${sixteenths(z.postLength)} long`;
+  const post = `4" x 4" x ${sixteenths(g.postWall ?? 0)} ${isVinyl ? "steel" : "galvanized"}, ${sixteenths(z.postLength)} long${isVinyl ? ". Vinyl sleeves go over them" : ""}`;
   const facts: Array<[string, string]> = [
     ["Build", BUILDS[g.build].name],
     ["Quantity", kind === "double" ? "1 double gate (2 sides)" : "1 single gate"],
@@ -200,7 +200,6 @@ function firstPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob) 
     kind === "double" ? ["Opens first", `${g.first === "left" ? "Left" : "Right"} side, seen from the street`] : ["Hinges on", `${g.hinge === "left" ? "Left" : "Right"}, seen from the street`],
     ["Gaps", [`${sixteenths(z.postGap)} at each post`, z.sides === 2 ? `${sixteenths(z.middleGap)} in the middle` : "", `${sixteenths(z.groundGap)} at the ground`].filter(Boolean).join(", ")],
     ["Posts (2)", g.postsFirst ? `Set by Vasseur Fencing. Do not make. ${isForPricing(g) ? "Gate is made to fit them" : "Measured post to post"}` : isVinyl || g.postsIncluded ? post : `${post}. Not by fabricator`],
-    ...(isVinyl ? [["Steel to steel", `${sixteenths(z.steelOpening)} between the steel posts. 5" vinyl sleeves slide over them`] as [string, string]] : []),
     ["Hinges", g.hinges === "weld" ? `Welded${isVinyl ? "" : ", pin style"}. Centers ${sixteenths(z.hingeTop)} from the top and ${sixteenths(z.hingeBottom)} from the bottom of each side` : "Bolt-on, by Vasseur Fencing. Do not weld. Shown for reference"],
     ...(isVinyl && g.coat ? [["Finish", g.coat !== "none" ? `Powder coat${g.coatColor?.trim() ? `, ${g.coatColor.trim().toLowerCase()}` : ""}, after all welding. The removable piece too` : "No powder coat"] as [string, string]] : []),
     ["Frame faces", g.frameFaces === "house" ? "The house" : "The street"],

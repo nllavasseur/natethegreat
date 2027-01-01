@@ -70,6 +70,7 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - Price: what he types for the fabricator (`driveGatePrices`, never sent to the crew), plus vinyl's steel posts at $400 a 20' stick and powder coating at $800 a set (one for each gate). Replaces the regular gate, a wood gate's kit and
   framing, and a vinyl gate's 2 stiffeners. The gate breaks its run (`fenceAround`): each short piece beside it gets its own panels, 2x4s and posts, and pickets
   (or vinyl panels) cover the gate too, but not 2x4s, since its frame is steel. Its own 2 posts get concrete like any other. Estimates with no driveway gate never go through that.
+- Vinyl sleeves sit tight to the steel on the gate's side (Nate), so a bare steel measurement only loses both walls, 5/16". Everything else is between the finished posts.
 - He often sets the posts first and measures between them (`postsFirst`, `measured`). That size only goes on the print, never into price or materials, and until it's typed the
   print is stamped for pricing only.
 - Not confirmed by Nate: the removable side's 3 screws going through welded tabs, 3" from each end and centered, and posts 2" above the gate.
