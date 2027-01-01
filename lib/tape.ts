@@ -13,3 +13,11 @@ export function feetInches(n: number) {
   const rest = (eighths % 96) / 8;
   return [feet ? `${feet}'` : "", rest || !feet ? inches(rest) : ""].filter(Boolean).join(" ");
 }
+// To the nearest sixteenth, for steel. 70.5 as 70 1/2".
+export function sixteenths(n: number) {
+  const all = Math.round(n * 16);
+  const whole = Math.floor(all / 16);
+  let [top, bottom] = [all % 16, 16];
+  while (top && top % 2 === 0) [top, bottom] = [top / 2, bottom / 2];
+  return `${whole || !top ? whole : ""}${whole && top ? " " : ""}${top ? `${top}/${bottom}` : ""}"`;
+}

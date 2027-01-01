@@ -13,7 +13,7 @@ export function categorize(name: string): SheetCat {
   if (/^chain link/.test(n)) return "chainlink";
   if (/mansfield|atlantic|pacific|toledo|terrier|aluminum/.test(n)) return "aluminum";
   if (/vinyl/.test(n)) return "vinyl";
-  if (/delivery|disposal|shipping|equipment|fee|labor|permit|deposit/.test(n)) return "misc";
+  if (/^driveway gate|delivery|disposal|shipping|equipment|fee|labor|permit|deposit/.test(n)) return "misc";
   return "wood";
 }
 

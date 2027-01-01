@@ -1,6 +1,9 @@
 // What to order for a job: the contract's materials without prices or fees. Same rule
 // as the contract for which list counts. A wood fence's gate hardware is left out;
-// vinyl and aluminum order theirs, but not concrete, which their supplier doesn't sell.
+// vinyl and aluminum order theirs, but not concrete, which their supplier doesn't sell. A
+// driveway gate is the fabricator's.
+import { isDriveLine } from "@/lib/driveGate";
+
 export type MaterialLine = { name: string; qty: number; unit: string };
 
 const FEES = new Set(["disposal", "delivery", "equipment fees", "equipment fee", "shipping"]);
@@ -33,7 +36,7 @@ export function materialList(draft: any): { lines: MaterialLine[]; leftOut: Mate
   const all = [...merged.values()];
   const types = fenceTypes(draft);
   // With wood on the job too, there's no telling whose concrete it is, so it stays.
-  const isLeftOut = (l: MaterialLine) => (!types.has("wood") ? isConcrete(l.name) : types.size === 1 ? isGateHardware(l.name) : isWoodKit(l.name));
+  const isLeftOut = (l: MaterialLine) => isDriveLine(l.name) || (!types.has("wood") ? isConcrete(l.name) : types.size === 1 ? isGateHardware(l.name) : isWoodKit(l.name));
   return { lines: all.filter((l) => !isLeftOut(l)), leftOut: all.filter(isLeftOut) };
 }
 

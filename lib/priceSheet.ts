@@ -1,5 +1,6 @@
 import { fetchDraft, upsertDraft } from "./draftsStore";
 import { AFD_PRICES, SHIPPING } from "./aluminumDistributors";
+import { DRIVE_STICK, DRIVE_STICK_PRICE } from "./driveGate";
 import { DEFAULT_RATES } from "./rates";
 
 export const PRICE_SHEET_DOC_ID = "vf_price_sheet_v1";
@@ -52,6 +53,7 @@ export const DEFAULT_MATERIAL_UNIT_PRICES: Record<string, number> = {
   "Disposal": 150,
   "Equipment Fees": 400,
   [SHIPPING]: 500,
+  [DRIVE_STICK]: DRIVE_STICK_PRICE,
   ...AFD_PRICES,
   "Mansfield aluminum panel 6ft (4')": 104.99,
   "Mansfield line post (4')": 36.74,

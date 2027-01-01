@@ -63,6 +63,14 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
   Weatherables (614-771-4805) with no published price, so those and their gates are estimates: the dearest color in the mix. The drawing is saved as the job's style picture.
 - `vinylGateStyles`: a gate can be another style than its fence, in the fence's colors, at catalog prices when that style comes in them.
 
+## Driveway gates
+- Custom welded gates, built in Details on any wood or vinyl run (`driveGates`, by segment id). `lib/driveGate.ts` has the sizes, checks and cut list, `lib/driveGatePrint.ts`
+  draws the fabricator's two pages, which are also the PDF. Nate's numbers: 1" gaps at the posts and middle, 3/16" posts, 1/8" frame, vinyl hinges welded 6" from top and bottom
+  (to center), galvanized hinges usually bolt-on. The ground gap and the height have to be typed.
+- Price: what he types for the fabricator (`driveGatePrices`, never sent to the crew), plus vinyl's steel posts at $400 a 20' stick. Replaces the regular gate, a wood gate's kit and
+  framing, and a vinyl gate's 2 stiffeners. The fence panels, posts and concrete math stays as it is.
+- Not confirmed by Nate: the removable side's 3 screws going through welded tabs, 3" from each end and centered, and posts 2" above the gate.
+
 ## Chain link
 - `lib/chainLink.ts` has the styles, takeoff and starting prices, `lib/chainSpecs.ts` the spec sheet, all from the package Nate sent 2026-12-31. The takeoff matches
   its sample job. It's figured for the whole fence at once, not by stretch like the others. A gate's opening comes out of its stretch, with fence on both sides unless it fills it.

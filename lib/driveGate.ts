@@ -1,0 +1,271 @@
+import { feetInches, sixteenths } from "@/lib/tape";
+
+// Custom driveway gates, welded by a fabricator. The sizes and steel are Nate's, from 2026-12-31. All in
+// inches, left and right as seen from the street. No prices are in here: the crew's app gets this too.
+export type DriveBuild = "wood" | "rail" | "vinyl";
+export type DriveKind = "walk" | "double";
+export type DriveGate = {
+  build: DriveBuild;
+  // Which one was measured. The other's worked out.
+  by: "opening" | "size";
+  opening: number | null;
+  leaf: number | null;
+  height: number | null;
+  postGap: number | null;
+  middleGap: number | null;
+  groundGap: number | null;
+  swing: "in" | "out";
+  // A single's hinges, and which side of a double opens first.
+  hinge: "left" | "right";
+  first: "left" | "right";
+  frameFaces: "house" | "street";
+  // Vinyl's side that comes off, so the panel slides in.
+  removable: "top" | "latch" | "hinge";
+  hinges: "weld" | "bolt";
+  // To the middle of each hinge.
+  hingeTop: number | null;
+  hingeBottom: number | null;
+  // Center of the wood one's middle rail, up from the bottom of the gate. Null: six tenths of the way.
+  midRail: number | null;
+  slot: number | null;
+  postWall: number | null;
+  frameWall: number | null;
+  postDepth: number | null;
+  // How far the post stands above the gate.
+  postAbove: number | null;
+  postsIncluded: boolean;
+  notes: string;
+};
+
+export const BUILDS: Record<DriveBuild, { name: string; about: string }> = {
+  wood: { name: "Wood privacy", about: "4x4 galvanized posts, 2x2 galvanized frame" },
+  rail: { name: "Split rail with mesh", about: "4x4 galvanized posts, 2x2 galvanized frame" },
+  vinyl: { name: "Vinyl", about: "4x4 steel posts, 1x1 frame, 2x2 L" }
+};
+export const POST = 4;
+// The vinyl post that slides over the steel one.
+export const SLEEVE = 5;
+const STICK_IN = 240;
+const KERF = 0.125;
+export const PANEL_ROOM = 0.5;
+const L_LEG = 2;
+export const SCREW_IN = 3;
+
+export function newDriveGate(build: DriveBuild): DriveGate {
+  const isVinyl = build === "vinyl";
+  return {
+    build, by: "opening", opening: null, leaf: null, height: null, postGap: 1, middleGap: 1, groundGap: null,
+    swing: "in", hinge: "left", first: "right", frameFaces: "house", removable: "top",
+    hinges: isVinyl ? "weld" : "bolt", hingeTop: isVinyl ? 6 : null, hingeBottom: isVinyl ? 6 : null,
+    midRail: null, slot: 1.625, postWall: 0.1875, frameWall: 0.125, postDepth: 36, postAbove: 2, postsIncluded: true, notes: ""
+  };
+}
+// Another build keeps the measurements, with that build's own hinges.
+export const withBuild = (g: DriveGate, build: DriveBuild): DriveGate => {
+  const usual = newDriveGate(build);
+  return (g.build === "vinyl") === (build === "vinyl") ? { ...g, build } : { ...g, build, hinges: usual.hinges, hingeTop: usual.hingeTop, hingeBottom: usual.hingeBottom };
+};
+export const usualBuild = (fenceType: string, style: string): DriveBuild => (fenceType === "vinyl" ? "vinyl" : /rail|mesh|hog/i.test(style) ? "rail" : "wood");
+
+export type Box = { x: number; y: number; w: number; h: number };
+export type Cut = { piece: string; size: string; each: number; total: number; length: number; ends: string };
+export type DriveSizes = {
+  sides: 1 | 2;
+  opening: number;
+  leaf: number;
+  height: number;
+  postGap: number;
+  middleGap: number;
+  groundGap: number;
+  // Outside of what's seen: the vinyl sleeve, or the steel.
+  postWide: number;
+  postLength: number;
+  steelOpening: number;
+  midRail: number;
+  hingeTop: number;
+  hingeBottom: number;
+  // One side's steel, hinges on the left, from its top left corner.
+  tubes: Box[];
+  brace: { points: Array<[number, number]>; length: number; angle: number } | null;
+  // Vinyl only.
+  panel: { w: number; h: number } | null;
+  overlap: number;
+  cuts: Cut[];
+  // What's blank or can't be built. Nothing's sent with any of these.
+  problems: string[];
+  warnings: string[];
+};
+
+const wall = (n: number) => sixteenths(n);
+
+// A brace from the bottom left corner of a space to its top right, on center, with each end cut to fit the corner.
+function braceIn(space: Box, thick: number) {
+  const angle = Math.atan2(space.h, space.w);
+  const [up, over] = [thick / 2 / Math.cos(angle), thick / 2 / Math.sin(angle)];
+  const { x, y, w, h } = space;
+  const points: Array<[number, number]> = [[x, y + h], [x, y + h - up], [x + w - over, y], [x + w, y], [x + w, y + up], [x + over, y + h]];
+  return { points, length: Math.hypot(w, h), angle: (angle * 180) / Math.PI };
+}
+
+// feet: how long its run is, when that's known.
+export function driveSizes(g: DriveGate, kind: DriveKind, feet = 0): DriveSizes {
+  const sides = kind === "double" ? 2 : 1;
+  const problems: string[] = [];
+  const warnings: string[] = [];
+  // Something to draw with until it's typed.
+  const need = (n: number | null, what: string, stand: number, least = 0) => {
+    if (n === null || !Number.isFinite(n)) problems.push(`Type in ${what}.`);
+    else if (n < least) problems.push(`Check ${what}.`);
+    return n === null || !Number.isFinite(n) || n < least ? stand : n;
+  };
+  const isVinyl = g.build === "vinyl";
+  const byOpening = g.by === "opening";
+  const typed = byOpening ? need(g.opening, "the opening between the posts", sides === 2 ? 144 : 120, 1) : need(g.leaf, sides === 2 ? "the width of each side" : "the gate's width", 70.5, 1);
+  const height = need(g.height, "the gate's height", g.build === "rail" ? 48 : 72, 12);
+  const postGap = need(g.postGap, "the gap at each post", 1);
+  const middleGap = sides === 2 ? need(g.middleGap, "the gap in the middle", 1) : 0;
+  const groundGap = need(g.groundGap, "the gap at the ground", 3);
+  const postDepth = need(g.postDepth, "how deep the posts go", 36, 1);
+  const postAbove = need(g.postAbove, "how far the posts stand above the gate", 2);
+  const postWall = need(g.postWall, "the post wall", 0.1875, 0.01);
+  const frameWall = need(g.frameWall, "the frame wall", 0.125, 0.01);
+  const gaps = postGap * 2 + middleGap;
+  let leaf = byOpening ? (typed - gaps) / sides : typed;
+  const opening = byOpening ? typed : typed * sides + gaps;
+  if (leaf < 18) {
+    problems.push(`That makes ${sides === 2 ? "each side" : "the gate"} too narrow. Check the width and gaps.`);
+    leaf = 70.5;
+  }
+  const isWelded = g.hinges === "weld";
+  const hingeTop = isWelded ? need(g.hingeTop, "where the top hinge goes", 6) : 8;
+  const hingeBottom = isWelded ? need(g.hingeBottom, "where the bottom hinge goes", 6) : 8;
+  if (isWelded && hingeTop + hingeBottom >= height) problems.push("The hinges overlap. Check where they go.");
+
+  const postLength = postDepth + groundGap + height + postAbove;
+  if (postLength > STICK_IN) problems.push("The posts are longer than a 20' stick.");
+  const postWide = isVinyl ? SLEEVE : POST;
+  if (feet > 0 && opening + postWide * 2 > feet * 12 + 0.01) warnings.push(`The opening and posts are ${feetInches(opening + postWide * 2)}, which is wider than this ${feet}' run.`);
+
+  const tubes: Box[] = [];
+  const cuts: Cut[] = [];
+  const cut = (piece: string, size: string, each: number, length: number, ends = "Square") => cuts.push({ piece, size, each, total: each * sides, length, ends });
+  const degrees = (a: number) => `${a.toFixed(1)}° and ${(90 - a).toFixed(1)}°, to fit the corner`;
+  let midRail = 0;
+  let brace: DriveSizes["brace"] = null;
+  let panel: DriveSizes["panel"] = null;
+  let overlap = 0;
+  if (isVinyl) {
+    const slot = need(g.slot, "the slot for the panel", 1.625, 0.01);
+    overlap = L_LEG - frameWall - slot;
+    if (overlap < 0.0625) problems.push(`A ${sixteenths(slot)} slot is too deep for a 2" L to reach the 1x1 frame.`);
+    if (slot < 1.5) warnings.push(`A full panel's rails are 1 1/2" thick, so they won't fit a ${sixteenths(slot)} slot.`);
+    // The 1x1 frame sits just inside the L.
+    const t = 1;
+    const [w, h] = [leaf - frameWall * 2, height - frameWall * 2];
+    const at = frameWall;
+    tubes.push({ x: at, y: at, w: t, h }, { x: at + w - t, y: at, w: t, h }, { x: at + t, y: at, w: w - t * 2, h: t }, { x: at + t, y: at + h - t, w: w - t * 2, h: t });
+    brace = braceIn({ x: at + t, y: at + t, w: w - t * 2, h: h - t * 2 }, t);
+    const tube = `1" x 1" x ${wall(frameWall)} square tube`;
+    const angle = `2" x 2" x ${wall(frameWall)} L`;
+    const off = g.removable;
+    cut("Back frame, uprights", tube, 2, h);
+    cut("Back frame, top and bottom", tube, 2, w - t * 2);
+    cut("Brace", tube, 1, brace.length, degrees(brace.angle));
+    const miter = '45° both ends, long point';
+    cut(off === "top" ? "L, bottom" : "L, top and bottom", angle, off === "top" ? 1 : 2, leaf, miter);
+    cut(off === "top" ? "L, both sides" : off === "latch" ? "L, hinge side" : "L, latch side", angle, off === "top" ? 2 : 1, height, miter);
+    cut(`L, removable ${off === "top" ? "top" : `${off} side`}`, angle, 1, off === "top" ? leaf : height, `${miter}. Screws on`);
+    cut("Screw tabs", `3/4" x ${wall(frameWall)} flat bar`, 3, 1.5);
+    panel = { w: leaf - PANEL_ROOM, h: height - PANEL_ROOM };
+    if (panel.w > 96) warnings.push(`The panel would be ${feetInches(panel.w)} wide. Weatherables panels stop at 8'.`);
+    if (off === "hinge" && isWelded) warnings.push("The hinge side comes off, so the hinges have to be welded to the 1x1 frame and not to the L.");
+  } else {
+    const t = 2;
+    const tube = `2" x 2" x ${wall(frameWall)} galvanized square tube`;
+    tubes.push({ x: 0, y: 0, w: t, h: height }, { x: leaf - t, y: 0, w: t, h: height }, { x: t, y: 0, w: leaf - t * 2, h: t }, { x: t, y: height - t, w: leaf - t * 2, h: t });
+    cut("Uprights", tube, 2, height);
+    if (g.build === "wood") {
+      midRail = g.midRail ?? Math.round(height * 0.6);
+      if (midRail < 8 || midRail > height - 5) {
+        problems.push("Check where the middle rail goes.");
+        midRail = Math.round(height * 0.6);
+      }
+      tubes.push({ x: t, y: height - midRail - 1, w: leaf - t * 2, h: t });
+      cut("Top, middle and bottom rails", tube, 3, leaf - t * 2);
+      brace = braceIn({ x: t, y: height - midRail + 1, w: leaf - t * 2, h: midRail - 1 - t }, t);
+      cut("Brace", tube, 1, brace.length, degrees(brace.angle));
+    } else {
+      cut("Top and bottom rails", tube, 2, leaf - t * 2);
+      tubes.push({ x: leaf / 2 - 1, y: t, w: t, h: height - t * 2 });
+      cut("Center upright", tube, 1, height - t * 2);
+    }
+  }
+  cuts.push({ piece: "Posts", size: `4" x 4" x ${wall(postWall)} ${isVinyl ? "steel" : "galvanized"} tube`, each: 0, total: 2, length: postLength, ends: "Square" });
+  return { sides, opening, leaf, height, postGap, middleGap, groundGap, postWide, postLength, steelOpening: opening + postWide - POST, midRail, hingeTop, hingeBottom, tubes, brace, panel, overlap, cuts, problems, warnings };
+}
+
+// How many 20' sticks these posts come out of.
+export function sticksFor(lengths: number[]) {
+  const left: number[] = [];
+  for (const l of [...lengths].sort((a, b) => b - a)) {
+    const i = left.findIndex((room) => room >= l);
+    if (i < 0) left.push(STICK_IN - l - KERF);
+    else left[i] -= l + KERF;
+  }
+  return left.length;
+}
+
+type Card = { id?: unknown; fenceType?: unknown; materialsDetails?: any };
+type Run = { id?: unknown; label?: unknown; length?: unknown; removed?: unknown; gate?: unknown; gateType?: unknown; cardId?: unknown };
+export type DriveRun = { id: string; label: string; feet: number; kind: DriveKind; gate: DriveGate; price: number };
+export const gateKindOf = (s: Run): DriveKind | null => (s.gateType === "double" ? "double" : s.gateType === "walk" || (s.gateType == null && s.gate) ? "walk" : null);
+
+// From the run's own fence, or whichever one it was on when it was built. Null there: it's a regular gate again.
+export function driveAt<T>(cards: Card[], cardId: unknown, id: string, key: "driveGates" | "driveGatePrices"): T | null {
+  const own = cards.find((c) => c.id === cardId) ?? cards[0];
+  for (const c of [own, ...cards.filter((x) => x !== own)]) {
+    const list = c?.materialsDetails?.[key];
+    if (list && id in list) return list[id] ?? null;
+  }
+  return null;
+}
+// Every driveway gate on a job. cards: its fences, the first one being where a run with no card goes.
+export function driveRuns(segments: unknown, cards: Card[]): DriveRun[] {
+  return (Array.isArray(segments) ? (segments as Run[]) : []).flatMap((s) => {
+    const kind = gateKindOf(s);
+    const own = cards.find((c) => c.id === s.cardId) ?? cards[0];
+    if (!kind || s.removed || !own || !takesDriveGates(own.fenceType)) return [];
+    const id = String(s.id);
+    const gate = driveAt<DriveGate>(cards, own.id, id, "driveGates");
+    return gate ? [{ id, label: String(s.label || ""), feet: Number(s.length) || 0, kind, gate: { ...newDriveGate(gate.build), ...gate }, price: Number(driveAt<number>(cards, own.id, id, "driveGatePrices")) || 0 }] : [];
+  });
+}
+export const takesDriveGates = (fenceType: unknown) => fenceType === "wood" || fenceType === "vinyl";
+export const driveRunsOf = (draft: any) => driveRuns(draft?.segments, Array.isArray(draft?.comboCards) && draft.comboCards.length ? draft.comboCards : [{ fenceType: draft?.selectedFenceType ?? "wood", materialsDetails: draft?.materialsDetails }]);
+
+export const DRIVE_STICK = "Driveway gate steel post, 4x4 x 20' stick";
+export const DRIVE_STICK_PRICE = 400;
+const KEY = "DRIVE_GATE_";
+export const drivePriceKey = (id: string) => `${KEY}${id}`;
+// These go to the fabricator, not a fence supplier.
+export const isDriveLine = (name: unknown) => /^driveway (gate|single gate|double gate)\b/i.test(String(name || ""));
+
+// price: what was typed. Missing on the ones that come from the Price Sheet.
+export type DriveLine = { name: string; qty: number; id?: string; price?: number };
+export function driveLines(runs: DriveRun[]): DriveLine[] {
+  const posts: number[] = [];
+  const lines: DriveLine[] = [];
+  const galvanized = new Map<string, number>();
+  for (const r of runs) {
+    const s = driveSizes(r.gate, r.kind);
+    const wide = (r.gate.by === "opening" ? r.gate.opening : r.gate.leaf) ? `, ${feetInches(s.opening)} opening` : "";
+    lines.push({ name: `Driveway ${r.kind === "double" ? "double" : "single"} gate, ${BUILDS[r.gate.build].name.toLowerCase()}${wide}${r.label ? `, ${r.label}` : ""}`, qty: 1, id: r.id, price: r.price });
+    if (r.gate.build === "vinyl") posts.push(s.postLength, s.postLength);
+    else if (!r.gate.postsIncluded) {
+      const name = `Driveway gate galvanized post, 4x4 x ${Math.ceil(s.postLength / 12)}'`;
+      galvanized.set(name, (galvanized.get(name) ?? 0) + 2);
+    }
+  }
+  if (posts.length) lines.push({ name: DRIVE_STICK, qty: sticksFor(posts) });
+  return [...lines, ...[...galvanized].map(([name, qty]) => ({ name, qty }))];
+}

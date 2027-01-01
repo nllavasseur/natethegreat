@@ -34,6 +34,8 @@ import WoodSheet from "@/components/WoodSheet";
 import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
 import { hasWoodSpec, isHeightLookOnly, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import { CloseX } from "@/components/CloseX";
+import GateRuns, { type DriveTools, type GateRun } from "@/components/DriveGate";
+import { DRIVE_STICK, DRIVE_STICK_PRICE, driveAt, driveLines, drivePriceKey, driveRuns, gateKindOf, type DriveGate } from "@/lib/driveGate";
 import DetailsBar from "@/components/DetailsBar";
 import SavePrompt from "@/components/SavePrompt";
 import WxOptions from "@/components/WxOptions";
@@ -1467,6 +1469,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       Object.keys(materialsDetails.vinylParts || {}).length > 0 ||
       Object.keys(materialsDetails.vinylGateStyles || {}).length > 0 ||
       Boolean(materialsDetails.chainLink) ||
+      Object.values(materialsDetails.driveGates || {}).some(Boolean) ||
       (Number(materialsDetails.railEndBracketPacks) || 0) !== 0 ||
       (Number(materialsDetails.heavyDutyDoubleGateFlipLatchQty) || 0) !== 0 ||
       (Number(materialsDetails.heavyDutySlideBoltQty) || 0) !== 0 ||
@@ -3525,7 +3528,9 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       const blank = Math.max(0, Math.floor(Number(materialsDetails.vinylBlankPosts) || 0));
       const threeWay = Math.max(0, Math.floor(Number(materialsDetails.vinylThreeWayPosts) || 0));
       // Two for every gate, plus any added by hand.
-      const stiffeners = (walkGates + doubleGates) * 2 + Math.max(0, Math.floor(Number(materialsDetails.vinylPostStiffeners) || 0));
+      // A driveway gate hangs on steel posts instead.
+      const isDriveway = (seg: any) => Boolean(driveAt(comboCards, resolveSegmentCardId(seg), String(seg.id), "driveGates"));
+      const stiffeners = (walkGates + doubleGates - segments.filter((s) => !s.removed && gateKindOf(s) && isDriveway(s)).length) * 2 + Math.max(0, Math.floor(Number(materialsDetails.vinylPostStiffeners) || 0));
       const line = Math.max(0, posts - (corner + end + blank + threeWay + gatePosts));
 
       const style = vinylStyleKey(selectedStyle.name, materialsDetails.vinylTop);
@@ -3536,7 +3541,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       const concreteRow = concreteTakeoffRow({ concrete80Bags: posts * 2, concreteMix: materialsDetails.concreteMix });
 
       const gateRows = segments
-        .filter((s) => !s.removed && (isWalkGateSegment(s) || isDoubleGateSegment(s)))
+        .filter((s) => !s.removed && (isWalkGateSegment(s) || isDoubleGateSegment(s)) && !isDriveway(s))
         .map((s) => {
           const kind: VinylGateKind = isDoubleGateSegment(s) ? "double" : "walk";
           const { line, isOther } = fenceGate(selectedStyle.name, materialsDetails, { id: String(s.id), kind });
@@ -4003,9 +4008,21 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       for (const card of comboCards) {
         allRows.push(...rowsForCard(card));
       }
+      // All of them together, since posts for two gates can come out of one stick.
+      const drives = driveRuns(segments, comboCards);
+      for (const l of driveLines(drives)) {
+        const mine = l.price === undefined ? getUnitPriceFromMap({ materialUnitPrices, name: l.name }) : l.price;
+        const unitPrice = mine || (l.name === DRIVE_STICK ? DRIVE_STICK_PRICE : 0);
+        const from = resolveSegmentCardId(segments.find((s) => s.id === (l.id ?? drives[0].id))!);
+        allRows.push({
+          section: "materials", name: l.name, qty: l.qty, unit: "ea", unitPrice, lineTotal: Math.round(l.qty * unitPrice * 100) / 100,
+          ...(l.id ? { priceKey: drivePriceKey(l.id), __drive: l.id } : {}), __cardId: from, __shared: Boolean((comboCards.find((c) => c.id === from) as any)?.shared),
+          __vinyl: { was: "", base: unitPrice, fromCatalog: !mine && unitPrice > 0 }
+        } as any);
+      }
 
       const merged = allRows.reduce((acc, r) => {
-        let key = `${canonicalMaterialsMergeKey(r.name)}__${r.unit}${isListedKey(r.priceKey) ? `__${r.priceKey}` : ""}`;
+        let key = `${canonicalMaterialsMergeKey(r.name)}__${r.unit}${isListedKey(r.priceKey) || (r as any).__drive ? `__${r.priceKey}` : ""}`;
         // The height isn't in that, so another height of the same style gets a line of its own.
         const match = matchOf(r.name);
         if (match && acc.has(key) && acc.get(key)!.name !== r.name) {
@@ -4069,7 +4086,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
           const cid = (s as any).cardId ?? null;
           const resolved = cid === null ? baseIdResolved : cid;
           const card = comboCards.find((c) => c.id === resolved);
-          return card?.fenceType === "wood";
+          // A driveway gate comes welded, with no kit or framing.
+          return card?.fenceType === "wood" && !drives.some((g) => g.id === String(s.id));
         });
 
       const resolvedWoodGateCardIds = Array.from(
@@ -4268,6 +4286,20 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     return `${DISTRIBUTORS[isTheirs ? "weatherables" : "afd"]}: ${price ? `${money(price)} each` : "no price yet"}`;
   };
 
+  // A driveway gate's price typed on the materials list goes with the gate, so both places show the same one.
+  useEffect(() => {
+    const typed = segments.flatMap((seg) => {
+      const key = Object.keys(takeoffUnitPriceOverrides).find((k) => k.startsWith(`${drivePriceKey(String(seg.id))}__`));
+      return key ? [{ key, id: String(seg.id), cardId: resolveSegmentCardId(seg), price: Number(takeoffUnitPriceOverrides[key]) || 0 }] : [];
+    });
+    if (!typed.length) return;
+    const put = (d: MaterialsDetails, cardId: string | null): MaterialsDetails => ({ ...d, driveGatePrices: { ...d.driveGatePrices, ...Object.fromEntries(typed.filter((t) => t.cardId === cardId).map((t) => [t.id, t.price])) } });
+    if (typed.some((t) => t.cardId === activeComboCardId)) setMaterialsDetails((p) => put(p, activeComboCardId));
+    if (typed.some((t) => t.cardId !== activeComboCardId)) setComboCards((prev) => prev.map((c) => (c.id === activeComboCardId || !typed.some((t) => t.cardId === c.id) ? c : { ...c, materialsDetails: put(c.materialsDetails, c.id) })));
+    setTakeoffUnitPriceOverrides((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !typed.some((t) => t.key === k))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [takeoffUnitPriceOverrides]);
+
   const vinylRows = useMemo(
     () => generatedMaterials.filter((m) => (m as any).__vinyl && ((m as any).__cardIds as string[]).includes(String(activeComboCardId))),
     [activeComboCardId, generatedMaterials]
@@ -4324,7 +4356,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     // The Price Sheet has Weatherables' aluminum by name.
     const sheetKey = priceKey && (isListedKey(priceKey) || !matchOf(name)) ? priceKey : sheetName(name);
     const was = (m as any).__vinyl?.base ?? getUnitPriceFromMap({ materialUnitPrices, name, priceKey: priceKey || undefined });
-    return { sheetKey, price, isChanged: Boolean(sheetKey) && Number.isFinite(price) && price >= 0 && Math.abs(price - was) >= 0.005 };
+    return { sheetKey, price, isChanged: !(m as any).__drive && Boolean(sheetKey) && Number.isFinite(price) && price >= 0 && Math.abs(price - was) >= 0.005 };
   }
 
   const [priceSheetSyncSaving, setPriceSheetSyncSaving] = useState("");
@@ -4530,11 +4562,12 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   const detailsBeforeRef = useRef<string | null>(null);
   const [askDetailsSave, setAskDetailsSave] = useState(false);
   // Everything Details can change, for putting it back.
-  const [detailsUndo, setDetailsUndo] = useState<{ materialsDetails: MaterialsDetails; extraPosts: number; extraPostSize: number; takeoffPerPanelAddons: typeof takeoffPerPanelAddons; fenceBuilder: FenceBuilderState; isPostSizePicked: boolean } | null>(null);
+  const [detailsUndo, setDetailsUndo] = useState<{ materialsDetails: MaterialsDetails; extraPosts: number; extraPostSize: number; takeoffPerPanelAddons: typeof takeoffPerPanelAddons; fenceBuilder: FenceBuilderState; isPostSizePicked: boolean; gates: Record<string, "none" | "walk" | "double"> } | null>(null);
+  const gatesNow = () => Object.fromEntries(segments.map((s) => [s.id, gateKindOf(s) ?? ("none" as const)]));
   const beforeDetailsTouch = () => {
     if (detailsBeforeRef.current !== null) return;
     detailsBeforeRef.current = onScreen();
-    setDetailsUndo({ materialsDetails, extraPosts, extraPostSize, takeoffPerPanelAddons, fenceBuilder, isPostSizePicked: postSizeTouchedRef.current });
+    setDetailsUndo({ materialsDetails, extraPosts, extraPostSize, takeoffPerPanelAddons, fenceBuilder, isPostSizePicked: postSizeTouchedRef.current, gates: gatesNow() });
   };
   const undoDetails = () => {
     if (!detailsUndo) return;
@@ -4544,9 +4577,10 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     setExtraPostSize(detailsUndo.extraPostSize);
     setTakeoffPerPanelAddons(detailsUndo.takeoffPerPanelAddons);
     setFenceBuilder(detailsUndo.fenceBuilder);
+    setSegments((prev) => prev.map((s) => (s.id in detailsUndo.gates && detailsUndo.gates[s.id] !== (gateKindOf(s) ?? "none") ? { ...s, gateType: detailsUndo.gates[s.id], gate: detailsUndo.gates[s.id] === "walk" } : s)));
   };
   const isDetailsChanged = Boolean(
-    detailsUndo && JSON.stringify([detailsUndo.materialsDetails, detailsUndo.extraPosts, detailsUndo.extraPostSize, detailsUndo.takeoffPerPanelAddons, detailsUndo.fenceBuilder]) !== JSON.stringify([materialsDetails, extraPosts, extraPostSize, takeoffPerPanelAddons, fenceBuilder])
+    detailsUndo && JSON.stringify([detailsUndo.materialsDetails, detailsUndo.extraPosts, detailsUndo.extraPostSize, detailsUndo.takeoffPerPanelAddons, detailsUndo.fenceBuilder, detailsUndo.gates]) !== JSON.stringify([materialsDetails, extraPosts, extraPostSize, takeoffPerPanelAddons, fenceBuilder, gatesNow()])
   );
   // The picture on the estimate, and everywhere the job goes, is the chain link fence they built here.
   const builtPicture = selectedFenceType === "chainlink" && selectedStyle && materialsDetails.chainLink ? chainPicture(selectedStyle.name, materialsDetails.chainLink, "photo") : "";
@@ -4557,7 +4591,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   const mixDrawingRef = useRef<HTMLDivElement | null>(null);
   const isVinylMix = selectedFenceType === "vinyl" && Boolean(selectedStyle) && hasVinylSpec(selectedStyle!.name) && isMixed(selectedStyle!.name, String(materialsDetails.vinylColor || "White"), materialsDetails.vinylParts);
   // A gate that's another style goes in the picture too.
-  const upgradedGate = selectedFenceType === "vinyl" && selectedStyle && hasVinylSpec(selectedStyle.name) ? gatesIn(activeCardSegments).map((g) => ({ kind: g.kind, ...fenceGate(selectedStyle.name, materialsDetails, g) })).find((g) => g.isOther) : undefined;
+  const upgradedGate = selectedFenceType === "vinyl" && selectedStyle && hasVinylSpec(selectedStyle.name) ? gatesIn(activeCardSegments).filter((g) => !driveAt(comboCards, activeComboCardId, g.id, "driveGates")).map((g) => ({ kind: g.kind, ...fenceGate(selectedStyle.name, materialsDetails, g) })).find((g) => g.isOther) : undefined;
   const isVinylDrawn = isVinylMix || Boolean(upgradedGate);
   const mixLook = isVinylDrawn ? JSON.stringify([selectedStyle!.name, vinylPick(materialsDetails), upgradedGate?.style, upgradedGate?.kind]) : "";
   useEffect(() => {
@@ -4594,6 +4628,19 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     setExtraPostSize(10);
     setTakeoffPerPanelAddons([]);
   };
+  // For the gates in Details: the open fence as it's being changed.
+  const driveCards = comboCards.map((c) => (c.id === activeComboCardId ? { ...c, materialsDetails } : c));
+  const driveTools: DriveTools = {
+    fenceType: selectedFenceType,
+    style: selectedStyle?.name ?? "",
+    job: { name: customerName.trim(), address: projectAddress.trim() },
+    gateAt: (id) => driveAt<DriveGate>(driveCards, activeComboCardId, id, "driveGates"),
+    priceAt: (id) => Number(driveAt<number>(driveCards, activeComboCardId, id, "driveGatePrices")) || 0,
+    setGate: (id, gate) => setMaterialsDetails((p) => ({ ...p, driveGates: { ...p.driveGates, [id]: gate } })),
+    setPrice: (id, price) => setMaterialsDetails((p) => ({ ...p, driveGatePrices: { ...p.driveGatePrices, [id]: price } })),
+    setKind: (id, kind) => patchSegment(id, { gateType: kind ?? "none", gate: kind === "walk" })
+  };
+  const gateRuns: GateRun[] = activeCardSegments.map((s) => ({ id: String(s.id), label: s.label, feet: Number(s.length) || 0, kind: gateKindOf(s) }));
   const isBuilderStyle = selectedFenceType === "wood" && String(selectedStyle?.name || "").trim().toLowerCase() === "fence builder";
   const leaveDetails = () => {
     detailsBeforeRef.current = null;
@@ -6858,7 +6905,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
     postSizeTouchedRef.current = false;
     setSelectedStyle({ name: style.name, thumb: style.saveThumb ?? style.thumb });
 
-    setMaterialsDetails((p) => ({ ...styleDefaults(style.name), ...(selectedFenceType === "aluminum" ? { aluminumDistributor: style.distributor ?? p.aluminumDistributor } : {}) }));
+    setMaterialsDetails((p) => ({ ...styleDefaults(style.name), driveGates: p.driveGates, driveGatePrices: p.driveGatePrices, ...(selectedFenceType === "aluminum" ? { aluminumDistributor: style.distributor ?? p.aluminumDistributor } : {}) }));
     setStylePickerIdx(false);
     if (selectedFenceType === "vinyl") changeVinyl(style.name, {});
     if (selectedFenceType === "chainlink") setMaterialsDetails((p) => ({ ...p, chainLink: chainPick(style.name) }));
@@ -7681,6 +7728,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         ...prev,
         vinylParts: {},
         vinylGateStyles: {},
+        driveGates: {},
+        driveGatePrices: {},
         chainLink: null,
         ...dd,
         woodType,
@@ -9063,7 +9112,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                           const next = e.target.value as "wood" | "vinyl" | "aluminum" | "chainlink";
                           setSelectedFenceType(next);
                           setSelectedStyle(null);
-                          setMaterialsDetails({ ...DEFAULT_MATERIALS_DETAILS });
+                          setMaterialsDetails((p) => ({ ...DEFAULT_MATERIALS_DETAILS, driveGates: p.driveGates, driveGatePrices: p.driveGatePrices }));
                           setVinylStyleTab("privacy");
                         }}>
                           <option value="wood">Wood</option>
@@ -11815,7 +11864,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                         styleKey={vinylStyle}
                         details={materialsDetails}
                         allowed={vinylAllowed}
-                        gates={activeCardSegments.filter((s) => isWalkGateSegment(s) || isDoubleGateSegment(s)).map((s) => ({ id: s.id, label: s.label, feet: Number(s.length) || 0, kind: isDoubleGateSegment(s) ? "double" : "walk" }))}
+                        runs={gateRuns}
+                        tools={driveTools}
                         otherGates={segments.filter((s) => !s.removed && !activeCardSegments.includes(s) && (isWalkGateSegment(s) || isDoubleGateSegment(s))).map((s) => `The ${isDoubleGateSegment(s) ? "double" : "walk"} gate on ${s.label}`)}
                         panels={vinylPartCount("panel")}
                         posts={vinylPartCount("post") + (isRanchRail(vinylStyle) ? vinylPartCount("panel") : 0)}
@@ -12147,6 +12197,11 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                       </div>
                     ) : null}
 
+                  {selectedFenceType === "wood" && gateRuns.length ? (
+                    <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3 pt-0 lg:col-span-2">
+                      <GateRuns runs={gateRuns} tools={driveTools} />
+                    </div>
+                  ) : null}
                   {selectedFenceType === "wood" ? (
                     <>
                       <div className="rounded-2xl border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] p-3 lg:col-span-2">

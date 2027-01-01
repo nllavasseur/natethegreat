@@ -8,6 +8,7 @@ import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/compo
 import { JobSpecsCard } from "@/components/JobSpecs";
 import County from "@/components/County";
 import MaterialOrder from "@/components/MaterialOrder";
+import DriveGatePrints from "@/components/DriveGatePrints";
 import JobHours from "@/components/JobHours";
 import { LeadInfo } from "@/components/Leads";
 import SwipeBar from "@/components/SwipeBar";
@@ -613,6 +614,7 @@ export default function QuoteDetailPage() {
       </Link>
       <SecondaryButton className="min-h-12 w-full" onClick={() => setIsPricing(true)}>Ask a supplier for prices</SecondaryButton>
       {isPricing ? <MaterialOrder job={{ id, name: String(draft.customerName || title), address: String(draft.projectAddress || "") }} onClose={() => setIsPricing(false)} /> : null}
+      <DriveGatePrints draft={draft} job={{ name: String(draft.customerName || title), address: String(draft.projectAddress || "") }} />
       <JobHours jobId={id} laborPrice={Number(laborBaseTotalForView) || 0} />
       <SectionTitle title="Totals" />
       <GlassCard className="p-4">

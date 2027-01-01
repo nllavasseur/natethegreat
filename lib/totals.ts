@@ -1,4 +1,5 @@
 import { panelFeet } from "./aluminumDistributors";
+import { drivePriceKey, isDriveLine } from "./driveGate";
 import { QuoteItem, QuoteTotals } from "./types";
 
 // Not taxed like materials are.
@@ -382,6 +383,14 @@ export function computeGateAwareMaterialsBreakdown(params: {
     if (qty <= 0 || lineTotal <= 0) continue;
 
     const id = String((it as any).id || "").trim();
+
+    // A driveway gate is its own run's.
+    if (isDriveLine(name)) {
+      const mine = gateSegments.filter((s) => it.priceKey === drivePriceKey(String(s.raw.id)));
+      const built = gateSegments.filter((s) => s.md?.driveGates?.[String(s.raw.id)]);
+      attributeRawCost(lineTotal, mine.length ? mine : built.length ? built : gateSegments);
+      continue;
+    }
 
     // 1. Walk gate items
     if (

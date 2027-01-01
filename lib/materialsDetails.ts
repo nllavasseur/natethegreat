@@ -1,4 +1,5 @@
 import type { AddOns, AluminumDistributor, Cap, Extra, GateShape } from "@/lib/aluminumDistributors";
+import type { DriveGate } from "@/lib/driveGate";
 import type { ChainPick } from "@/lib/chainLink";
 import type { VinylParts, VinylPostSize, VinylTop } from "@/lib/weatherables";
 
@@ -96,6 +97,10 @@ export type MaterialsDetails = {
   vinylGateStyles: Record<string, string>;
   // Everything about a chain link fence.
   chainLink: ChainPick | null;
+  // Custom driveway gates, by segment id. Null: it was one, and is a regular gate again.
+  driveGates: Record<string, DriveGate | null>;
+  // What the fabricator charges for each. Apart from the gate itself, which the crew sees.
+  driveGatePrices: Record<string, number>;
   railEndBracketPacks: number;
   scallopedUse16FtRails: boolean;
   heavyDutyDoubleGateFlipLatchQty: number;
@@ -185,6 +190,8 @@ export const DEFAULT_MATERIALS_DETAILS: MaterialsDetails = {
   vinylGateWidths: {},
   vinylGateStyles: {},
   chainLink: null,
+  driveGates: {},
+  driveGatePrices: {},
   railEndBracketPacks: 0,
   scallopedUse16FtRails: false,
   heavyDutyDoubleGateFlipLatchQty: 0,

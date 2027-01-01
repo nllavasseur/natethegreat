@@ -28,9 +28,7 @@ export default function VinylGate({ fence, gate, pick, details, priceOf, set }: 
     return `${price ? money(price) : "No price"}${c.line.isEstimate ? ", estimated" : ""}${more ? `. ${money(Math.abs(more))} ${more > 0 ? "more" : "less"}` : ""}`;
   };
   return (
-    <div className="mt-3 rounded-xl border border-[rgba(255,255,255,.16)] p-3">
-      <div className="text-[15px] font-black">Run {gate.label}{gate.feet ? `, ${gate.feet}'` : ""}</div>
-      <div className="text-[13px] font-extrabold">{gate.kind === "double" ? "Double gate" : "Walk gate"}</div>
+    <div className="mt-3">
       {now.missing ? <div role="status" className="mt-1 text-[13px] font-extrabold text-[rgb(255,214,10)]">{now.missing} gates don&apos;t come this tall or in this color, so this is {now.style} again.</div> : null}
       {hasVinylSpec(fence) && now.widths.length ? <div className="mx-auto mt-2 max-w-[320px]"><VinylGateDrawing fence={fence} pick={pick} style={now.style} kind={gate.kind} /></div> : null}
       {now.widths.length ? (

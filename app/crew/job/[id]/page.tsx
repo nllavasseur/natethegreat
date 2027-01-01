@@ -17,6 +17,8 @@ import { fetchCrewJob, fetchCrewJobStamp, readSavedCrewJob, type CrewJob } from 
 import { addInstallPhoto, fetchInstallPhotos, installPhotoCaption, removeInstallPhoto, type InstallPhoto } from "@/lib/installPhotos";
 import { fenceGate } from "@/lib/vinylMix";
 import { chainFt, chainPick, gateFt } from "@/lib/chainLink";
+import DriveGatePrints from "@/components/DriveGatePrints";
+import { driveRunsOf } from "@/lib/driveGate";
 import { buildSlides, inOrder, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 
 const CHECK_MS = 5_000;
@@ -177,7 +179,12 @@ export default function CrewJobPage() {
       sections: job.segments.filter((s) => buildOf(s) === build).map((s) => s.label).filter(Boolean).join(", ")
     }))
     .filter((b) => b.rows.length);
+  // In an estimate's shape, for its driveway gates.
+  const crewDraft = { segments: job.segments.map((s) => ({ id: s.id, label: s.label, length: s.length, removed: s.removed, gateType: s.gate, cardId: s.build })), comboCards: all.map((b) => ({ id: b.id, fenceType: b.fenceType, materialsDetails: b.details })) };
+  const driveways = driveRunsOf(crewDraft);
   const gateText = (s: CrewJob["segments"][number]) => {
+    const drive = driveways.find((r) => r.id === s.id);
+    if (drive) return `Driveway gate, ${drive.kind === "double" ? "double" : "single"}, swings ${drive.gate.swing}`;
     const chain = buildOf(s)?.fenceType === "chainlink" ? buildOf(s).details.chainLink : null;
     if (chain && s.id && (s.gate === "walk" || s.gate === "double")) return `${GATES[s.gate]} ${gateFt(chainPick(buildOf(s).style, chain), s.id, s.gate)}' opening`;
     const width = buildOf(s)?.fenceType === "vinyl" && s.id ? Number(buildOf(s).details.vinylGateWidths?.[s.id]) : 0;
@@ -257,6 +264,7 @@ export default function CrewJobPage() {
 
       {drawings.map((p, i) => <PrimaryButton key={p.src} className="min-h-12 w-full" onClick={() => openPhoto(p.src)}>Build drawing{drawings.length > 1 ? ` ${i + 1}: ${drawingName(p)}` : ""}</PrimaryButton>)}
 
+      <DriveGatePrints draft={crewDraft} job={{ name: job.customerName || job.title || "", address: job.projectAddress || "" }} />
       {builds.map(({ build, rows, sections }, i) => (
         <Section key={i} title={builds.length > 1 ? `Build details: ${build.style.charAt(0).toUpperCase()}${build.style.slice(1)}` : "Build details"}>
           {builds.length > 1 && sections ? <div className="mb-2 text-[12px] text-[var(--muted)]">For {sections}</div> : null}
