@@ -26,7 +26,7 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
   weatherables.com was refusing automated requests (HTTP 429) on 2026-12-25.
 
 - Vinyl post caps: both catalogs hold every 4x4 and 5x5 cap (`capStyles` in Weatherables', `caps` in Homestead's), picked as `vinylCap` and read through `lib/vinylCaps.ts`.
-  Drawn in `components/CapShape.tsx`; neither maker has said their photos can be used. Homestead's solar ones are priced by the box. The crew's drawing needs `supabase_crew_caps.sql`.
+  Drawn in `components/CapShape.tsx`; neither maker has said their photos can be used. Homestead's solar ones are priced by the box. The crew's drawing needs `supabase_crew_catch_up.sql`.
 
 ## Crew app (`/crew`)
 - Employees see installs with no prices. The database enforces it: `scripts/supabase_crew.sql` (undo, access report and
