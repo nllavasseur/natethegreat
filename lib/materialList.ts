@@ -43,8 +43,9 @@ export const skuFor = (name: string) => (isStainlessNail2(name.trim()) ? "S12A20
 
 export const amount = (l: MaterialLine) => (/^(ea|each)?\.?$/i.test(l.unit) ? String(l.qty) : `${l.qty} ${l.unit}`);
 
-export function materialMessage({ name, address, lines }: { name: string; address: string; lines: MaterialLine[] }) {
-  const top = ["Vasseur Fencing material list", `Customer: ${name}`, address && `Address: ${address}`].filter(Boolean).join("\n");
+// isQuote: asking what it would cost, before the job is sold.
+export function materialMessage({ name, address, lines, isQuote = false }: { name: string; address: string; lines: MaterialLine[]; isQuote?: boolean }) {
+  const top = [isQuote ? "Vasseur Fencing price request\nPlease send a price for each item below, and for delivery. This isn't an order yet." : "Vasseur Fencing material list", `${isQuote ? "Job" : "Customer"}: ${name}`, address && `Address: ${address}`].filter(Boolean).join("\n");
   // A blank line between each, so they're easy to tell apart on a phone.
   return [top, ...lines.map((l) => `${l.name}${skuFor(l.name) ? ` (SKU ${skuFor(l.name)})` : ""}: ${amount(l)}`)].join("\n\n");
 }

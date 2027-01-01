@@ -61,7 +61,7 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 ## Chain link
 - `lib/chainLink.ts` has the styles, takeoff and starting prices, `lib/chainSpecs.ts` the spec sheet, all from the package Nate sent 2026-12-31. The takeoff matches
   its sample job. It's figured for the whole fence at once, not by stretch like the others. A gate's opening comes out of its stretch, with fence on both sides unless it fills it.
-- Prices are what stores publish, some estimated (`isEstimate`). He still has to put in his supplier's. Three styles he sent (backstop, temporary, cage) need their own quotes, so they aren't in.
+- Prices are what stores publish, some estimated (`isEstimate`). His supplier is Sharon Fence in Columbus (no public prices); he sends them a job's list for a quote before he sells it, so the app only has to be close. Three styles he sent (backstop, temporary, cage) need their own quotes, so they aren't in.
 - The photos he sent belong to other companies and aren't cleared for customers, so the app only uses its own drawings (`public/style-thumbs/chainlink`).
 
 ## County

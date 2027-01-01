@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
 import { JobSpecsCard } from "@/components/JobSpecs";
 import County from "@/components/County";
+import MaterialOrder from "@/components/MaterialOrder";
 import JobHours from "@/components/JobHours";
 import { LeadInfo } from "@/components/Leads";
 import SwipeBar from "@/components/SwipeBar";
@@ -246,6 +247,7 @@ export default function QuoteDetailPage() {
   const router = useRouter();
   const id = String((params as any)?.id || "");
   const [draft, setDraft] = React.useState<DraftEntry | null>(null);
+  const [isPricing, setIsPricing] = React.useState(false);
   const [portalReady, setPortalReady] = React.useState(false);
   React.useEffect(() => {
     let place: { id: string; top: number } | null = null;
@@ -609,6 +611,8 @@ export default function QuoteDetailPage() {
       <Link href={`/jobs/${encodeURIComponent(id)}`} className="block">
         <PrimaryButton className="min-h-12 w-full">Job file: receipts, hours and profit</PrimaryButton>
       </Link>
+      <SecondaryButton className="min-h-12 w-full" onClick={() => setIsPricing(true)}>Ask a supplier for prices</SecondaryButton>
+      {isPricing ? <MaterialOrder job={{ id, name: String(draft.customerName || title), address: String(draft.projectAddress || "") }} onClose={() => setIsPricing(false)} /> : null}
       <JobHours jobId={id} laborPrice={Number(laborBaseTotalForView) || 0} />
       <SectionTitle title="Totals" />
       <GlassCard className="p-4">
