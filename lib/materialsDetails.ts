@@ -306,6 +306,8 @@ export function styleDefaults(name: string): MaterialsDetails {
       postCaps: false,
       topCaps: true
     };
+  } else if (styleName === "basket-weve") {
+    overrides = { postSize: 10 };
   } else if (styleName === "2 trim picture framed") {
     overrides = { postSize: 10, pictureFrameTrimPieces: 2 };
   } else if (styleName === "4' picture framed") {
