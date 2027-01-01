@@ -35,7 +35,7 @@ import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs
 import { hasWoodSpec, isHeightLookOnly, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import { CloseX } from "@/components/CloseX";
 import GateRuns, { type DriveTools, type GateRun } from "@/components/DriveGate";
-import { coversGate, driveSizes, DRIVE_COAT, DRIVE_COAT_PRICE, DRIVE_STICK, DRIVE_STICK_PRICE, driveAt, driveLines, drivePriceKey, driveRuns, fenceAround, gateKindOf, newDriveGate, takesDriveGates, usualBuild, type Around, type DriveGate } from "@/lib/driveGate";
+import { coversGate, driveSizes, DRIVE_COAT, DRIVE_COAT_PRICE, DRIVE_STICK, DRIVE_STICK_PRICE, driveAt, driveLines, drivePriceKey, driveRuns, fenceAround, gateKindOf, isForPricing, newDriveGate, takesDriveGates, usualBuild, type Around, type DriveGate } from "@/lib/driveGate";
 import DetailsBar from "@/components/DetailsBar";
 import SavePrompt from "@/components/SavePrompt";
 import WxOptions from "@/components/WxOptions";
@@ -8730,7 +8730,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
                     if (cardId && cardId !== activeComboCardId) setActiveComboCardId(cardId);
                     setMaterialsDetailsOpen(true);
                   }} className="mt-2 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-[rgba(255,160,70,.6)] bg-[rgba(255,140,40,.14)] px-3 text-left text-[13px] font-extrabold">
-                    <span>{!hasStyle ? "Driveway gate. Pick a fence style first" : left ? "Driveway gate. Sizes still needed" : "Driveway gate"}</span>
+                    <span>{!hasStyle ? "Driveway gate. Pick a fence style first" : left ? "Driveway gate. Sizes still needed" : isForPricing(drive.gate) ? "Driveway gate. Needs post to post size" : "Driveway gate"}</span>
                     {hasStyle ? <span className="shrink-0 underline underline-offset-2">{left ? "Build it" : "Change"}</span> : null}
                   </button>
                 );

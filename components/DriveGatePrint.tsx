@@ -3,7 +3,7 @@
 import React from "react";
 import { Panel } from "@/components/CrewNotes";
 import { PrimaryButton, SecondaryButton } from "@/components/ui";
-import { BUILDS, driveSizes, type DriveGate, type DriveKind } from "@/lib/driveGate";
+import { BUILDS, driveSizes, isForPricing, toMake, type DriveGate, type DriveKind } from "@/lib/driveGate";
 import { drivePdf } from "@/lib/driveGatePdf";
 import { drivePages } from "@/lib/driveGatePrint";
 import { saveFile } from "@/lib/fileBundle";
@@ -13,11 +13,12 @@ export default function DriveGatePrint({ gate, kind, job, onClose }: { gate: Dri
   const [file, setFile] = React.useState<File | null>(null);
   const [error, setError] = React.useState("");
   const [date] = React.useState(() => new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }));
-  const sizes = driveSizes(gate, kind, job.feet);
+  const sizes = driveSizes(toMake(gate), kind, job.feet);
   const isReady = !sizes.problems.length;
   const { name, address, run, feet } = job;
   const pages = React.useMemo(() => (isReady ? drivePages(gate, kind, { name, address, run, feet, date }) : []), [address, date, feet, gate, isReady, kind, name, run]);
-  const title = `Driveway gate print${name ? `, ${name}` : ""}${run ? `, ${run}` : ""}`;
+  const isPricing = isForPricing(gate);
+  const title = `Driveway gate ${isPricing ? "for pricing" : "print"}${name ? `, ${name}` : ""}${run ? `, ${run}` : ""}`;
   // Made ahead: a phone's share menu only opens right after a tap.
   React.useEffect(() => {
     if (!pages.length) return;
@@ -43,6 +44,7 @@ export default function DriveGatePrint({ gate, kind, job, onClose }: { gate: Dri
       <div className="mt-2 min-h-0 overflow-y-auto overscroll-contain">
         {isReady ? (
           <>
+            {isPricing ? <div role="status" className="mb-2 rounded-xl border border-[rgba(255,120,120,.6)] bg-[rgb(82,34,30)] px-3 py-2 text-[13px] font-extrabold">For pricing only. It says DO NOT CUT until you type the post to post size in Details.</div> : null}
             {sizes.warnings.map((w) => <div key={w} role="status" className="mb-2 rounded-xl border border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)] px-3 py-2 text-[13px] font-extrabold">{w}</div>)}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             {pages.map((src, i) => <img key={i} src={src} alt={`Print page ${i + 1}`} className="mb-3 block w-full rounded-lg bg-white" />)}

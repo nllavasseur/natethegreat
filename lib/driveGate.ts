@@ -33,6 +33,11 @@ export type DriveGate = {
   postDepth: number | null;
   // How far the post stands above the gate.
   postAbove: number | null;
+  // Posts go in first, and the gate's made to what's measured between them. That's only for the print: the
+  // planned opening is still what was priced. measuredTo: on vinyl, whether the sleeves were on yet.
+  postsFirst?: boolean;
+  measured?: number | null;
+  measuredTo?: "steel" | "sleeve";
   // Where it sits on its run, which decides the short pieces of fence beside it. typed: spotLeft is how
   // much is on its left. Missing on ones saved before those were counted, and those keep their math.
   spot?: "middle" | "end" | "typed";
@@ -210,6 +215,12 @@ export function driveSizes(g: DriveGate, kind: DriveKind, feet = 0): DriveSizes 
   cuts.push({ piece: "Posts", size: `4" x 4" x ${wall(postWall)} ${isVinyl ? "steel" : "galvanized"} tube`, each: 0, total: 2, length: postLength, ends: "Square" });
   return { sides, opening, leaf, height, postGap, middleGap, groundGap, postWide, postLength, steelOpening: opening + postWide - POST, midRail, hingeTop, hingeBottom, tubes, brace, panel, overlap, cuts, problems, warnings };
 }
+
+// The gate to make: to fit the posts once they're measured.
+export const toMake = (g: DriveGate): DriveGate =>
+  g.postsFirst && g.measured != null ? { ...g, by: "opening", opening: g.measured - (g.build === "vinyl" && g.measuredTo !== "sleeve" ? SLEEVE - POST : 0) } : g;
+// Good for a price, but not to cut from yet.
+export const isForPricing = (g: DriveGate) => Boolean(g.postsFirst) && g.measured == null;
 
 // How many 20' sticks these posts come out of.
 export function sticksFor(lengths: number[]) {

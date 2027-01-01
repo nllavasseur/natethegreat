@@ -4,7 +4,7 @@ import React from "react";
 import DriveGatePrint from "@/components/DriveGatePrint";
 import { Section, Tile } from "@/components/OptionTile";
 import { Input, PrimaryButton, Select } from "@/components/ui";
-import { besideGate, BUILDS, driveSizes, newDriveGate, usualBuild, withBuild, type DriveBuild, type DriveGate, type DriveKind } from "@/lib/driveGate";
+import { besideGate, BUILDS, driveSizes, isForPricing, toMake, newDriveGate, usualBuild, withBuild, type DriveBuild, type DriveGate, type DriveKind } from "@/lib/driveGate";
 import { drivePicture } from "@/lib/driveGatePrint";
 import { feetInches, sixteenths } from "@/lib/tape";
 
@@ -94,6 +94,8 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
   const isVinyl = g.build === "vinyl";
   const isDouble = kind === "double";
   const byOpening = g.by === "opening";
+  const made = driveSizes(toMake(g), kind, run.feet);
+  const off = g.measured != null ? made.opening - z.opening : 0;
   const beside = besideGate(g, kind, run.feet);
   const isLikeFence = g.build === usualBuild(tools.fenceType, tools.style);
   return (
@@ -130,6 +132,16 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
       <Choices label={isVinyl ? "The 1x1 frame and brace face" : "The metal frame faces"} value={g.frameFaces} options={[["house", "The house"], ["street", "The street"]]} onPick={(frameFaces) => set({ frameFaces })} />
       {isVinyl ? <Choices label="Side that comes off for the panel" value={g.removable} options={[["top", "Top"], ["latch", "Latch side"], ["hinge", "Hinge side"]]} onPick={(removable) => set({ removable })} /> : null}
 
+      <Choices label="Which goes first?" value={g.postsFirst ? "posts" : "gate"} options={[["gate", "Make it from my plan"], ["posts", "Set posts, then measure"]]} onPick={(v) => set({ postsFirst: v === "posts" })} />
+      {g.postsFirst ? (
+        <div className="mt-2 rounded-xl border border-[rgba(255,160,70,.6)] bg-[rgba(255,140,40,.14)] p-3 pt-1">
+          <Measure label="Post to post, once they're set" value={g.measured ?? null} onChange={(measured) => set({ measured })} />
+          {isVinyl ? <Choices label="Measured between the" value={g.measuredTo ?? "steel"} options={[["steel", "Steel posts"], ["sleeve", "Vinyl sleeves"]]} onPick={(measuredTo) => set({ measuredTo })} /> : null}
+          <div role="status" className="mt-2 text-[13px] font-extrabold">{isForPricing(g) ? "Until you type this, the print says FOR PRICING ONLY, DO NOT CUT." : `${isDouble ? "Each side gets made" : "The gate gets made"} ${sixteenths(made.leaf)}.${z.problems.length || Math.abs(off) < 0.03 ? "" : ` The posts are ${sixteenths(Math.abs(off))} ${off > 0 ? "wider" : "closer"} than planned.${Math.abs(off) > 6 ? " Double-check that." : ""}`}`}</div>
+          <div className="mt-1 text-[12px]">This is only for the print. It doesn&apos;t change the price or the materials.</div>
+        </div>
+      ) : null}
+
       <Section title="Hinges" picked={g.hinges === "bolt" ? "Bolt-on" : `Welded, ${sixteenths(z.hingeTop)} from top, ${sixteenths(z.hingeBottom)} from bottom`}>
         <Choices label="Hinge type" value={g.hinges} options={[["weld", isVinyl ? "Welded" : "Welded, pin style"], ["bolt", "Bolt-on"]]} onPick={(hinges) => set({ hinges })} />
         {g.hinges === "weld" ? (
@@ -160,8 +172,8 @@ function Builder({ run, kind, gate: g, tools }: { run: GateRun; kind: DriveKind;
         <textarea rows={3} maxLength={500} value={g.notes} onChange={(e) => set({ notes: e.target.value })} className="w-full rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.08)] px-3 py-2 text-[16px] font-normal outline-none" />
       </label>
 
-      {[...z.problems, ...z.warnings].length ? <div role="status" className="mt-3 rounded-xl border border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)] px-3 py-2 text-[13px] font-extrabold">{[...z.problems, ...z.warnings].map((p) => <div key={p} className="py-0.5">{p}</div>)}</div> : null}
-      <PrimaryButton data-no-swipe="true" className="mt-3 min-h-12 w-full !text-[15px]" disabled={z.problems.length > 0} onClick={() => setIsPrinting(true)}>Fabricator print</PrimaryButton>
+      {[...new Set([...z.problems, ...z.warnings, ...made.problems])].length ? <div role="status" className="mt-3 rounded-xl border border-[rgba(255,214,10,.55)] bg-[rgba(255,214,10,.14)] px-3 py-2 text-[13px] font-extrabold">{[...new Set([...z.problems, ...z.warnings, ...made.problems])].map((p) => <div key={p} className="py-0.5">{p}</div>)}</div> : null}
+      <PrimaryButton data-no-swipe="true" className="mt-3 min-h-12 w-full !text-[15px]" disabled={made.problems.length > 0} onClick={() => setIsPrinting(true)}>{isForPricing(g) ? "Print for pricing" : "Fabricator print"}</PrimaryButton>
       {isPrinting ? <DriveGatePrint gate={g} kind={kind} job={{ ...tools.job, run: run.label, feet: run.feet }} onClose={() => setIsPrinting(false)} /> : null}
     </>
   );

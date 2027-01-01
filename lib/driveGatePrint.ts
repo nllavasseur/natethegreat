@@ -1,4 +1,4 @@
-import { BUILDS, driveSizes, PANEL_ROOM, POST, SCREW_IN, type DriveGate, type DriveKind, type DriveSizes } from "@/lib/driveGate";
+import { BUILDS, driveSizes, isForPricing, toMake, PANEL_ROOM, POST, SCREW_IN, type DriveGate, type DriveKind, type DriveSizes } from "@/lib/driveGate";
 import { NATHAN } from "@/lib/salesperson";
 import { feetInches, sixteenths } from "@/lib/tape";
 
@@ -117,13 +117,16 @@ export function drivePicture(g: DriveGate, kind: DriveKind) {
   return url(640, high + 34, rect(0, 0, 640, high + 34, `fill="#dfe8e1"`) + `<g transform="translate(0 22)">${f.art}</g>` + label(ready ? `${feetInches(z.opening)} opening${z.sides === 2 ? `, ${feetInches(z.leaf)} each side` : `, ${feetInches(z.leaf)} gate`}` : "Type in the width"));
 }
 
+const STAMP = "Final size comes after the posts are set";
 export type PrintJob = { name: string; address: string; run: string; feet: number; date: string };
 
-function frame(job: PrintJob, page: number, title: string, body: string) {
+// stamp: across the top, when it isn't the one to cut from.
+function frame(job: PrintJob, page: number, title: string, body: string, stamp = "") {
   return url(PAGE_W, PAGE_H, [
     rect(0, 0, PAGE_W, PAGE_H, `fill="#fff"`),
     words(PAD, 58, "DRIVEWAY GATE", { size: 24, bold: true }),
     words(PAD, 78, title, { size: 14, bold: true }),
+    ...(stamp ? [rect(270, 36, 300, 46, `fill="#a52b2b"`), words(420, 56, "FOR PRICING ONLY. DO NOT CUT", { size: 14, bold: true, at: "middle", color: "#fff" }), words(420, 73, stamp, { size: 11.5, at: "middle", color: "#fff" })] : []),
     words(PAGE_W - PAD, 48, "Vasseur Fencing", { size: 15, bold: true, at: "end" }),
     words(PAGE_W - PAD, 65, NATHAN.phone, { size: 12, at: "end" }),
     words(PAGE_W - PAD, 81, `${job.date}   Page ${page} of 2`, { size: 12, at: "end" }),
@@ -158,7 +161,7 @@ function firstPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob) 
   const inner: [number, number] = [f.posts[0] + z.postWide * s, f.posts[1]];
   const out = [words(PAD, 134, "From the street", { size: 14, bold: true }), f.art];
   for (const at of inner) out.push(line(at, 158, at, 204, thin));
-  out.push(across(inner[0], inner[1], 162, `Opening ${both(z.opening)}${isVinyl ? ", sleeve to sleeve" : ""}`));
+  out.push(across(inner[0], inner[1], 162, `Opening ${both(z.opening)}${isVinyl ? ", sleeve to sleeve" : ""}${isForPricing(g) ? ", planned" : g.postsFirst ? ", measured" : ""}`));
   f.starts.forEach((at) => {
     out.push(line(at, 180, at, f.top, thin), line(at + z.leaf * s, 180, at + z.leaf * s, f.top, thin), across(at, at + z.leaf * s, 186, both(z.leaf), z.leaf * s < 170 ? 11 : 13));
   });
@@ -198,7 +201,7 @@ function firstPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob) 
     ["Swing", isIn ? "IN, toward the house" : "OUT, toward the street"],
     kind === "double" ? ["Opens first", `${g.first === "left" ? "Left" : "Right"} side, seen from the street`] : ["Hinges on", `${g.hinge === "left" ? "Left" : "Right"}, seen from the street`],
     ["Gaps", [`${sixteenths(z.postGap)} at each post`, z.sides === 2 ? `${sixteenths(z.middleGap)} in the middle` : "", `${sixteenths(z.groundGap)} at the ground`].filter(Boolean).join(", ")],
-    ["Posts (2)", isVinyl || g.postsIncluded ? post : `${post}. Not by fabricator`],
+    ["Posts (2)", g.postsFirst ? `Set by Vasseur Fencing. Do not make. ${isForPricing(g) ? "Gate is made to fit them" : "Measured post to post"}` : isVinyl || g.postsIncluded ? post : `${post}. Not by fabricator`],
     ...(isVinyl ? [["Steel to steel", `${sixteenths(z.steelOpening)} between the steel posts. 5" vinyl sleeves slide over them`] as [string, string]] : []),
     ["Hinges", g.hinges === "weld" ? `Welded${isVinyl ? "" : ", pin style"}. Centers ${sixteenths(z.hingeTop)} from the top and ${sixteenths(z.hingeBottom)} from the bottom of each side` : "Bolt-on, by Vasseur Fencing. Do not weld. Shown for reference"],
     ...(isVinyl && g.coat ? [["Finish", g.coat !== "none" ? `Powder coat${g.coatColor?.trim() ? `, ${g.coatColor.trim().toLowerCase()}` : ""}, after all welding. The removable piece too` : "No powder coat"] as [string, string]] : []),
@@ -212,7 +215,7 @@ function firstPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob) 
     const lines = wrap(`Notes: ${g.notes.trim()}`, 12.5, PAGE_W - PAD * 2);
     out.push(...lines.slice(0, room).map((l, i) => words(PAD, t.end + 20 + i * 15, i === room - 1 && lines.length > room ? `${l}…` : l, { size: 12.5, bold: true })));
   }
-  return frame(job, 1, "Layout and swing", out.join(""));
+  return frame(job, 1, "Layout and swing", out.join(""), isForPricing(g) ? STAMP : "");
 }
 
 // Cut through the edge of a vinyl gate, big enough to read.
@@ -296,7 +299,7 @@ function secondPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob)
   const cols = [PAD + 8, PAD + 196, PAD + 432, PAD + 478, PAD + 522, PAD + 590];
   ["Cut list", "Steel", "Side", "Total", "Length", "Ends"].forEach((h, i) => out.push(words(cols[i], y2 + 15, h, { size: 12, bold: true, color: "#fff" })));
   y2 += 22;
-  z.cuts.forEach((c, i) => {
+  z.cuts.filter((c) => c.piece !== "Posts" || !g.postsFirst).forEach((c, i) => {
     const ends = wrap(c.ends, 10.5, PAGE_W - PAD - cols[5]);
     const names = wrap(c.piece, 12, 182);
     const sizes = wrap(c.size, 11.5, 230);
@@ -315,11 +318,12 @@ function secondPage(g: DriveGate, kind: DriveKind, z: DriveSizes, job: PrintJob)
     isVinyl && g.hinges === "weld" ? "Weld hinges to the 1x1 frame, never to the piece that comes off." : ""
   ].filter(Boolean);
   notes.flatMap((n) => wrap(n, 12, PAGE_W - PAD * 2)).forEach((l, i) => out.push(words(PAD, y2 + 20 + i * 15, l, { size: 12 })));
-  return frame(job, 2, "Frame and cut list", out.join(""));
+  return frame(job, 2, "Frame and cut list", out.join(""), isForPricing(g) ? STAMP : "");
 }
 
 // Both pages, as pictures. The same ones go in the PDF.
 export function drivePages(g: DriveGate, kind: DriveKind, job: PrintJob): string[] {
-  const z = driveSizes(g, kind, job.feet);
-  return [firstPage(g, kind, z, job), secondPage(g, kind, z, job)];
+  const made = toMake(g);
+  const z = driveSizes(made, kind, job.feet);
+  return [firstPage(made, kind, z, job), secondPage(made, kind, z, job)];
 }
