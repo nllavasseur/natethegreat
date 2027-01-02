@@ -15,6 +15,7 @@ import { SpecsHost } from "./Specs";
 import TopBar from "./TopBar";
 import { HOME, PAGE_TABS, savePlace, swipeNav } from "@/lib/pageTabs";
 import { rememberPage } from "@/lib/afterSignIn";
+import { keepTypingInView } from "@/lib/keepTyping";
 import { watchForOpens } from "@/lib/openFrom";
 import { startRestartLog } from "@/lib/restartLog";
 import { useTimeOff } from "@/lib/timeOff";
@@ -41,6 +42,7 @@ function DaysOffBadge() {
 export default function TabShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   React.useEffect(() => (/^\/(invoice|receipt|sign)\//.test(window.location.pathname) ? undefined : watchForOpens()), []);
+  React.useEffect(keepTypingInView, []);
   return pathname === "/crew" || pathname?.startsWith("/crew/") || pathname?.startsWith("/invoice/") || pathname?.startsWith("/receipt/") || pathname?.startsWith("/sign/") ? <>{children}</> : <OfficeShell>{children}</OfficeShell>;
 }
 

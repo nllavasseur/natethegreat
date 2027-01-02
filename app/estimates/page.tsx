@@ -8258,7 +8258,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
   const canNavigate = String(projectAddress || "").trim().length > 0;
 
   return (
-    <div className="vf-sharp min-h-[100dvh] space-y-4 pb-[calc(env(safe-area-inset-bottom)+120px)]" onPointerDownCapture={beforeTouch} onKeyDownCapture={beforeTouch} onPointerUpCapture={afterTouch} onClickCapture={afterTouch} onInputCapture={afterTouch} onChangeCapture={afterTouch}>
+    <div className="vf-sharp min-h-[100dvh] space-y-4 pb-[calc(env(safe-area-inset-bottom)+120px+var(--vf-keyboard,0px))]" onPointerDownCapture={beforeTouch} onKeyDownCapture={beforeTouch} onPointerUpCapture={afterTouch} onClickCapture={afterTouch} onInputCapture={afterTouch} onChangeCapture={afterTouch}>
       <PullToRefresh onUpdate={loadNewVersion} onCurrent={showUpToDate} />
       {portalReady && photoViewerSrc ? createPortal(
         <div className="vf-sharp fixed inset-0 z-[90] grid place-items-center p-3" data-no-swipe="true">
@@ -13716,7 +13716,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
           <>
             {(!takeoffError && (generatedMaterials?.length || 0) === 0 && takeoffDiagnostics) || takeoffError || saveError || saveNotice ? (
               <div
-                className="vf-sharp fixed left-0 right-0 z-50 transform-gpu will-change-transform isolate px-4"
+                className="vf-not-typing vf-sharp fixed left-0 right-0 z-50 transform-gpu will-change-transform isolate px-4"
                 style={{ bottom: "calc(env(safe-area-inset-bottom) + 112px)" }}
                 aria-label="Estimate notices"
               >
@@ -13767,7 +13767,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
             ) : null}
 
             <nav
-              className="vf-sharp fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate"
+              className="vf-not-typing vf-sharp fixed bottom-0 left-0 right-0 z-50 transform-gpu will-change-transform isolate"
               aria-label="Estimate actions"
               onPointerDown={(e) => {
                 e.stopPropagation();

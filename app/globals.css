@@ -125,3 +125,7 @@ input, textarea{ -webkit-user-select: text; user-select: text; }
 
 /* An iPhone centers the date otherwise. */
 .vf-date-box::-webkit-date-and-time-value{ text-align: left; }
+
+/* Bars along the bottom step aside while the keyboard's up, so they can't cover what's being typed. */
+.vf-not-typing{ transition: opacity 120ms; }
+html[data-typing] .vf-not-typing{ opacity: 0; visibility: hidden; pointer-events: none; }
