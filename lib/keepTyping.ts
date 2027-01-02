@@ -5,8 +5,8 @@
 const KEYBOARD_PX = 120;
 // How far down the screen is always clear of a keyboard.
 const CLEAR = 0.42;
-// Room above for its label.
-const LABEL_PX = 44;
+// How far from the top it goes, with room for its label.
+const TOP_PX = 56;
 const isTypedIn = (el: Element | null): el is HTMLElement => Boolean(el?.matches("textarea, [contenteditable=true], input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=button], [type=submit], [type=color])"));
 
 function scrollerOf(el: Element): Element {
@@ -33,21 +33,52 @@ export function keepTypingInView() {
     tallest = { width, height: tallest.width === width ? Math.max(tallest.height, height) : height };
     return tallest.height;
   };
-  // Only moves the page up, since down can put the box under the keyboard. Unless it's off the top, like from the keyboard's
-  // arrows, and short enough that it isn't a long note they're at the end of.
+  const makeRoom = (full: number) => root.style.setProperty("--vf-keyboard", `${Math.round(full * (1 - CLEAR))}px`);
+  // How far to move the page for a box, or 0 when it can already be seen. It goes near the top, so the boxes after it come up
+  // with it and tapping those doesn't move anything.
+  const moveFor = (el: HTMLElement, clear: number) => {
+    const box = el.getBoundingClientRect();
+    // A long note they're at the end of can start off the top.
+    const isOffTop = box.top < 0 && box.height < clear - TOP_PX;
+    return isOffTop || (box.bottom > clear && box.top > TOP_PX + 1) ? box.top - TOP_PX : 0;
+  };
   const lift = () => {
     const el = document.activeElement;
     if (!isTouch || !isTypedIn(el)) return;
     const full = measure();
     const clear = full * CLEAR;
-    root.style.setProperty("--vf-keyboard", `${Math.round(full * (1 - CLEAR))}px`);
+    makeRoom(full);
     const scroller = scrollerOf(el);
-    const box = el.getBoundingClientRect();
-    const by = Math.min(box.bottom - clear, box.top - LABEL_PX);
-    if (by > 1) scroller.scrollTop += by;
-    else if (box.top < 0 && box.height < clear - LABEL_PX) scroller.scrollTop += box.top - LABEL_PX;
+    const by = moveFor(el, clear);
+    if (by) scroller.scrollTop += by;
     // The phone slid the page anyway, which would now put the box off the top. Not when the page itself is what scrolls.
     if (view.offsetTop > 1 && scroller !== document.scrollingElement && el.getBoundingClientRect().bottom <= clear + 1) window.scrollTo(0, 0);
+  };
+  // A tap on a box that has to move: the page moves first and then the box is picked, so the phone finds it already in
+  // view and doesn't slide the page too. Everything else is left to the phone.
+  let tap: { el: HTMLElement; x: number; y: number; at: number } | null = null;
+  const onTouchStart = (e: TouchEvent) => {
+    const el = e.target as Element | null;
+    const t = e.touches[0];
+    tap = isTouch && e.touches.length === 1 && isTypedIn(el) && el !== document.activeElement && !el.matches(":disabled, [readonly], [type=date], [type=time], [type=month], [type=datetime-local]") ? { el, x: t.clientX, y: t.clientY, at: e.timeStamp } : null;
+  };
+  const onTouchEnd = (e: TouchEvent) => {
+    const was = tap;
+    tap = null;
+    const t = e.changedTouches[0];
+    // Not a scroll, or holding it down to paste.
+    if (!was || !e.cancelable || e.defaultPrevented || e.timeStamp - was.at > 400 || Math.hypot(t.clientX - was.x, t.clientY - was.y) > 10) return;
+    const { el } = was;
+    const full = measure();
+    makeRoom(full);
+    const by = moveFor(el, full * CLEAR);
+    const scroller = scrollerOf(el);
+    const room = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+    if (!by || el.getBoundingClientRect().bottom - Math.min(by, room) > full * CLEAR) return;
+    e.preventDefault();
+    scroller.scrollTop += by;
+    el.focus({ preventScroll: true });
+    if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && /^(text|tel|search|url|password)$/.test(el.type))) el.setSelectionRange(el.value.length, el.value.length);
   };
   const mark = (isLast: boolean) => {
     const isTyping = isTypedIn(document.activeElement);
@@ -79,9 +110,14 @@ export function keepTypingInView() {
     isLifting = true;
     lift();
   };
-  const onMove = () => {
+  const onMove = (e: TouchEvent) => {
+    const t = e.touches[0];
+    if (tap && t && Math.hypot(t.clientX - tap.x, t.clientY - tap.y) <= 10) return;
+    tap = null;
     isLifting = false;
   };
+  document.addEventListener("touchstart", onTouchStart, { passive: true });
+  document.addEventListener("touchend", onTouchEnd, { passive: false });
   document.addEventListener("focusin", onFocus);
   document.addEventListener("focusout", soon);
   document.addEventListener("input", onInput);
@@ -89,6 +125,8 @@ export function keepTypingInView() {
   document.addEventListener("touchmove", onMove, { passive: true });
   return () => {
     clear();
+    document.removeEventListener("touchstart", onTouchStart);
+    document.removeEventListener("touchend", onTouchEnd);
     document.removeEventListener("focusin", onFocus);
     document.removeEventListener("focusout", soon);
     document.removeEventListener("input", onInput);
