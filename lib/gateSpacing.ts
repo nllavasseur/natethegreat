@@ -1,4 +1,4 @@
-import { afdStyle, gateLatch, gateWidth, isAfdStyle, optionsKey, type Gate, type GateKind } from "@/lib/aluminumDistributors";
+import { afdStyle, aluminumHeights, gateLatch, gateShape, gateWidth, isAfdStyle, isArched, optionsKey, type Gate, type GateKind, type GateShape } from "@/lib/aluminumDistributors";
 import type { Spec } from "@/lib/aluminumSpecs";
 import { driveAt, gateKindOf } from "@/lib/driveGate";
 import { isHomestead } from "@/lib/homestead";
@@ -6,13 +6,15 @@ import { fencesOf, type JobPhoto } from "@/lib/jobPhotos";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { inches } from "@/lib/tape";
 import { fenceGate } from "@/lib/vinylMix";
-import { hasVinylSpec, vinylBuild, vinylPick } from "@/lib/vinylSpecs";
+import { hasVinylSpec, vinylBuild, vinylPick, type VinylPick } from "@/lib/vinylSpecs";
 
 // How far apart a gate's posts go, by each maker's own rule. They don't measure gates the same way:
 //   Weatherables vinyl is sold by the gate. The opening is 2" more, or 3" more than both sides of a double.
 //   Weatherables aluminum, Aluminum Fences Direct and Homestead are sold by the opening, so the gate's already smaller.
 // leaf: the gate itself, or each side. Missing where they don't say. gaps: missing where they don't say.
-export type GateSpacing = { title: string; fenceType: "vinyl" | "aluminum"; kind: GateKind; color: string; opening: number; post: number; leaf?: number; isLeafAbout?: boolean; hinge?: number; latch?: number; rows: Spec["rows"]; note: string };
+// look: which gate it is, for drawing it.
+export type GateLook = { style: string; fence: string; pick?: VinylPick; shape: GateShape; height: number };
+export type GateSpacing = { title: string; look: GateLook; fenceType: "vinyl" | "aluminum"; kind: GateKind; color: string; opening: number; post: number; leaf?: number; isLeafAbout?: boolean; hinge?: number; latch?: number; rows: Spec["rows"]; note: string };
 
 export type JobGate = GateSpacing & { id: string; run: string };
 
@@ -77,7 +79,7 @@ export function vinylGateSpacing(fence: string, details: Partial<MaterialsDetail
   const { width, style } = fenceGate(fence, d, gate);
   if (!width) return null;
   const pick = vinylPick(d);
-  const base = { fenceType: "vinyl" as const, kind: gate.kind, color: pick.color, post: vinylBuild(fence, pick).post };
+  const base = { fenceType: "vinyl" as const, kind: gate.kind, color: pick.color, post: vinylBuild(fence, pick).post, look: { style, fence, pick, shape: "flat" as const, height: pick.height * 12 } };
   if (!isHomestead(fence)) return finish({ ...base, ...wxVinyl(width, gate.kind, vinylBuild(style, pick).style.kind === "pool") }, style);
   return finish({ ...base, opening: width, rows: [["Sold by", "The opening. The gate's made smaller to fit"]], note: "Homestead doesn't list the gaps for these. Put the gate together, check the sheet with the hinges and latch, and measure before you set the posts." }, style);
 }
@@ -86,7 +88,10 @@ export function vinylGateSpacing(fence: string, details: Partial<MaterialsDetail
 export function aluminumGateSpacing(style: string, details: Partial<MaterialsDetails>, gate: Gate, at: number): GateSpacing | null {
   if (!afdStyle(style)) return null;
   const latch = gateLatch(style, details, gate)?.id;
-  const base = { fenceType: "aluminum" as const, kind: gate.kind, post: 2 };
+  const heights = aluminumHeights(style);
+  const wanted = Number(details.aluminumPanelHeight);
+  const shape: GateShape = isAfdStyle(style) ? gateShape(afdStyle(style)!, details, gate) : !isArched(style, details, gate) ? "flat" : gate.kind === "walk" ? "arch" : "rainbow";
+  const base = { fenceType: "aluminum" as const, kind: gate.kind, post: 2, look: { style, fence: style, shape, height: heights.includes(wanted) ? wanted : heights[0] } };
   if (isAfdStyle(style)) return finish({ ...base, color: details.aluminumColor || "Black", ...afdAluminum(style, gateWidth(details, gate), gate.kind, latch) }, style);
   const saved = (details as Record<string, unknown>)[optionsKey(style, gate.kind)];
   const option = String((Array.isArray(saved) && saved[at]) || (style === "Atlantic" && gate.kind === "double" ? "_60_" : ""));

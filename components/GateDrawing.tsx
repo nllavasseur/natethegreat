@@ -2,11 +2,14 @@ import type { AfdStyle, GateKind, GateShape } from "@/lib/aluminumDistributors";
 
 export const PAINT: Record<string, string> = { Black: "#15171a", Bronze: "#5a3d28", White: "#f7f7f4", "Textured Black": "#1d1f21", "Monument Gray": "#3b4348", "Woodland Gray": "#5b6157", "Dark Walnut": "#5b2a16", Walnut: "#8a5a2b", "Grey Walnut": "#9b958a", "Grey Brown": "#35332f" };
 const [LEFT, RIGHT, TOP, BOTTOM] = [12, 148, 30, 98];
+export const GATE_BOX = { top: TOP, bottom: BOTTOM, high: BOTTOM - TOP };
+export const skyFor = (color: string) => (color === "White" ? "#7f9a78" : "#cfdccb");
 
 // box: where it goes inside another drawing. A gate, or a panel when there's no kind, drawn the way this style is built.
-export default function GateDrawing({ style, color, kind, shape = "flat", box }: { box?: { x: number; y: number; width: number; height: number }; style: AfdStyle; color: string; kind?: GateKind; shape?: GateShape }) {
+// bare: only the gate, this wide from 0, with a gap this big between the sides of a double. For hanging between posts in another drawing.
+export default function GateDrawing({ style, color, kind, shape = "flat", box, bare }: { bare?: { width: number; gap: number }; box?: { x: number; y: number; width: number; height: number }; style: AfdStyle; color: string; kind?: GateKind; shape?: GateShape }) {
   const paint = PAINT[color] ?? PAINT.Black;
-  const [left, right] = kind === "walk" ? [46, 114] : [LEFT, RIGHT];
+  const [left, right] = bare ? [0, bare.width] : kind === "walk" ? [46, 114] : [LEFT, RIGHT];
   const mid = (left + right) / 2;
   // How far above or below the flat top it is there.
   const rise = (x: number) => {
@@ -26,10 +29,9 @@ export default function GateDrawing({ style, color, kind, shape = "flat", box }:
   const count = Math.round((right - left) / (/XP/.test(style.name) ? 4 : 8));
   const gap = (right - left) / count;
   const rails = isSpear ? [8, 18] : base === "Floridian" ? [0] : [0, 10];
-  return (
-    <svg viewBox="0 0 160 108" className={box ? undefined : "aspect-[4/3] w-full rounded-lg"} aria-hidden="true" {...box}>
-      <rect width="160" height="108" fill={color === "White" ? "#7f9a78" : "#cfdccb"} />
-      <rect y="96" width="160" height="12" fill="#6f8d57" />
+  const stiles = bare ? [left + 1.3, ...(kind === "double" ? [mid - bare.gap / 2 - 1.3, mid + bare.gap / 2 + 1.3] : []), right - 1.3] : kind === "double" ? [left + 5, mid - 1.8, mid + 1.8, right - 5] : [left + 5, right - 5];
+  const gate = (
+    <>
       {isSolid
         ? Array.from({ length: 9 }, (_, i) => <rect key={i} x={left} y={TOP + i * 7.4} width={right - left} height={isGap ? 5.4 : 7} fill={paint} />)
         : Array.from({ length: count - 1 }, (_, i) => {
@@ -47,8 +49,16 @@ export default function GateDrawing({ style, color, kind, shape = "flat", box }:
             );
           })}
       {isSolid ? null : [...rails.map((r) => curve(r)), `M${left} ${BOTTOM - 8}H${right}`, ...(/Puppy/.test(style.name) ? [`M${left} ${BOTTOM - 25}H${right}`] : [])].map((d) => <path key={d} d={d} fill="none" stroke={paint} strokeWidth="2.6" />)}
-      {[left, right].map((x) => <rect key={x} x={x - 2.8} y={TOP - 6} width="5.6" height={BOTTOM - TOP + 6} fill={paint} />)}
-      {kind ? <g stroke={paint} strokeWidth="2.6">{(kind === "double" ? [left + 5, mid - 1.8, mid + 1.8, right - 5] : [left + 5, right - 5]).map((x) => <line key={x} x1={x} x2={x} y1={TOP + (isSpear ? 8 : 0) - rise(x)} y2={BOTTOM - 4} />)}</g> : null}
+      {bare && kind === "double" ? <rect x={mid - bare.gap / 2} y={TOP - 26} width={bare.gap} height={BOTTOM - TOP + 26} fill={skyFor(color)} /> : null}
+      {bare ? null : [left, right].map((x) => <rect key={x} x={x - 2.8} y={TOP - 6} width="5.6" height={BOTTOM - TOP + 6} fill={paint} />)}
+      {kind ? <g stroke={paint} strokeWidth="2.6">{stiles.map((x) => <line key={x} x1={x} x2={x} y1={TOP + (isSpear ? 8 : 0) - rise(x)} y2={BOTTOM - 4} />)}</g> : null}
+    </>
+  );
+  return bare ? gate : (
+    <svg viewBox="0 0 160 108" className={box ? undefined : "aspect-[4/3] w-full rounded-lg"} aria-hidden="true" {...box}>
+      <rect width="160" height="108" fill={skyFor(color)} />
+      <rect y="96" width="160" height="12" fill="#6f8d57" />
+      {gate}
     </svg>
   );
 }
