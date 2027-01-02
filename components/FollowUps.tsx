@@ -12,7 +12,7 @@ import { readSavedMe } from "@/lib/staff";
 
 const GROUPS = [
   { title: "Collect payment", note: "Finished, and they still owe you", has: (q: Waiting) => q.why === "pay" },
-  { title: "Waiting on an answer", note: `Pending, with no changes in ${QUIET_DAYS} days`, has: (q: Waiting) => q.why === "answer" },
+  { title: "Waiting on an answer", note: `Only pending quotes, with no changes in ${QUIET_DAYS} days. Reminds you every ${QUIET_DAYS} days`, has: (q: Waiting) => q.why === "answer" },
   { title: "Estimates to schedule or finish", note: "No appointment coming up", has: (q: Waiting) => q.why === "book" || q.why === "quote" },
   { title: "Thank them and ask for a review", note: `Jobs finished ${QUIET_DAYS} days ago or more`, has: (q: Waiting) => q.why === "review" }
 ];
@@ -104,6 +104,7 @@ export default function FollowUps({ list, onClose }: { list: ReturnType<typeof u
           <span className="mt-0.5 block break-words text-[13px]">
             {q.why === "pay" ? `Owes ${money(q.total)}. Finished about ${ago(q.days)}` : q.why === "review" ? `Finished about ${ago(q.days)}` : q.why === "quote" ? `Appointment was ${day(q.scheduledAt)}, still an estimate` : q.why === "book" ? `Not scheduled. Last changed ${ago(q.days)}` : `Last changed ${ago(q.days)}`}
           </span>
+          {q.also?.length ? <span className="block text-[13px] font-extrabold">{q.also.length + 1} pending quotes. This is the newest</span> : null}
           {q.projectAddress ? <span className="block break-words text-[12px] text-[var(--muted)]">{q.projectAddress}</span> : null}
         </Link>
         {q.balance ? (

@@ -23,36 +23,51 @@ export const FOR_GOOD_DAYS = 36_500;
 export type FollowUp = { quote_id: string; until: string | null; by_name: string; at: string };
 // answer: sent a quote. book: needs an appointment. quote: been there, no quote yet.
 // review: the job's done. key: what it's hidden by, since passing on a quote that later
-// sells shouldn't skip its review.
-export type Waiting = Quote & { why: "answer" | "book" | "quote" | "review" | "pay"; days: number; key: string; balance?: Balance };
+// sells shouldn't skip its review. also: their other pending quotes.
+export type Waiting = Quote & { why: "answer" | "book" | "quote" | "review" | "pay"; days: number; key: string; balance?: Balance; also?: Quote[] };
 
-// The job this customer bought, so their other quotes don't need chasing. One made after that job was
-// last touched is for something new.
-function boughtInstead(quotes: Quote[]) {
+// A customer's other quotes.
+function othersOf(quotes: Quote[]) {
   const byPhone = new Map<string, Quote[]>();
   const byName = new Map<string, Quote[]>();
-  const add = (map: Map<string, Quote[]>, key: string, q: Quote) => key && map.set(key, [...(map.get(key) ?? []), q]);
+  const add = (map: Map<string, Quote[]>, key: string, q: Quote) => {
+    if (!key) return;
+    const list = map.get(key);
+    if (list) list.push(q);
+    else map.set(key, [q]);
+  };
   for (const q of quotes) {
-    if (q.status !== "sold" && q.status !== "complete") continue;
     add(byPhone, phoneOf(q.phoneNumber), q);
     add(byName, plain(q.customerName), q);
   }
   const who = (q: Quote) => ({ name: q.customerName, phone: q.phoneNumber, address: q.projectAddress });
-  return (q: Quote) => [...(byPhone.get(phoneOf(q.phoneNumber)) ?? []), ...(byName.get(plain(q.customerName)) ?? [])].find((b) => b.id !== q.id && (!q.createdAt || q.createdAt <= b.updatedAt) && isSameCustomer(who(q), who(b)));
+  return (q: Quote) => [...new Set([...(byPhone.get(phoneOf(q.phoneNumber)) ?? []), ...(byName.get(plain(q.customerName)) ?? [])])].filter((b) => b.id !== q.id && isSameCustomer(who(q), who(b)));
 }
+// The job this customer bought, so their other quotes don't need chasing. One made after that job was
+// last touched is for something new.
+const boughtInstead = (q: Quote, others: Quote[]) => others.find((b) => (b.status === "sold" || b.status === "complete") && (!q.createdAt || q.createdAt <= b.updatedAt));
+const isNewer = (a: Quote, b: Quote) => (a.updatedAt === b.updatedAt ? a.id > b.id : a.updatedAt > b.updatedAt);
 
 // Longest wait first.
 export function waitingOn(quotes: Quote[], leadIds: Set<string>, now: number): Waiting[] {
-  const bought = boughtInstead(quotes);
+  const othersFor = othersOf(quotes);
   return quotes
     .flatMap((q): Waiting[] => {
       const days = Math.floor((now - (q.updatedAt || q.createdAt)) / DAY_MS);
       if (days > GIVE_UP_DAYS || !(q.customerName || q.phoneNumber)) return [];
       if (q.status === "complete") return days >= QUIET_DAYS ? [{ ...q, why: "review", days, key: `${q.id}:review` }] : [];
-      if ((q.status === "pending" || q.status === "estimate") && bought(q)) return [];
-      if (q.status === "pending") return days >= QUIET_DAYS ? [{ ...q, why: "answer", days, key: q.id }] : [];
+      if (q.status !== "pending" && q.status !== "estimate") return [];
+      const others = othersFor(q);
+      if (boughtInstead(q, others)) return [];
+      // Once for each customer, by their newest. Not while there's an estimate of theirs still to finish. The morning
+      // reminder goes by the same rules, in scripts/supabase_pending_reminders.sql.
+      if (q.status === "pending") {
+        const pending = others.filter((o) => o.status === "pending");
+        const isOpen = pending.some((o) => isNewer(o, q)) || others.some((o) => o.status === "estimate" && now - (o.updatedAt || o.createdAt) <= GIVE_UP_DAYS * DAY_MS);
+        return days >= QUIET_DAYS && !isOpen ? [{ ...q, why: "answer", days, key: q.id, also: pending }] : [];
+      }
       // New leads have their own spot at the top of the page.
-      if (q.status !== "estimate" || leadIds.has(q.id)) return [];
+      if (leadIds.has(q.id)) return [];
       if (isPastEstimateAppointment(q)) return [{ ...q, why: "quote", days, key: q.id }];
       return q.scheduledAt ? [] : [{ ...q, why: "book", days, key: q.id }];
     })
@@ -97,10 +112,10 @@ const byQuote = (marks: FollowUp[]) => new Map(marks.map((m) => [m.quote_id, m])
 // The jobs that take other quotes off it are kept too.
 const slim = (loaded: any[], now: number) => {
   const quotes = newestQuotes([loaded]).map(toQuote);
-  const bought = boughtInstead(quotes);
-  const waiting: Quote[] = waitingOn(quotes, new Set(), now);
-  const instead = quotes.flatMap((q) => (q.status === "pending" || q.status === "estimate" ? bought(q) ?? [] : []));
-  return [...new Map([...waiting, ...instead].map((q) => [q.id, q])).values()].map((q) => ({
+  const othersFor = othersOf(quotes);
+  const waiting = waitingOn(quotes, new Set(), now);
+  const instead = quotes.flatMap((q) => (q.status === "pending" || q.status === "estimate" ? boughtInstead(q, othersFor(q)) ?? [] : []));
+  return [...new Map([...waiting, ...waiting.flatMap((q) => q.also ?? []), ...instead].map((q) => [q.id, q])).values()].map((q) => ({
     id: q.id, status: q.status, customerName: q.customerName, title: q.estimateTitle, projectAddress: q.projectAddress, phoneNumber: q.phoneNumber,
     scheduledAt: q.scheduledAt, totals: { total: q.total }, updatedAt: q.updatedAt, createdAt: q.createdAt
   }));

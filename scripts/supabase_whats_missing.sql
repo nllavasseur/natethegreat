@@ -21,6 +21,7 @@ with wanted(script, what, kind, item) as (values
   ('supabase_bills.sql', 'Monthly bills', 'table', 'vf_bills'),
   ('supabase_job_costs.sql', 'Job costs and files', 'table', 'vf_job_costs'),
   ('supabase_follow_ups.sql', 'Follow ups', 'table', 'vf_follow_ups'),
+  ('supabase_pending_reminders.sql', 'Pending quote reminders', 'table', 'vf_pending_reminders'),
   ('supabase_visits.sql', 'Site revisits', 'table', 'vf_site_visits'),
   ('supabase_visit_reminders.sql', 'Visit reminders', 'table', 'vf_visit_reminders'),
   ('supabase_leads.sql', 'Website leads', 'table', 'vf_leads'),
