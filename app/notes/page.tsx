@@ -1,10 +1,12 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import React from "react";
 import { createPortal } from "react-dom";
 import { canFinish, NoteForm, NoteMessage, OfficeNote, officeTargets } from "@/components/CrewNotes";
 import { DayField, DayJobNames, useDayJobs } from "@/components/DayPicker";
 import { SwipeAway, TrashButton, TrashPanel } from "@/components/NoteTrash";
+import { CORNER_X_ROOM, CornerX } from "@/components/CloseX";
 import PullToRefresh from "@/components/PullToRefresh";
 import SwipeBar from "@/components/SwipeBar";
 import { GlassCard } from "@/components/ui";
@@ -107,6 +109,7 @@ export default function NotesPage() {
   }, [load]);
 
   // From its notification: the list it's in, with it in view.
+  const router = useRouter();
   const [asked, setAsked] = React.useState(() => askedFor("note"));
   React.useEffect(() => {
     if (asked) doneAsking();
@@ -219,7 +222,7 @@ export default function NotesPage() {
   const titleMonth = months[at + heading] ?? month;
 
   return (
-    <div className="vf-sharp space-y-3 pb-[calc(env(safe-area-inset-bottom)+136px)]">
+    <div className="vf-sharp space-y-3" style={{ paddingBottom: CORNER_X_ROOM }}>
       <PullToRefresh onRefresh={load} />
       <div className="flex min-h-11 items-center justify-between gap-3">
         <h1 className="!text-xl font-black !normal-case !tracking-tight">{onlyHigh ? "High priority notes" : page === "daily" ? "Daily notes" : "General notes"}</h1>
@@ -303,6 +306,8 @@ export default function NotesPage() {
 
       {portalReady
         ? createPortal(
+            <>
+            <CornerX onClose={() => router.push(CALENDAR.href)} />
             <div className="vf-sharp fixed inset-x-0 bottom-0 z-50 px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]" aria-label="Notes actions">
               <div className="mx-auto max-w-[980px]">
                 <SwipeBar page="/calendar" back={CALENDAR}>
@@ -326,7 +331,8 @@ export default function NotesPage() {
                   </div>
                 </SwipeBar>
               </div>
-            </div>,
+            </div>
+            </>,
             document.body
           )
         : null}
