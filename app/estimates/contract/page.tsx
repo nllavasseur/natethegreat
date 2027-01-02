@@ -6,6 +6,7 @@ import { CloseX } from "@/components/CloseX";
 import ContractPhotos from "@/components/ContractPhotos";
 import { markCalendarReturn } from "@/lib/calendarPlace";
 import { asJobPhotos, fetchInstallPhotos, removeInstallPhoto } from "@/lib/installPhotos";
+import { gateSlides } from "@/lib/gateSpacing";
 import { inOrder, jobDrawings, jobPhotos, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 import { contractEmailUrl } from "@/lib/contractEmail";
 import { money } from "@/lib/money";
@@ -216,7 +217,7 @@ export default function EstimateContractPage() {
       const request = ++photosRequestRef.current;
       const isEmbed = new URLSearchParams(window.location.search).get("embed") === "1";
       const [signed, digs, saved, installed] = await Promise.all([isEmbed ? [] : signedContracts(id), isEmbed ? [] : digSlides(id), withoutMissingStyles(jobPhotos(...drafts)), fetchInstallPhotos(id)]);
-      const next = inOrder([...signed, ...digs, ...(isEmbed ? [] : jobDrawings(...drafts)), ...saved, ...asJobPhotos(installed)]);
+      const next = inOrder([...signed, ...digs, ...(isEmbed ? [] : [...jobDrawings(...drafts), ...gateSlides(drafts)]), ...saved, ...asJobPhotos(installed)]);
       if (request !== photosRequestRef.current || isCancelled()) return;
       setHasLooked(true);
       setPhotos((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));

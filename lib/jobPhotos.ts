@@ -1,4 +1,5 @@
 import type { DigTicket } from "./dig";
+import type { JobGate } from "./gateSpacing";
 import type { InstallPhoto } from "./installPhotos";
 import { combinePreInstall } from "./preInstallPhotos";
 import { chainJobs, type ChainJob } from "./chainSpecs";
@@ -8,7 +9,7 @@ import { woodJobs, type WoodJob } from "./woodSpecs";
 // What a page is, in the order they're swiped through after the contract. Ones without a part were added to the job.
 const PARTS = ["signed", "print", "style", "spec", "oups"] as const;
 export type JobPart = (typeof PARTS)[number];
-export type JobPhoto = { part?: JobPart; src: string; note: string; isStyle?: boolean; isInstall?: boolean; install?: InstallPhoto; isFront?: boolean; dig?: DigTicket; wood?: WoodJob; vinyl?: VinylJob; chain?: ChainJob; isPdf?: boolean };
+export type JobPhoto = { part?: JobPart; src: string; note: string; isStyle?: boolean; isInstall?: boolean; install?: InstallPhoto; isFront?: boolean; dig?: DigTicket; wood?: WoodJob; vinyl?: VinylJob; chain?: ChainJob; gatePosts?: JobGate; isPdf?: boolean };
 
 function projectPhoto(d: any): JobPhoto[] {
   const src = String(d?.projectPhotoUrl || d?.projectPhotoDataUrl || "");

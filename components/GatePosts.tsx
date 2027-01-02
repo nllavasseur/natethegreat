@@ -2,7 +2,7 @@
 
 import { PAINT } from "@/components/GateDrawing";
 import { openSpecs, SpecRows } from "@/components/Specs";
-import { jobGateSpacings, type GateSpacing } from "@/lib/gateSpacing";
+import { jobGateSpacings, type GateSpacing, type JobGate } from "@/lib/gateSpacing";
 import { inches } from "@/lib/tape";
 import { VINYL_COLORS } from "@/lib/vinylColors";
 
@@ -72,6 +72,15 @@ function GatePostSheet({ g }: { g: GateSpacing }) {
       <SpecRows rows={g.rows} />
       <div className="border-t border-[rgba(255,255,255,.16)] py-2 text-[13px] font-extrabold">{g.note}</div>
     </>
+  );
+}
+
+export function GatePostSlide({ gate }: { gate: JobGate }) {
+  return (
+    <div className="rounded-2xl bg-[rgb(38,50,34)] p-3 text-white">
+      <div className="mb-2 text-lg font-black">Gate post spacing: {gate.run ? `${gate.run}, ` : ""}{gate.title}</div>
+      <GatePostSheet g={gate} />
+    </div>
   );
 }
 

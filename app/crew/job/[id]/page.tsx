@@ -23,6 +23,7 @@ import DriveGatePrints from "@/components/DriveGatePrints";
 import { chainGateTitle } from "@/lib/chainGate";
 import { chainGateRunsOf } from "@/lib/chainGateRuns";
 import { driveRunsOf } from "@/lib/driveGate";
+import { gateSlides } from "@/lib/gateSpacing";
 import { buildSlides, inOrder, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 
 const CHECK_MS = 5_000;
@@ -174,7 +175,9 @@ export default function CrewJobPage() {
   const [has8, has16] = [8, 16].map((n) => job.materials.some((m) => m.name.startsWith(`2x4 ${n}'`)));
   const isLong = all.length === 1 && has8 !== has16 ? has16 : undefined;
   const drawings = buildSlides(all.map((b) => ({ ...b, details: { ...b.details, scallopedUse16FtRails: isLong, shadowboxUse16FtRails: isLong } })));
-  const allPhotos = inOrder([...drawings, ...photos, ...(installPhotos ?? []).map((p) => ({ src: p.src, note: installPhotoCaption(p) }))]);
+  // In an estimate's shape, for its gates.
+  const crewDraft = { segments: job.segments.map((s) => ({ id: s.id, label: s.label, length: s.length, removed: s.removed, gateType: s.gate, cardId: s.build })), comboCards: all.map((b) => ({ id: b.id, fenceType: b.fenceType, selectedStyle: { name: b.style }, materialsDetails: b.details })) };
+  const allPhotos = inOrder([...drawings, ...gateSlides([crewDraft], true), ...photos, ...(installPhotos ?? []).map((p) => ({ src: p.src, note: installPhotoCaption(p) }))]);
   const openPhoto = (src: string) => setOpenAt(allPhotos.findIndex((p) => p.src === src) + 1);
   const builds = all
     .map((build) => ({
@@ -183,8 +186,6 @@ export default function CrewJobPage() {
       sections: job.segments.filter((s) => buildOf(s) === build).map((s) => s.label).filter(Boolean).join(", ")
     }))
     .filter((b) => b.rows.length);
-  // In an estimate's shape, for its driveway gates.
-  const crewDraft = { segments: job.segments.map((s) => ({ id: s.id, label: s.label, length: s.length, removed: s.removed, gateType: s.gate, cardId: s.build })), comboCards: all.map((b) => ({ id: b.id, fenceType: b.fenceType, selectedStyle: { name: b.style }, materialsDetails: b.details })) };
   const driveways = driveRunsOf(crewDraft);
   const chainGates = chainGateRunsOf(crewDraft);
   const gateText = (s: CrewJob["segments"][number]) => {

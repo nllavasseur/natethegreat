@@ -2,7 +2,7 @@ import { afdStyle, gateLatch, gateWidth, isAfdStyle, optionsKey, type Gate, type
 import type { Spec } from "@/lib/aluminumSpecs";
 import { driveAt, gateKindOf } from "@/lib/driveGate";
 import { isHomestead } from "@/lib/homestead";
-import { fencesOf } from "@/lib/jobPhotos";
+import { fencesOf, type JobPhoto } from "@/lib/jobPhotos";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { inches } from "@/lib/tape";
 import { fenceGate } from "@/lib/vinylMix";
@@ -13,6 +13,8 @@ import { hasVinylSpec, vinylBuild, vinylPick } from "@/lib/vinylSpecs";
 //   Weatherables aluminum, Aluminum Fences Direct and Homestead are sold by the opening, so the gate's already smaller.
 // leaf: the gate itself, or each side. Missing where they don't say. gaps: missing where they don't say.
 export type GateSpacing = { title: string; fenceType: "vinyl" | "aluminum"; kind: GateKind; color: string; opening: number; post: number; leaf?: number; isLeafAbout?: boolean; hinge?: number; latch?: number; rows: Spec["rows"]; note: string };
+
+export type JobGate = GateSpacing & { id: string; run: string };
 
 const between = (from: number, to: number) => `${inches(from)} to ${inches(to)}`;
 const HINGE = "Hinge gap";
@@ -93,7 +95,7 @@ export function aluminumGateSpacing(style: string, details: Partial<MaterialsDet
 
 // Every vinyl and aluminum gate on a job, without its driveway gates, which have their own print.
 // isCrew: skip one whose size hasn't been sent to them, instead of showing the usual one.
-export function jobGateSpacings(draft: any, isCrew = false): Array<GateSpacing & { id: string; run: string }> {
+export function jobGateSpacings(draft: any, isCrew = false): JobGate[] {
   const fences = fencesOf(draft);
   const saved = (Array.isArray(draft?.comboCards) ? draft.comboCards : []).filter((c: any) => c?.selectedStyle?.name);
   const cards = saved.length ? saved : fences.map((f) => ({ id: null, fenceType: f.fenceType, selectedStyle: { name: f.style }, materialsDetails: f.details }));
@@ -112,3 +114,6 @@ export function jobGateSpacings(draft: any, isCrew = false): Array<GateSpacing &
     return spacing ? [{ ...spacing, id, run: String(s.label || "") }] : [];
   });
 }
+
+// Those as pages for the swipe, from the first copy of the job that has them.
+export const gateSlides = (drafts: any[], isCrew = false): JobPhoto[] => (drafts.map((d) => jobGateSpacings(d, isCrew)).find((list) => list.length) ?? []).map((gatePosts) => ({ src: `gate:${gatePosts.id}`, note: "", isFront: true, part: "spec", gatePosts }));

@@ -7,6 +7,7 @@ import { CloseX } from "@/components/CloseX";
 import DotWheel, { type DotWheelHandle } from "@/components/DotWheel";
 import FitSlide from "@/components/FitSlide";
 import { ChainSlide } from "@/components/ChainSheet";
+import { GatePostSlide } from "@/components/GatePosts";
 import { VinylSlide } from "@/components/VinylSheet";
 import { WoodSlide } from "@/components/WoodSheet";
 import { wayFor } from "@/lib/spin";
@@ -116,6 +117,8 @@ const Slide = React.memo(function Slide({ p, i, full, isFailed, canvasFor, onFai
         <FitSlide><VinylSlide job={p.vinyl} /></FitSlide>
       ) : p.chain ? (
         <FitSlide><ChainSlide job={p.chain} /></FitSlide>
+      ) : p.gatePosts ? (
+        <FitSlide><GatePostSlide gate={p.gatePosts} /></FitSlide>
       ) : p.isPdf ? (
         <a href={p.src} target="_blank" rel="noreferrer" style={{ padding: "14px 22px", borderRadius: 8, border: "1px solid rgba(255,255,255,.4)", background: "rgb(31,77,58)", color: "#fff", fontSize: 16, fontWeight: 700 }}>Open the PDF</a>
       ) : isFailed ? (
