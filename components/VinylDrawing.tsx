@@ -5,7 +5,7 @@ import { VINYL_COLORS } from "@/lib/vinylColors";
 import { partColors } from "@/lib/vinylMix";
 import { OFF_GROUND, vinylBuild, vinylCap, type VinylPick } from "@/lib/vinylSpecs";
 
-// One panel from the front, to scale. isSmall: just the fence, for a button.
+// One panel from the front, to scale. isSmall: just the fence, for a button. The full one is for Specs, and lights up its caps.
 // part: one piece of a longer drawing, starting at x, without the post on one side or the other.
 export default function VinylDrawing({ name, pick, isSmall = false, part }: { name: string; pick: VinylPick; isSmall?: boolean; part?: { x: number; noLeft?: boolean; noRight?: boolean } }) {
   const b = vinylBuild(name, pick);
@@ -130,7 +130,7 @@ export default function VinylDrawing({ name, pick, isSmall = false, part }: { na
         <g key={x}>
           {isSmall ? null : box("d", x - p / 2, ground, p, depth, { ...posts, opacity: 0.75 })}
           {box("p", x - p / 2, top - 2, p, ground - top + 2, posts)}
-          <CapShape type={capType} x={x} y={top - 2} w={p} look={cap} />
+          <CapShape type={capType} x={x} y={top - 2} w={p} look={cap} isOn={!isSmall} />
         </g>
       ))}
       {isSmall ? null : (

@@ -1,6 +1,26 @@
 // A post cap from the front, sitting on a post that's w wide with its top at y. Drawn from what each one looks like.
+// isOn: a light is lit, like at night.
 type Look = { fill: string; stroke: string; strokeWidth?: number };
-export default function CapShape({ type, x, y, w, look }: { type: string; x: number; y: number; w: number; look: Look }) {
+type Props = { type: string; x: number; y: number; w: number; look: Look; isOn?: boolean };
+export default function CapShape(props: Props) {
+  const { type, x, y, w, isOn } = props;
+  const s = w / 5;
+  if (!isOn || !/^(Solar|Low)/.test(type)) return <Cap {...props} />;
+  const glow = { fill: "#ffd84d", stroke: "none" };
+  return / downward$/.test(type) ? (
+    <>
+      {[[3.4, 5.4, 9], [3, 4.2, 6.5], [2.7, 3.2, 4]].map(([a, b, high]) => <path key={high} d={`M${x - a * s} ${y}L${x - b * s} ${y + high * s}Q${x} ${y + (high + 2) * s} ${x + b * s} ${y + high * s}L${x + a * s} ${y}Z`} {...glow} opacity="0.3" />)}
+      <Cap {...props} />
+    </>
+  ) : (
+    <>
+      {[7.5, 6, 4.6].map((r) => <ellipse key={r} cx={x} cy={y - 1.4 * s} rx={r * s} ry={r * 0.62 * s} {...glow} opacity="0.3" />)}
+      <Cap {...props} />
+    </>
+  );
+}
+
+function Cap({ type, x, y, w, look, isOn }: Props) {
   const s = w / 5;
   const kind = type.replace(/^(Solar|Low Voltage) /, "").replace(/ (halo|downward)$/, "");
   const isLit = /^(Solar|Low)/.test(type);
@@ -8,7 +28,7 @@ export default function CapShape({ type, x, y, w, look }: { type: string; x: num
   const isDown = / downward$/.test(type);
   const paint = { ...look, strokeLinejoin: "round" as const };
   // The body is the color that's ordered. Only what isn't vinyl has its own: a smoky lens, ribbed clear plastic, a black solar panel.
-  const parts = { lens: "#8d9397", clear: "#d3d8da", panel: "#15181a" };
+  const parts = { lens: isOn ? "#ffe680" : "#8d9397", clear: isOn ? "#ffe680" : "#d3d8da", panel: "#15181a" };
   // Each piece from the bottom up: half its width at the bottom, half at its top, how tall.
   const stack = (pieces: Array<[number, number, number, (keyof typeof parts)?]>) => {
     let at = 0;
@@ -16,7 +36,7 @@ export default function CapShape({ type, x, y, w, look }: { type: string; x: num
       const [y0, y1] = [y - at * s, y - (at + high) * s];
       at += high;
       const piece = <path key={i} d={`M${x - a * s} ${y0}L${x - b * s} ${y1}H${x + b * s}L${x + a * s} ${y0}Z`} {...paint} {...(what ? { fill: parts[what] } : {})} />;
-      return what === "clear" ? <g key={i}>{piece}<path d={[-0.8, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.8].map((k) => `M${x + a * k * s} ${y0}L${x + b * k * s} ${y1}`).join("")} fill="none" stroke="#8d9397" strokeWidth={0.1 * s} /></g> : piece;
+      return what === "clear" ? <g key={i}>{piece}<path d={[-0.8, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.8].map((k) => `M${x + a * k * s} ${y0}L${x + b * k * s} ${y1}`).join("")} fill="none" stroke={isOn ? "#c9a227" : "#8d9397"} strokeWidth={0.1 * s} /></g> : piece;
     });
   };
   // Lit ones have a lens under the roof, and solar ones a panel on top of it.
