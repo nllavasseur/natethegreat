@@ -3,10 +3,12 @@
 import GateDrawing from "@/components/GateDrawing";
 import OptionDrawing from "@/components/OptionDrawing";
 import { LatchPicker, Section, Tile } from "@/components/OptionTile";
+import { GatePostButton } from "@/components/GatePosts";
 import { Schematic, SpecsButton } from "@/components/Specs";
 import { Select } from "@/components/ui";
 import { ADD_ONS, addOnPart, addOnsFor, afdColor, afdColors, afdPart, afdPriceIn, archPart, capPart, CAPS, capsFor, colorPhoto, EXTRAS, extraPart, extrasFor, GATE_WIDTHS, gateExtras, gatePart, gateShape, gateWidth, has8ftPanels, isEstimated, panelFeet, SHAPES, shapesFor, type AddOn, type AfdStyle, type Gate } from "@/lib/aluminumDistributors";
 import { addOnSpec, capSpec, colorSpec, extraSpec, gateSpec, styleSpec } from "@/lib/aluminumSpecs";
+import { aluminumGateSpacing } from "@/lib/gateSpacing";
 import { GATE_LOOKS } from "@/lib/gateColors";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { money } from "@/lib/money";
@@ -133,6 +135,7 @@ export default function AfdOptions({ style, height, panels, details, gates, pric
                 </div>
               </Section>
             ) : null}
+            <GatePostButton g={aluminumGateSpacing(style.name, details, g, 0)} />
             <LatchPicker style={style.name} color={color} gate={g} details={details} cost={cost} onChange={onChange} />
           </div>
         );

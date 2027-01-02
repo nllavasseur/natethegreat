@@ -11,6 +11,7 @@ import PullToRefresh from "@/components/PullToRefresh";
 import ContactButtons from "@/components/crew/ContactButtons";
 import { installDates, useCrew } from "@/components/crew/CrewShell";
 import { GlassCard, PrimaryButton, SecondaryButton } from "@/components/ui";
+import { GatePostsCard } from "@/components/GatePosts";
 import { buildRows } from "@/lib/buildDetails";
 import { woodBuild, woodTitle } from "@/lib/woodSpecs";
 import { fetchCrewJob, fetchCrewJobStamp, readSavedCrewJob, type CrewJob } from "@/lib/crewStore";
@@ -271,6 +272,7 @@ export default function CrewJobPage() {
       {drawings.map((p, i) => <PrimaryButton key={p.src} className="min-h-12 w-full" onClick={() => openPhoto(p.src)}>Build drawing{drawings.length > 1 ? ` ${i + 1}: ${drawingName(p)}` : ""}</PrimaryButton>)}
 
       <DriveGatePrints draft={crewDraft} job={{ name: job.customerName || job.title || "", address: job.projectAddress || "" }} />
+      <GatePostsCard draft={crewDraft} isCrew />
       {builds.map(({ build, rows, sections }, i) => (
         <Section key={i} title={builds.length > 1 ? `Build details: ${build.style.charAt(0).toUpperCase()}${build.style.slice(1)}` : "Build details"}>
           {builds.length > 1 && sections ? <div className="mb-2 text-[12px] text-[var(--muted)]">For {sections}</div> : null}

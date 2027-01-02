@@ -28,6 +28,9 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 - Vinyl post caps: both catalogs hold every 4x4 and 5x5 cap (`capStyles` in Weatherables', `caps` in Homestead's), picked as `vinylCap` and read through `lib/vinylCaps.ts`.
   Drawn in `components/CapShape.tsx`; neither maker has said their photos can be used. Homestead's solar ones are priced by the box. The crew's drawing needs `supabase_crew_catch_up.sql`.
 
+- Gate post spacing (`lib/gateSpacing.ts`): Weatherables sells vinyl gates by the gate (posts 2" wider, 3" for a double), but aluminum by the opening. Aluminum Fences Direct and
+  Homestead go by the opening too. Gaps a maker doesn't publish say "Measure"; don't fill them in.
+
 ## Crew app (`/crew`)
 - Employees see installs with no prices. The database enforces it: `scripts/supabase_crew.sql` (undo, access report and
   check scripts beside it). Never send crew whole quotes; add fields to `vf_crew_job` one at a time.

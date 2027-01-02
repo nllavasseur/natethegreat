@@ -2,8 +2,10 @@
 
 import React from "react";
 import { Tile } from "@/components/OptionTile";
+import { GatePostButton } from "@/components/GatePosts";
 import { Select } from "@/components/ui";
 import VinylGateDrawing from "@/components/VinylGateDrawing";
+import { vinylGateSpacing } from "@/lib/gateSpacing";
 import { isHomestead, vinylMaker } from "@/lib/homestead";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { money } from "@/lib/money";
@@ -39,6 +41,7 @@ export default function VinylGate({ fence, gate, pick, details, priceOf, set }: 
           </Select>
         </label>
       ) : <div className="mt-1 text-[13px]">{vinylMaker(fence)} doesn&apos;t list a {fence.replace(/^Homestead /, "")} {gate.kind === "double" ? "double gate" : "gate"} in this size and color.{isHomestead(fence) ? " Change the color, or add one by hand on the materials list." : " Pick another style below."}</div>}
+      <GatePostButton g={vinylGateSpacing(fence, details, gate)} />
       <button type="button" data-no-swipe="true" aria-expanded={isOpen} onClick={() => setIsOpen((v) => !v)} className="mt-2 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-[rgba(255,214,10,.5)] bg-[rgba(255,214,10,.12)] px-3 text-left text-[14px] font-extrabold">
         <span>Gate style: {now.style}{now.isOther ? "" : " (same as the fence)"}</span>
         <span className="shrink-0 underline underline-offset-2">{isOpen ? "Close" : "Change"}</span>

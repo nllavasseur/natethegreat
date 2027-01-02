@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import React from "react";
 import { createPortal } from "react-dom";
 import { GlassCard, PrimaryButton, SecondaryButton, SectionTitle } from "@/components/ui";
+import { GatePostsCard } from "@/components/GatePosts";
 import { JobSpecsCard } from "@/components/JobSpecs";
 import County from "@/components/County";
 import MaterialOrder from "@/components/MaterialOrder";
@@ -609,6 +610,7 @@ export default function QuoteDetailPage() {
       </GlassCard>
 
       <JobSpecsCard draft={draft} />
+      <GatePostsCard draft={draft} />
       <Link href={`/jobs/${encodeURIComponent(id)}`} className="block">
         <PrimaryButton className="min-h-12 w-full">Job file: receipts, hours and profit</PrimaryButton>
       </Link>

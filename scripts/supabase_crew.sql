@@ -276,7 +276,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
             'shadowboxBoardMaterial', 'postDim', 'postSize', 'postType', 'postCaps', 'topCaps', 'arbor', 'splitRailRails',
             'splitRailWireMesh', 'splitRailMaterial', 'fourRailPoplarWireMesh', 'fourRailPoplarPostCaps', 'fourRailPoplarThreeRail',
             'fourRailWireMeshWireMesh', 'fourRailWireMeshPostCaps', 'fourRailWireMeshThreeRail', 'pictureFrameTrimPieces',
-            'pictureFrameMiddle', 'pictureFrameTrimMaterial', 'takeoffPreset', 'aluminumPanelHeight', 'mansfieldWalkGateOptions', 'mansfieldDoubleGateOptions',
+            'pictureFrameMiddle', 'pictureFrameTrimMaterial', 'takeoffPreset', 'aluminumPanelHeight', 'aluminumGateWidths', 'aluminumLatches', 'mansfieldWalkGateOptions', 'mansfieldDoubleGateOptions',
             'atlanticWalkGateOptions', 'atlanticDoubleGateOptions', 'pacificWalkGateOptions', 'pacificDoubleGateOptions',
             'toledoWalkGateOptions', 'toledoDoubleGateOptions', 'vinylColor', 'vinylPanelWidthFt', 'vinylPanelHeightFt',
             'vinylPostSize', 'vinylTop', 'vinylCap', 'vinylGateWidths', 'vinylGateStyles', 'vinylParts', 'chainLink', 'driveGates')), '{}'::jsonb)

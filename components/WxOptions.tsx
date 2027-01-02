@@ -1,12 +1,14 @@
 "use client";
 
 import GateDrawing from "@/components/GateDrawing";
+import { GatePostButton } from "@/components/GatePosts";
 import { LatchPicker, Tile } from "@/components/OptionTile";
 import { Schematic, SpecsButton } from "@/components/Specs";
 import { openPhotos } from "@/components/PhotoHost";
 import { Select } from "@/components/ui";
 import { afdPriceIn, afdStyle, archedPart, isArched, isArchedStyle, optionsKey, wxBlankPostKey, wxGateKey, wxPhoto, type Gate } from "@/lib/aluminumDistributors";
 import { gateSpec, styleSpec } from "@/lib/aluminumSpecs";
+import { aluminumGateSpacing } from "@/lib/gateSpacing";
 import { GATE_LOOKS } from "@/lib/gateColors";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { money } from "@/lib/money";
@@ -57,6 +59,7 @@ export default function WxOptions({ style, height, details, gates, prices, onCha
               <Tile isOn={!isArch} onPick={() => pickShape(false)} name="Flat" note={priceOf(width, false)} specs={() => gateSpec(style, g.kind, "flat", width, height)} big={<Schematic style={looks} name={style} height={height} kind={g.kind} width={width} />}><GateDrawing style={looks} color="Black" kind={g.kind} /></Tile>
               {isArchedStyle(style) ? <Tile isOn={isArch} onPick={() => pickShape(true)} name="Arched" note={`${priceOf(width, true)}. Clearance, check stock`} specs={() => gateSpec(style, g.kind, "arch", width, height)} big={<Schematic style={looks} name={style} height={height} kind={g.kind} width={width} shape={g.kind === "walk" ? "arch" : "rainbow"} />}><GateDrawing style={looks} color="Black" kind={g.kind} shape={g.kind === "walk" ? "arch" : "rainbow"} /></Tile> : null}
             </div>
+            <GatePostButton g={aluminumGateSpacing(style, details, g, at)} />
             <LatchPicker style={style} color="Black" gate={g} details={details} cost={cost} onChange={onChange} />
           </div>
         );
