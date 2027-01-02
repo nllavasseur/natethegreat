@@ -17,9 +17,10 @@ import VinylDistributorPicker, { type VinylCost } from "@/components/VinylDistri
 import { ASSEMBLY, canAssemble, HOMESTEAD_DATE, HOMESTEAD_PHONE, isHomestead, isHomesteadRail, type VinylDistributor } from "@/lib/homestead";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
 import { money } from "@/lib/money";
-import { canMix, isMixed, mixLines } from "@/lib/vinylMix";
+import { capColor, pickedCap, usualCap } from "@/lib/vinylCaps";
+import { canMix, isMixed, mixColors, mixLines, partColors } from "@/lib/vinylMix";
 import { hasVinylSpec, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
-import { isRanchRail, VINYL_PRICES_DATE, vinylCanUse4x4, vinylHasTops, vinylPost, type PriceOf, type VinylTop } from "@/lib/weatherables";
+import { isRanchRail, VINYL_PRICES_DATE, vinylCanUse4x4, vinylHasTops, vinylPost, type PriceOf, type VinylParts, type VinylTop } from "@/lib/weatherables";
 
 const HARDWARE = [
   [`1.5" x 5.5" U-mount`, "AXBR!UMOUNT!1.5X5.5"],
@@ -83,6 +84,15 @@ export default function VinylOptions({ style, styleKey, details, allowed, runs, 
   const mix = mixLines(style, details);
   const isTheirs = isHomestead(style);
   const post = vinylPost(styleKey, mix.colors.post, pick.height, pick.postSize);
+  const capChoicesOf = canMix(style) ? mixColors(style, pick.height) : [mix.colors.cap];
+  const capNow = pickedCap(style, post.size, mix.colors.cap, details.vinylCap)?.type;
+  // A cap that doesn't come in the new color stays, in a color it does come in.
+  const keepCap = (color: string, parts: VinylParts): VinylParts => {
+    const next = partColors(color, parts).cap;
+    if (!capNow || !canMix(style)) return parts;
+    const cap = capColor(style, post.size, capNow, next, capChoicesOf);
+    return cap === next ? parts : { ...parts, cap };
+  };
   const picked = POSTS.filter(([key]) => count(key)).map(([key, label]) => `${count(key)} ${label.toLowerCase()}`).join(", ");
   return (
     <>
@@ -115,9 +125,9 @@ export default function VinylOptions({ style, styleKey, details, allowed, runs, 
       </div>
 
       <Fold title="Panel color" about={isMixed(style, pick.color, pick.parts) ? `${pick.color}, with your own mix` : pick.color}>
-        <VinylColors style={style} styleKey={styleKey} pick={pick} priceOf={priceOf} onPick={(vinylColor) => change({ vinylColor, vinylParts: {} })} />
+        <VinylColors style={style} styleKey={styleKey} pick={pick} priceOf={priceOf} onPick={(vinylColor) => change({ vinylColor, vinylParts: keepCap(vinylColor, details.vinylParts?.cap && capNow !== usualCap(style) ? { cap: details.vinylParts.cap } : {}) })} />
       </Fold>
-      {canMix(style) ? <VinylMixer name={style} pick={pick} isCustomPanel={mix.isCustomPanel} onChange={(vinylParts) => set({ vinylParts })} /> : null}
+      {canMix(style) ? <VinylMixer name={style} pick={pick} isCustomPanel={mix.isCustomPanel} onChange={(vinylParts) => set({ vinylParts: vinylParts.cap && vinylParts.cap !== details.vinylParts?.cap ? vinylParts : keepCap(pick.color, vinylParts) })} /> : null}
 
       {vinylHasTops(style) ? (
         <>
@@ -146,7 +156,7 @@ export default function VinylOptions({ style, styleKey, details, allowed, runs, 
       ) : null}
 
       {isTheirs || !isRanchRail(styleKey) ? (
-        <VinylCaps style={style} size={post.size} color={mix.colors.cap} want={details.vinylCap} priceOf={priceOf} onPick={(vinylCap) => set({ vinylCap })} />
+        <VinylCaps style={style} size={post.size} color={mix.colors.cap} colors={capChoicesOf} post={mix.colors.post} want={details.vinylCap} priceOf={priceOf} onPick={(vinylCap, cap) => set({ vinylCap, ...(cap === mix.colors.cap ? {} : { vinylParts: { ...details.vinylParts, cap } }) })} />
       ) : null}
 
       <GateRuns runs={runs} tools={tools} openId={openGate} regular={(g) => <VinylGate fence={style} gate={g} pick={pick} details={details} priceOf={priceOf} set={set} />} />
