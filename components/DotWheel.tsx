@@ -179,7 +179,7 @@ export default function DotWheel({ names, colors, index, onMove, onRest, handle 
   });
   const allColors = colors.join();
   React.useLayoutEffect(() => wheel.draw(), [allColors, wheel]);
-  React.useEffect(() => wheel.follow(index), [index, wheel]);
+  React.useEffect(() => wheel.follow(index), [index, names.length, wheel]);
   React.useEffect(() => wheel.stop, [wheel]);
   React.useImperativeHandle(handle, () => ({ isSpinning: wheel.isSpinning, isHeld: wheel.isHeld, grab: wheel.down, drag: wheel.move, release: (x, t) => wheel.up(x, t), cancel: wheel.cancel, snap: wheel.snap }), [wheel]);
   const [row, middleDot, label] = React.useMemo(() => [wheel.row, wheel.middleDot, wheel.label], [wheel]);

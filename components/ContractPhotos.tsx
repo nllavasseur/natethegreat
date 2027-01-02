@@ -143,9 +143,11 @@ const Slide = React.memo(function Slide({ p, i, full, isFailed, canvasFor, onFai
 //
 // With onClose there is no contract: only the photos, and a button to leave.
 // onRemove: for photos added to the job from a phone, not the estimate's own.
-export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, onRemove }: { photos: JobPhoto[]; onRemove?: (photo: JobPhoto) => Promise<void>; startAt?: number; onTop?: boolean; onClose?: () => void }) {
+export default function ContractPhotos({ photos: latest, startAt = 0, onClose, onTop, onRemove }: { photos: JobPhoto[]; onRemove?: (photo: JobPhoto) => Promise<void>; startAt?: number; onTop?: boolean; onClose?: () => void }) {
   const firstPage = onClose ? 1 : 0;
   const [page, setPage] = React.useState(startAt);
+  // More can come in while they're looking. Those wait until it's still, and whoever's on a page stays on it.
+  const [photos, setShownPhotos] = React.useState(latest);
   const [failed, setFailed] = React.useState<Record<string, boolean>>({});
   const layerRef = React.useRef<HTMLDivElement | null>(null);
   const removeRef = React.useRef<HTMLDivElement | null>(null);
@@ -200,6 +202,25 @@ export default function ContractPhotos({ photos, startAt = 0, onClose, onTop, on
     // At rest it's either on screen or behind a photo, right where it prints from.
     contract.style.transform = isStill ? "" : `translate3d(${(Math.abs(d) > 1 ? 2 : d) * width}px,0,0)`;
   };
+  React.useEffect(() => {
+    if (latest === photos) return;
+    let timer = 0;
+    const swap = () => {
+      if (wheelRef.current?.isSpinning() || wheelRef.current?.isHeld() || zoom.isZoomed() || zoom.fingers()) {
+        timer = window.setTimeout(swap, 120);
+        return;
+      }
+      const on = photos[currentRef.current - 1];
+      const at = on ? latest.findIndex((p) => p.src === on.src) + 1 : currentRef.current;
+      const next = on && !at ? Math.min(currentRef.current, latest.length) : at;
+      currentRef.current = next;
+      posRef.current = next - firstPage;
+      setPage(next);
+      setShownPhotos(latest);
+    };
+    swap();
+    return () => window.clearTimeout(timer);
+  }, [latest, photos, firstPage, zoom]);
   const placeRef = React.useRef(place);
   React.useLayoutEffect(() => {
     placeRef.current = place;

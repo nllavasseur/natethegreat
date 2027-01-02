@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { CloseX } from "@/components/CloseX";
 import ContractPhotos from "@/components/ContractPhotos";
 import { markCalendarReturn } from "@/lib/calendarPlace";
-import { asJobPhotos, fetchInstallPhotos, removeInstallPhoto } from "@/lib/installPhotos";
+import { asJobPhotos, fetchInstallPhotos, removeInstallPhoto, type InstallPhoto } from "@/lib/installPhotos";
 import { gateSlides } from "@/lib/gateSpacing";
 import { inOrder, jobDrawings, jobPhotos, withoutMissingStyles, type JobPhoto } from "@/lib/jobPhotos";
 import { contractEmailUrl } from "@/lib/contractEmail";
@@ -142,6 +142,10 @@ export default function EstimateContractPage() {
   const [hasLooked, setHasLooked] = React.useState(false);
   const canSign = hasLooked && !photos.some((p) => p.note.startsWith("Signed contract"));
   const photosRequestRef = React.useRef(0);
+  // What's been found for the swipe so far, so it can show before the slow ones are in, and a refresh doesn't start it over.
+  // styled: the job's own photos, once it's known which styles have a picture.
+  const foundRef = React.useRef<{ id: string; signed: JobPhoto[]; digs: JobPhoto[]; styled: JobPhoto[] | null; installed: InstallPhoto[] }>({ id: "", signed: [], digs: [], styled: null, installed: [] });
+  const [isStyled, setIsStyled] = React.useState(false);
   const [draftId, setDraftId] = React.useState<string>("");
   // The contract as it was when they started, so nothing changes while they sign.
   const [signing, setSigning] = React.useState<ContractData | null>(null);
@@ -175,6 +179,7 @@ export default function EstimateContractPage() {
     await removeInstallPhoto(photo.install);
     // Anything still loading was asked for before it was removed.
     photosRequestRef.current++;
+    foundRef.current.installed = foundRef.current.installed.filter((p) => p.id !== photo.install!.id);
     setPhotos((prev) => prev.filter((p) => p !== photo));
   }, []);
 
@@ -216,11 +221,25 @@ export default function EstimateContractPage() {
     const showPhotos = async (...drafts: any[]) => {
       const request = ++photosRequestRef.current;
       const isEmbed = new URLSearchParams(window.location.search).get("embed") === "1";
-      const [signed, digs, saved, installed] = await Promise.all([isEmbed ? [] : signedContracts(id), isEmbed ? [] : digSlides(id), withoutMissingStyles(jobPhotos(...drafts)), fetchInstallPhotos(id)]);
-      const next = inOrder([...signed, ...digs, ...(isEmbed ? [] : [...jobDrawings(...drafts), ...gateSlides(drafts)]), ...saved, ...asJobPhotos(installed)]);
-      if (request !== photosRequestRef.current || isCancelled()) return;
-      setHasLooked(true);
-      setPhotos((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      if (foundRef.current.id !== id) foundRef.current = { id, signed: [], digs: [], styled: null, installed: [] };
+      const drawings = isEmbed ? [] : [...jobDrawings(...drafts), ...gateSlides(drafts)];
+      const own = jobPhotos(...drafts);
+      // Each one goes in as it's found.
+      const add = (more: Partial<typeof foundRef.current>) => {
+        if (request !== photosRequestRef.current || isCancelled()) return;
+        const { signed, digs, styled, installed } = Object.assign(foundRef.current, more);
+        const next = inOrder([...signed, ...digs, ...drawings, ...(styled ?? own.filter((p) => !p.isStyle)), ...asJobPhotos(installed)]);
+        setPhotos((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+        if (styled) setIsStyled(true);
+      };
+      add({});
+      await Promise.all([
+        isEmbed ? null : signedContracts(id).then((signed) => add({ signed })),
+        isEmbed ? null : digSlides(id).then((digs) => add({ digs })),
+        withoutMissingStyles(own).then((styled) => add({ styled })),
+        fetchInstallPhotos(id).then((installed) => installed && add({ installed }))
+      ]);
+      if (request === photosRequestRef.current && !isCancelled()) setHasLooked(true);
     };
     if (localComplete && !isCancelled()) {
       setDataFromDraft(id, local);
@@ -798,7 +817,7 @@ export default function EstimateContractPage() {
         />
       ) : null}
       {signing && sending ? <SendContractLink jobId={draftId} data={signing} title={computeDocTitle(signing)} was={was} onClose={() => { setSending(false); setSigning(null); }} /> : null}
-      {portalReady && !embed && photos.length ? <ContractPhotos photos={photos} startAt={startAt && photos.indexOf(photos.filter((p) => !p.isFront)[startAt - 1]) + 1} onRemove={removePhoto} /> : null}
+      {portalReady && !embed && photos.length && (!startAt || hasLooked || (isStyled && photos.filter((p) => !p.isFront).length >= startAt)) ? <ContractPhotos photos={photos} startAt={startAt && photos.indexOf(photos.filter((p) => !p.isFront)[startAt - 1]) + 1} onRemove={removePhoto} /> : null}
 
       <div className="printOuter">
         <div className="printPos">
