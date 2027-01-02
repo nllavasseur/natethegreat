@@ -1,20 +1,24 @@
 import { afdStyle, aluminumHeights, gateLatch, gateShape, gateWidth, isAfdStyle, isArched, optionsKey, type Gate, type GateKind, type GateShape } from "@/lib/aluminumDistributors";
 import type { Spec } from "@/lib/aluminumSpecs";
+import { chainGatePosts, chainGateSizes, chainGateTitle, newChainGate, POST_OUT, type ChainGate } from "@/lib/chainGate";
+import { chainFt, chainHoles, chainPick, chainStyle, gateFt, MEASURES, postFt, type ChainPick } from "@/lib/chainLink";
 import { driveAt, gateKindOf } from "@/lib/driveGate";
 import { isHomestead } from "@/lib/homestead";
 import { fencesOf, type JobPhoto } from "@/lib/jobPhotos";
 import type { MaterialsDetails } from "@/lib/materialsDetails";
-import { inches } from "@/lib/tape";
+import { inches, sixteenths } from "@/lib/tape";
 import { fenceGate } from "@/lib/vinylMix";
 import { hasVinylSpec, vinylBuild, vinylPick, type VinylPick } from "@/lib/vinylSpecs";
 
 // How far apart a gate's posts go, by each maker's own rule. They don't measure gates the same way:
 //   Weatherables vinyl is sold by the gate. The opening is 2" more, or 3" more than both sides of a double.
-//   Weatherables aluminum, Aluminum Fences Direct and Homestead are sold by the opening, so the gate's already smaller.
+//   Chain link, Weatherables aluminum, Aluminum Fences Direct and Homestead are sold by the opening, so the gate's already smaller.
 // leaf: the gate itself, or each side. Missing where they don't say. gaps: missing where they don't say.
 // look: which gate it is, for drawing it.
-export type GateLook = { style: string; fence: string; pick?: VinylPick; shape: GateShape; height: number };
-export type GateSpacing = { title: string; look: GateLook; fenceType: "vinyl" | "aluminum"; kind: GateKind; color: string; opening: number; post: number; leaf?: number; isLeafAbout?: boolean; hinge?: number; latch?: number; rows: Spec["rows"]; note: string };
+// roll: one that rolls, drawn from its own sizes. braces: [x, y, x, y] on a side, from its hinges.
+export type ChainLook = { pick: ChainPick; weave: number; hasScreen: boolean; frame: number; offGround: number; mid: number | null; braces: Array<[number, number, number, number]>; isHingedRight?: boolean; roll?: { gate: ChainGate; fence: number } };
+export type GateLook = { style: string; fence: string; pick?: VinylPick; chain?: ChainLook; shape: GateShape; height: number };
+export type GateSpacing = { title: string; look: GateLook; fenceType: "vinyl" | "aluminum" | "chainlink"; kind: GateKind; color: string; opening: number; post: number; leaf?: number; isLeafAbout?: boolean; hinge?: number; latch?: number; rows: Spec["rows"]; note: string };
 
 export type JobGate = GateSpacing & { id: string; run: string };
 
@@ -66,9 +70,9 @@ const finish = (s: Omit<GateSpacing, "title">, name: string): GateSpacing => ({
   ...s,
   title: `${name.replace(/^Homestead /, "")} ${s.kind === "double" ? "double gate" : "gate"}`,
   rows: [
-    ["Between posts", `${inches(s.opening)}, inside to inside`],
-    ["Post centers", `${inches(s.opening + s.post)}, with ${s.post}" posts`],
-    ...(s.leaf ? ([[s.kind === "double" ? "Each side" : "The gate", `${inches(s.leaf)} wide`]] as Spec["rows"]) : []),
+    ["Between posts", `${sixteenths(s.opening)}, inside to inside`],
+    ["Post centers", `${sixteenths(s.opening + s.post)}, with ${inches(s.post)} posts`],
+    ...(s.leaf ? ([[s.kind === "double" ? "Each side" : "The gate", `${s.isLeafAbout ? "About " : ""}${sixteenths(s.leaf)} wide`]] as Spec["rows"]) : []),
     ...s.rows
   ]
 });
@@ -98,7 +102,75 @@ export function aluminumGateSpacing(style: string, details: Partial<MaterialsDet
   return finish({ ...base, color: "Black", ...wxAluminum(style, style !== "Terrier" && option.includes("_60_") ? 60 : 48, gate.kind, latch) }, style);
 }
 
-// Every vinyl and aluminum gate on a job, without its driveway gates, which have their own print.
+// A ready-made one is sold by the opening and made smaller for the usual hinges and latch. Hoover Fence: 3 3/4" less on a
+// house gate, 4" on a commercial one. Doubles: YardGard has 6" less for both sides together, ShopChainLink 8" on commercial.
+function readyChain(style: string, p: ChainPick, gate: Gate): GateSpacing {
+  const s = chainStyle(style)!;
+  const isBig = s.group === "commercial";
+  const isDouble = gate.kind === "double";
+  const opening = gateFt(p, gate.id, gate.kind) * 12;
+  const tall = p.height * 12 - 2;
+  const hinge = isBig ? 2 : 1.75;
+  const latch = isDouble ? (isBig ? 4 : 2.5) : 2;
+  const hole = chainHoles(s).gate;
+  const leaf = isDouble ? (opening - hinge * 2 - latch) / 2 : opening - hinge - latch;
+  return finish({
+    fenceType: "chainlink", kind: gate.kind, color: p.color, opening, post: MEASURES[p.gatePost], leaf, isLeafAbout: true, hinge, latch,
+    look: { style, fence: style, shape: "flat", height: tall, chain: { pick: p, weave: s.weave, hasScreen: Boolean(s.hasScreen), frame: isBig ? 1.625 : 1.375, offGround: 2, mid: isBig && tall > 60 ? tall / 2 : null, braces: [] } },
+    rows: [
+      ["Sold by", "The opening. The gate's already made smaller to fit"],
+      [HINGE, `About ${inches(hinge)}${isDouble ? " on each side" : ""}`],
+      [isDouble ? MIDDLE : LATCH, `About ${inches(latch)}${isDouble ? "" : ", so the fork can swing up"}`],
+      ["Height", `About ${inches(tall)} tall, 2" off the ground, with its top even with the fence`],
+      ["Gate posts", `${inches(MEASURES[p.gatePost])} across, ${postFt(p.height, hole)}' long`],
+      ["Holes", `${hole[0]}" across, ${hole[1]}" deep`],
+      ...(isBig ? [] : ([["Hinge pins", "Top one points down, bottom one points up, so it can't be lifted off"]] as Spec["rows"])),
+      ...(isDouble ? ([["Drop rod", "On the side that stays shut"]] as Spec["rows"]) : [])
+    ],
+    note: `These are the usual sizes, and they change with the hinges and latch. Put them on the gate and measure it before you set the posts.${/^Pool/.test(style) ? " A pool gate has to close and latch by itself, which the usual hinges and fork latch don't do." : ""}`
+  }, `${chainFt(p.height)} ${p.color.toLowerCase()} chain link`);
+}
+
+// One made to order, from the same sizes as its print.
+function customChain(style: string, p: ChainPick, saved: ChainGate, kind: GateKind, feet: number): GateSpacing | null {
+  const s = chainStyle(style)!;
+  const g: ChainGate = { ...newChainGate(saved.type, true), gapsBy: undefined, latchGap: undefined, ...saved };
+  const z = chainGateSizes(g, kind, p.height, feet);
+  if (z.problems.length) return null;
+  const isDouble = kind === "double";
+  const isRoll = g.type === "roll";
+  const posts = chainGatePosts(g, z).map((x): [string, string] => [x.what, `(${x.qty}) ${inches(POST_OUT[x.post])} across, ${sixteenths(x.length)} long. Hole ${x.hole[0]}" across, ${inches(x.hole[1])} deep`]);
+  const done = finish({
+    fenceType: "chainlink", kind, color: p.color, opening: z.opening, post: POST_OUT[z.post], leaf: z.long, hinge: isRoll ? undefined : z.endGap, latch: isRoll ? undefined : isDouble ? z.middleGap : z.latchGap,
+    look: { style, fence: style, shape: "flat", height: z.frameHigh, chain: { pick: p, weave: s.weave, hasScreen: Boolean(s.hasScreen), frame: 1.9, offGround: z.groundGap, mid: z.mid, braces: z.braces, isHingedRight: !isRoll && !isDouble && g.hinge === "right", ...(isRoll ? { roll: { gate: g, fence: p.height } } : {}) } },
+    rows: [
+      ...(isRoll
+        ? ([
+            [isDouble ? MIDDLE : LATCH, sixteenths(isDouble ? z.middleGap : z.endGap)],
+            ["Roller posts", `${sixteenths(z.span)} center to center`],
+            ["Rolls", `${isDouble ? "One each way" : `To the ${g.rolls}`}, seen from the street. ${isDouble ? "Each side needs" : "It needs"} ${sixteenths(z.room)} of straight, level room`]
+          ] as Spec["rows"])
+        : ([
+            [HINGE, `${sixteenths(z.endGap)}${isDouble ? " on each side" : ""}`],
+            [isDouble ? MIDDLE : LATCH, sixteenths(isDouble ? z.middleGap : z.latchGap)],
+            ["Swings", `${g.swing === "in" ? "In" : "Out"}${isDouble ? "" : `, with the hinges on the ${g.hinge} from the street`}`]
+          ] as Spec["rows"])),
+      ["Height", `${sixteenths(z.frameHigh)} tall, ${sixteenths(z.groundGap)} off the ground`],
+      ...posts
+    ],
+    note: `Same sizes as the fabricator's print. ${isRoll ? "Use the print to set the posts, since it shows where each one goes." : "Measure the finished gate before you set the posts."}`
+  }, "");
+  return { ...done, title: chainGateTitle(g, kind), ...(isRoll ? { rows: done.rows.map(([a, b]) => (a === "Between posts" ? [a, `${b}, ${isDouble ? "at the first roller posts" : "latch post to first roller post"}`] : [a, b])) } : {}) };
+}
+
+export function chainGateSpacing(style: string, saved: Partial<ChainPick> | null | undefined, gate: Gate, feet = 0): GateSpacing | null {
+  if (!chainStyle(style)) return null;
+  const p = chainPick(style, saved);
+  const custom = p.custom?.[gate.id];
+  return custom ? customChain(style, p, custom, gate.kind, feet) : readyChain(style, p, gate);
+}
+
+// Every vinyl, aluminum and chain link gate on a job, without its driveway gates, which have their own print.
 // isCrew: skip one whose size hasn't been sent to them, instead of showing the usual one.
 export function jobGateSpacings(draft: any, isCrew = false): JobGate[] {
   const fences = fencesOf(draft);
@@ -115,7 +187,8 @@ export function jobGateSpacings(draft: any, isCrew = false): JobGate[] {
     const [id, style, details] = [String(s.id), String(card.selectedStyle.name).trim(), card.materialsDetails ?? {}];
     if (driveAt(cards, s.cardId, id, "driveGates") && card.fenceType === "vinyl") return [];
     if (isCrew && (card.fenceType === "vinyl" ? !details.vinylGateWidths : isAfdStyle(style) && !details.aluminumGateWidths)) return [];
-    const spacing = card.fenceType === "vinyl" ? vinylGateSpacing(style, details, { id, kind }) : card.fenceType === "aluminum" ? aluminumGateSpacing(style, details, { id, kind }, nth) : null;
+    if (isCrew && card.fenceType === "chainlink" && !details.chainLink) return [];
+    const spacing = card.fenceType === "chainlink" ? chainGateSpacing(style, details.chainLink, { id, kind }, Number(s.length) || 0) : card.fenceType === "vinyl" ? vinylGateSpacing(style, details, { id, kind }) : card.fenceType === "aluminum" ? aluminumGateSpacing(style, details, { id, kind }, nth) : null;
     return spacing ? [{ ...spacing, id, run: String(s.label || "") }] : [];
   });
 }

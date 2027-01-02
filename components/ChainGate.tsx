@@ -85,8 +85,8 @@ function Builder({ run, gate: g, fence, mesh, tools, onChange }: { run: ChainGat
   );
 }
 
-// Every gate on a chain link fence. regular: what a ready-made one shows.
-export default function ChainGates({ runs, custom, fence, mesh, tools, openId, regular, onChange }: { runs: ChainGateRun[]; custom: Record<string, Gate | null> | undefined; fence: number; mesh: string; tools: ChainGateTools; openId: string; regular: (run: ChainGateRun) => React.ReactNode; onChange: (id: string, g: Gate) => void }) {
+// Every gate on a chain link fence. regular: what a ready-made one shows. spacing: where the posts go, for either kind.
+export default function ChainGates({ runs, custom, fence, mesh, tools, openId, regular, spacing, onChange }: { spacing: (run: ChainGateRun) => React.ReactNode; runs: ChainGateRun[]; custom: Record<string, Gate | null> | undefined; fence: number; mesh: string; tools: ChainGateTools; openId: string; regular: (run: ChainGateRun) => React.ReactNode; onChange: (id: string, g: Gate) => void }) {
   const [opened, setOpened] = useOpened(openId);
   return runs.length ? (
     <>
@@ -101,6 +101,7 @@ export default function ChainGates({ runs, custom, fence, mesh, tools, openId, r
         return (
           <GateCard key={run.id} id={run.id} look={look} name={g ? chainGateTitle(g, run.kind) : look.name} run={run} about={about} isOpen={isOpen} toggle={() => setOpened((p) => ({ ...p, [run.id]: !isOpen }))} hasEnd={Boolean(g)}>
             {g ? <Builder run={run} gate={g} fence={fence} mesh={mesh} tools={tools} onChange={(next) => onChange(run.id, next)} /> : regular(run)}
+            {spacing(run)}
           </GateCard>
         );
       })}

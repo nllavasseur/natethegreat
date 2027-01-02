@@ -2,6 +2,8 @@
 
 import ChainGates, { type ChainGateRun, type ChainGateTools } from "@/components/ChainGate";
 import React from "react";
+import { GatePostButton } from "@/components/GatePosts";
+import { chainGateSpacing } from "@/lib/gateSpacing";
 import ChainDrawing from "@/components/ChainDrawing";
 import { Section, Tile } from "@/components/OptionTile";
 import { Select } from "@/components/ui";
@@ -80,7 +82,7 @@ export default function ChainOptions({ style, pick, gates, takeoff, unpriced, ha
         </>
       ) : null}
 
-      <ChainGates runs={gates} custom={p.custom} fence={p.height} mesh={chainMesh(style, p)} tools={tools} openId={openGate} onChange={(id, g) => set({ custom: { ...p.custom, [id]: g } })} regular={(g) => (
+      <ChainGates runs={gates} custom={p.custom} fence={p.height} mesh={chainMesh(style, p)} tools={tools} openId={openGate} onChange={(id, g) => set({ custom: { ...p.custom, [id]: g } })} spacing={(g) => <GatePostButton g={chainGateSpacing(style, p, g, g.feet)} />} regular={(g) => (
         <label className="mt-2 grid gap-1 text-[13px] font-extrabold">Opening
           <Select aria-label={`Segment ${g.label} gate width`} value={String(gateFt(p, g.id, g.kind))} onChange={(e) => set({ gateWidths: { ...p.gateWidths, [g.id]: Number(e.target.value) } })}>
             {(g.kind === "double" ? DOUBLE_WIDTHS : WALK_WIDTHS).map((w) => <option key={w} value={String(w)}>{w}&apos;</option>)}

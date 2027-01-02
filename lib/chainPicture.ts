@@ -1,13 +1,13 @@
 import { chainHoles, chainPick, chainStyle, MEASURES, railSize, type ChainColor, type ChainPick } from "@/lib/chainLink";
 import { feetInches, inches } from "@/lib/tape";
 
-const METAL: Record<ChainColor, { fill: string; stroke: string; weave: string }> = {
+export const METAL: Record<ChainColor, { fill: string; stroke: string; weave: string }> = {
   Galvanized: { fill: "#c3c9cc", stroke: "#6d7579", weave: "#7d868a" },
   Black: { fill: "#2b2d2f", stroke: "#101112", weave: "#1d1f20" },
   Green: { fill: "#2f5a3f", stroke: "#173323", weave: "#24482f" },
   Brown: { fill: "#5e4431", stroke: "#33241a", weave: "#4a3424" }
 };
-const SLATS: Record<string, string> = { Black: "#333537", Green: "#3c6a4b", White: "#eef0ee", Brown: "#6f5038" };
+export const SLATS: Record<string, string> = { Black: "#333537", Green: "#3c6a4b", White: "#eef0ee", Brown: "#6f5038" };
 const OFF_GROUND = 2;
 const ACROSS = 120;
 

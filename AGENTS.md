@@ -30,6 +30,7 @@ Next.js app on Vercel, deployed from `main`. Supabase backend. Used on iPhones b
 
 - Gate post spacing (`lib/gateSpacing.ts`): Weatherables sells vinyl gates by the gate (posts 2" wider, 3" for a double), but aluminum by the opening. Aluminum Fences Direct and
   Homestead go by the opening too. Gaps a maker doesn't publish say "Measure"; don't fill them in.
+  Ready-made chain link goes by the opening too, less Hoover Fence's, YardGard's and ShopChainLink's usual hinge and latch room. Made to order ones use `chainGateSizes`, like the print.
 
 ## Crew app (`/crew`)
 - Employees see installs with no prices. The database enforces it: `scripts/supabase_crew.sql` (undo, access report and
