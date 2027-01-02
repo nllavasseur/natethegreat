@@ -28,6 +28,8 @@ const PICKET_ENDS = BOTTOM_RAIL - RAIL - OFF_GROUND;
 // Rail styles with a roll of wire: it starts at the same 2", with a rail along the top and bottom of it.
 const WIRE = 48;
 const CATTLE_PANEL = 50;
+// Nate: two 2x2s in place of a 2x4 in a cattle panel's frame, to save cutting. Rough sawn stays all 2x4s.
+export const cattleFrame2x2s = (wood: unknown) => wood !== "Rough sawn cedar";
 // Between horizontal boards.
 const BOARD_GAP = 0.25;
 const BOARD = 5.5;
@@ -286,7 +288,9 @@ export function woodBuild(name: string, details?: MaterialsDetails): { build: Wo
       build.postTopIn = build.heightIn;
       build.marks = [{ at: CATTLE_PANEL - RAIL, what: "top of the bottom rail" }];
     }
-    panel(5 + extra, `2x4x8 for the frame, ${lower(rail)}`);
+    const has2x2s = cattleFrame2x2s(d.railMaterial);
+    panel(5 + extra - (has2x2s ? 1 : 0), `2x4x8 for the frame, ${lower(rail)}`);
+    if (has2x2s) panel(2, `2x2x8 spindles for the frame, ${lower(rail)}`);
     if (cap) panel(0.5, `2x4x16 top cap, ${lower(d.topCapMaterial || rail)}`);
     panel(0.5, "16' cattle panel");
   } else if (kind === "wood_four_rail_poplar" || kind === "wood_4_rail_wire_mesh") {

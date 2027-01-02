@@ -36,7 +36,7 @@ import VinylSheet from "@/components/VinylSheet";
 import WoodSheet from "@/components/WoodSheet";
 import { capsToBuy, pickedCap } from "@/lib/vinylCaps";
 import { hasVinylSpec, usualPick, vinylPhoto, vinylPick } from "@/lib/vinylSpecs";
-import { canPickMiddle, hasShortMiddle, hasWoodSpec, isFlatCapped, isHeightLookOnly, shadowboxRails, weaveBoards, weavePost, woodPhoto, woodTitle } from "@/lib/woodSpecs";
+import { canPickMiddle, cattleFrame2x2s, hasShortMiddle, hasWoodSpec, isFlatCapped, isHeightLookOnly, shadowboxRails, weaveBoards, weavePost, woodPhoto, woodTitle } from "@/lib/woodSpecs";
 import { CloseX } from "@/components/CloseX";
 import VinylDistributorPicker, { type VinylCost } from "@/components/VinylDistributorPicker";
 import { ASSEMBLY, canAssemble, HOMESTEAD_SHIPPING, HOMESTEAD_STYLES, homesteadStyle, isHomestead, VINYL_DISTRIBUTORS, type VinylDistributor } from "@/lib/homestead";
@@ -2762,8 +2762,13 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
         ? segmentLengths.reduce((sum, len) => sum + Math.ceil(len / 7.5), 0)
         : (lf > 0 ? Math.ceil(lf / 7.5) : 0);
 
-      // 2x4x8 rails per panel (post caps adds 1)
-      const rails2x4x8 = panels * (materialsDetails.postCaps ? 6 : 5);
+      // 2x4x8 rails per panel (post caps adds 1). Two 2x2x8s take the place of one, so it doesn't have to be ripped, except in rough sawn.
+      const frameBoards = panels * (materialsDetails.postCaps ? 6 : 5);
+      const swapped = cattleFrame2x2s(materialsDetails.railMaterial) ? panels : 0;
+      const rails2x4x8 = frameBoards - swapped;
+      const spindles2x2x8 = swapped * 2;
+      // The Price Sheet calls the pressure treated one just 2x2x8.
+      const spindleName = woodBoard2x2x8Name(materialsDetails.railMaterial);
 
       // Top cap rule: 2x4x16 adders
       const rails2x4x16 = materialsDetails.topCaps
@@ -2775,8 +2780,8 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
 
       // Screws: 8 per board (boards = all rail boards), sold by 350/box
       const screwsPerBox = 350;
-      const screwBoxes = (rails2x4x8 + rails2x4x16) > 0
-        ? Math.ceil(((rails2x4x8 + rails2x4x16) * 8) / screwsPerBox)
+      const screwBoxes = (frameBoards + rails2x4x16) > 0
+        ? Math.ceil(((frameBoards + rails2x4x16) * 8) / screwsPerBox)
         : 0;
       const screwName = "Cattle panel screws (350ct box)";
 
@@ -2794,6 +2799,7 @@ function EstimatesPageInner({ onOpen }: { onOpen: (id: string) => void }) {
       const rows: Array<{ name: string; qty: number; unit: string }> = [
         { name: postName, qty: posts, unit: "ea" },
         ...(rails2x4x8 > 0 ? [{ name: rail8Name, qty: rails2x4x8, unit: "ea" }] : []),
+        ...(spindles2x2x8 > 0 ? [{ name: materialsDetails.railMaterial === "Pressure treated" ? "2x2x8 Pressure Treated" : spindleName, priceKey: spindleName, qty: spindles2x2x8, unit: "ea" } as any] : []),
         ...(rails2x4x16 > 0 ? [{ name: rail16Name, qty: rails2x4x16, unit: "ea" }] : []),
         ...(cattlePanels > 0 ? [{ name: "16' Cattle Panel", qty: cattlePanels, unit: "ea" }] : []),
         ...(concreteRow ? [{ name: concreteRow.name, qty: concreteRow.qty, unit: concreteRow.unit }] : []),
