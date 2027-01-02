@@ -222,7 +222,7 @@ export default function NotesPage() {
   const titleMonth = months[at + heading] ?? month;
 
   return (
-    <div className="vf-sharp space-y-3" style={{ paddingBottom: CORNER_X_ROOM }}>
+    <div className="vf-sharp space-y-3" style={{ paddingBottom: `calc(${CORNER_X_ROOM} + var(--vf-keyboard, 0px))` }}>
       <PullToRefresh onRefresh={load} />
       <div className="flex min-h-11 items-center justify-between gap-3">
         <h1 className="!text-xl font-black !normal-case !tracking-tight">{onlyHigh ? "High priority notes" : page === "daily" ? "Daily notes" : "General notes"}</h1>

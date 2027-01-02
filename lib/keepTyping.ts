@@ -1,7 +1,8 @@
 // Keeps the box being typed in where it can be seen. An iPhone's keyboard covers the bottom of the page without the page
 // getting any shorter. Going by where it says the keyboard is didn't work on Nate's: it also slides the whole page by itself,
 // and the two fought. So a tapped box goes to the top part of the screen right away, where no keyboard reaches and the
-// phone has no reason to slide anything.
+// phone has no reason to slide anything. Only then: moving the page while they type, delete or slide the cursor with the space
+// bar fights the phone, which follows the cursor by itself.
 const KEYBOARD_PX = 120;
 // How far down the screen is always clear of a keyboard.
 const CLEAR = 0.42;
@@ -9,9 +10,11 @@ const CLEAR = 0.42;
 const TOP_PX = 56;
 const isTypedIn = (el: Element | null): el is HTMLElement => Boolean(el?.matches("textarea, [contenteditable=true], input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=button], [type=submit], [type=color])"));
 
-function scrollerOf(el: Element): Element {
+// Null in a pop-up that doesn't scroll: moving the page behind it wouldn't move the box.
+function scrollerOf(el: Element): Element | null {
   for (let at = el.parentElement; at && at !== document.body; at = at.parentElement) {
     if (at.scrollHeight > at.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
+    if (getComputedStyle(at).position === "fixed") return null;
   }
   // globals.css makes <body> the scroller on some browsers, not the window.
   return document.body.scrollHeight > document.body.clientHeight + 1 ? document.body : document.scrollingElement ?? document.documentElement;
@@ -49,6 +52,7 @@ export function keepTypingInView() {
     const clear = full * CLEAR;
     makeRoom(full);
     const scroller = scrollerOf(el);
+    if (!scroller) return;
     const by = moveFor(el, clear);
     if (by) scroller.scrollTop += by;
     // The phone slid the page anyway, which would now put the box off the top. Not when the page itself is what scrolls.
@@ -73,6 +77,7 @@ export function keepTypingInView() {
     makeRoom(full);
     const by = moveFor(el, full * CLEAR);
     const scroller = scrollerOf(el);
+    if (!scroller) return;
     const room = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
     if (!by || el.getBoundingClientRect().bottom - Math.min(by, room) > full * CLEAR) return;
     e.preventDefault();
@@ -90,10 +95,12 @@ export function keepTypingInView() {
     timers.forEach((t) => window.clearTimeout(t));
     timers = [];
   };
-  // The keyboard takes a moment to slide in, so it's checked again after. isLifting: false once they've moved the page themselves.
-  let isLifting = true;
+  // The keyboard takes a moment to slide in, so it's checked again after. isLifting: only from the tap until it's up, or until
+  // they type or move the page themselves.
+  let isLifting = false;
   const check = (isLast: boolean) => {
     if (isLifting) lift();
+    if (isLast) isLifting = false;
     mark(isLast);
   };
   const soon = () => {
@@ -107,8 +114,7 @@ export function keepTypingInView() {
     soon();
   };
   const onInput = () => {
-    isLifting = true;
-    lift();
+    isLifting = false;
   };
   const onMove = (e: TouchEvent) => {
     const t = e.touches[0];
